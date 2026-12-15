@@ -704,7 +704,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   and `readlink -f` of `$0`, `cd … && pwd`, `realpath`, or a variable assigned one of those), then followed
   recursively with `$0` held as the entry script's directory. Working-directory paths count from the root and every
   directory down to the script's. A `../` path is hashed when it stays inside the repository; absolute and `$VAR`
-  paths add nothing; a `require_relative` cigen can't read makes the hash a value used once. Link loops are bounded
+  paths add nothing; a `require_relative` cigen can't read makes the hash a value used once, and a name is a call
+  only when `ruby::opens_a_call` holds for what follows it (#789: a regex's `\s` isn't). Link loops are bounded
   (`tree::is_file` and `tree::read` stop at `MAX_LINKS`) (`tests/script_loads.rs`, `tests/script_loads_skip.rs`).
   A job with `toolchains: [..]` hashes only the root pins and lockfiles of its toolchain families
   (`src/inputs/families.rs`, `src/inputs/narrow.rs`): the listed ones, its modules', and every family whose command
@@ -1261,7 +1262,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `.tool-versions` in `path` and above it, and the gemspecs of the lockfile's path gems, by the source's `glob:` or
     Bundler's default `{,*,*/*}.gemspec` (one outside the repository is an error); never the installed gems.
   - `python` (unreleased, on main; GitHub only): Python from `actions/setup-python` and, with uv, uv from
-    `astral-sh/setup-uv`, both pinned to commits; the install (`uv sync --locked` with `--group` and `--extra`, or
+    `astral-sh/setup-uv`, both pinned to commits; the install (`uv sync --locked` with `--group` and `--extra`, and `--all-packages`, `--all-extras` and
+    `--only-group` from `all_packages`, `all_extras` and `only_groups` (#784; uv's refused pairs are refused), or
     `python -m pip install -r` for each of `requirements`); and the download cache. Python's version comes from
     `version:`, else `.python-version` in `path` or the nearest folder above it, else `requires-python` in
     `pyproject.toml` (`src/modules/python/version.rs`); uv's from `uv_version:`, else `required-version` in the nearest
@@ -1800,7 +1802,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     (`cigen::yaml11::quote_for_yaml11`), and `tests/circleci_yaml11.rs` checks every generated CircleCI fixture.
     The shallow checkout (`shallow_checkout.yml`, with `checkout: { shallow: true }`) checks out `$CIRCLE_SHA1` or
     fails; it never falls back to the branch's tip, and a tag that moved since the pipeline started fails too. A fork
-    pull request fetches `refs/pull/<number>/head` (`tests/circleci_shallow_checkout.rs`).
+    pull request fetches `refs/pull/<number>/head` (`tests/circleci_shallow_checkout.rs`). A job's
+    `checkout: { fetch-depth }` sets its own depth (`job::job_checkout`, #790): `0` is CircleCI's `checkout`, a
+    positive number is the shallow command at that depth, and anything else is an error. The setup job and the
+    recorders check out the project's way, since they only hash. The depth is in the job's settings, so it changes
+    the job's hash.
     A job's `circleci:` block goes into the job (`job_keys.rs`): `environment` merges with `env:` (a clash is an
     error), `context` and `serial-group` go on the workflow entry, an executor key with an `image` or `services` is
     an error, and `steps`, `requires`, `name`, `matrix`, `filters`, `pre-steps`, `post-steps`, `override-with` and a
@@ -2554,9 +2560,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `working_directory` in its spellings as the root. Every step's `run` or `command` goes through a small strict grammar
    that reads all of it or refuses it (`src/inputs/paths/strict.rs` and `strict/`), on the text normalized as the shell
    reads it (continued lines joined, CircleCI's `\<<` as `<<` and a template such as `<< parameters.x >>` as a variable;
-   `src/inputs/paths/guard.rs`). The grammar is an allow-list: plain commands and literal words, single quotes (under
-   bash and sh), double quotes with POSIX escapes, `$NAME`, `$( )` and read-only defaults (`${NAME:-word}`) in
-   arguments, lists, pipes, `!` before a command that doesn't move or set an option (where a command starts, or after
+   `src/inputs/paths/guard.rs`). `guard::lines_joined` follows single and double quotes, comments and `$( )` and
+   backticks (#794), and stops joining at an ANSI-C quote, a `${…}` with a quote, escape or expansion inside, a
+   here-doc, a `case` inside `$( )` or an open quote. The grammar is an allow-list: plain commands and literal words,
+   single quotes (under bash and sh), double quotes with POSIX escapes, `$NAME`, `$( )` and read-only defaults
+   (`${NAME:-word}`) in arguments, lists, pipes, `!` before a command that doesn't move or set an option (where a
+   command starts, or after
    `time` and its options; anywhere else it's an argument, such as `test ! -f x`, read like any other word), `if`,
    subshells (after `!` only when nothing in one moves, since errexit is off there: `strict/subshell.rs`, #431), output
    redirections, `set` with errexit and its kin, positional parameters after `--` that don't expand

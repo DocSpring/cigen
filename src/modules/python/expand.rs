@@ -206,11 +206,20 @@ impl Python {
         match self.manager {
             Manager::Uv => {
                 let mut command = "uv sync --locked".to_string();
+                if self.all_packages {
+                    command.push_str(" --all-packages");
+                }
+                if self.all_extras {
+                    command.push_str(" --all-extras");
+                }
                 for group in &self.groups {
                     command.push_str(&format!(" --group {group}"));
                 }
                 for extra in &self.extras {
                     command.push_str(&format!(" --extra {extra}"));
+                }
+                for group in &self.only_groups {
+                    command.push_str(&format!(" --only-group {group}"));
                 }
                 command
             }

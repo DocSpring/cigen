@@ -127,3 +127,30 @@ fn a_new_uv_release_the_version_takes_in_reruns_the_job() {
     publish_uv(uv.path(), &["0.14.0", "0.13.14", "0.13.13"]);
     assert!(!tests_ran(&sim.run(WORKFLOW, &push(&sha)).unwrap()));
 }
+
+/// A uv flag is part of the install, so turning one on reruns the job (#784).
+#[test]
+fn turning_on_a_uv_flag_reruns_the_job() {
+    let repo = fixture(": { cache: false }");
+    let mut sim = github_simulator(&repo);
+    let _indexes = indexes(&mut sim);
+    let first = repo.commit("initial");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+
+    repo.write(
+        ".cigen/workflows/ci/jobs/test.yml",
+        &job(": { cache: false, all_packages: true }"),
+    )
+    .generate();
+    let changed = repo.commit("install every workspace member");
+    let run = sim.run(WORKFLOW, &push(&changed)).unwrap();
+    assert!(tests_ran(&run), "{run}");
+    assert!(
+        run.job("test")
+            .step(INSTALL)
+            .log
+            .contains("uv sync --locked --all-packages"),
+        "{run}"
+    );
+}

@@ -638,18 +638,21 @@ workflows:
           - run: uv run pytest
 ```
 
-| Parameter         | Default                                                                                                                         | Meaning                                                                                             |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `version`         | what `.python-version` in `path` or the nearest folder above it says, else `requires-python` in `pyproject.toml`, else an error | a Python version (`3.12`, `3.12.8`) or a PEP 440 specifier (`>=3.12`)                               |
-| `package_manager` | `uv` with a `uv.lock` in `path`, else `pip` with a `requirements.txt`                                                           | `uv` or `pip`                                                                                       |
-| `uv_version`      | `required-version` in the nearest `uv.toml` or `[tool.uv]`, else `latest`                                                       | the uv version (`0.13.13`, `0.13.x`, `>=0.13`, `latest`)                                            |
-| `install`         | `true`                                                                                                                          | install the dependencies                                                                            |
-| `groups`          | `[]`                                                                                                                            | with uv, dependency groups to install too (`--group`), such as `[test]`                             |
-| `extras`          | `[]`                                                                                                                            | with uv, optional dependencies to install too (`--extra`)                                           |
-| `requirements`    | `[requirements.txt]`                                                                                                            | with pip, the requirements files to install, relative to `path`                                     |
-| `cache`           | `true`                                                                                                                          | cache the package manager's downloads                                                               |
-| `path`            | `.`                                                                                                                             | the directory holding `pyproject.toml` or the requirements files                                    |
-| `save_branch`     | the repository's default branch                                                                                                 | the only branch that saves the download cache; other branches restore it. `"*"`: every branch saves |
+| Parameter         | Default                                                                                                                         | Meaning                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `version`         | what `.python-version` in `path` or the nearest folder above it says, else `requires-python` in `pyproject.toml`, else an error | a Python version (`3.12`, `3.12.8`) or a PEP 440 specifier (`>=3.12`)                                  |
+| `package_manager` | `uv` with a `uv.lock` in `path`, else `pip` with a `requirements.txt`                                                           | `uv` or `pip`                                                                                          |
+| `uv_version`      | `required-version` in the nearest `uv.toml` or `[tool.uv]`, else `latest`                                                       | the uv version (`0.13.13`, `0.13.x`, `>=0.13`, `latest`)                                               |
+| `install`         | `true`                                                                                                                          | install the dependencies                                                                               |
+| `groups`          | `[]`                                                                                                                            | with uv, dependency groups to install too (`--group`), such as `[test]`                                |
+| `extras`          | `[]`                                                                                                                            | with uv, optional dependencies to install too (`--extra`)                                              |
+| `all_packages`    | `false`                                                                                                                         | with uv, install every member of the uv workspace (`--all-packages`)                                   |
+| `all_extras`      | `false`                                                                                                                         | with uv, install every optional dependency (`--all-extras`); not with `extras`                         |
+| `only_groups`     | `[]`                                                                                                                            | with uv, install only these dependency groups, without the project (`--only-group`); not with `groups` |
+| `requirements`    | `[requirements.txt]`                                                                                                            | with pip, the requirements files to install, relative to `path`                                        |
+| `cache`           | `true`                                                                                                                          | cache the package manager's downloads                                                                  |
+| `path`            | `.`                                                                                                                             | the directory holding `pyproject.toml` or the requirements files                                       |
+| `save_branch`     | the repository's default branch                                                                                                 | the only branch that saves the download cache; other branches restore it. `"*"`: every branch saves    |
 
 It uses `actions/setup-python` and, with uv, `astral-sh/setup-uv`, both pinned to commits. A loose version (`3.12`,
 `>=3.12`, a uv `0.13.x`) is hashed as the newest stable release it takes in, and the job installs that release, so a new
@@ -668,9 +671,10 @@ does. Build
 backends (`hatchling`, `setuptools`) aren't pinned by either manager, so a new release of one doesn't rerun the job.
 `pyproject.toml`, `uv.lock`, `uv.toml`, `setup.cfg`, `setup.py`, `requirements*.txt` and
 `.python-version` in `path` and each folder above it are inputs, with the files a requirements file includes and the
-metadata of `uv.lock`'s path dependencies. A version with no stable release yet (`3.15`) installs its newest prerelease.
-A free-threaded build (`3.14t`) and PyPy (`pypy3.11`) float on their own releases, PyPy's from PyPy's release list. In
-a `matrix:` job, `version: '${{ matrix.python }}'` gives each instance its own Python.
+metadata of `uv.lock`'s path dependencies, each workspace member's included. A version with no stable release yet
+(`3.15`) installs its newest prerelease. A free-threaded build (`3.14t`) and PyPy (`pypy3.11`) float on their own
+releases, PyPy's from PyPy's release list. In a `matrix:` job, `version: '${{ matrix.python }}'` gives each instance its
+own Python.
 Its full reference is
 [`src/modules/python/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/python/README.md).
 

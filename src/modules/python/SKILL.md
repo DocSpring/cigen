@@ -25,7 +25,8 @@ jobs:
   job, write `version: '${{ matrix.python }}'`; a GitHub `strategy` matrix can't be resolved, so use a cigen
   `matrix:`.
 - With a `uv.lock`, the module runs `uv sync --locked`; choose dependency groups with `groups:` and extras with
-  `extras:`. Without one, a `requirements.txt` means pip; list other files in `requirements:`.
+  `extras:`. For a uv workspace set `all_packages: true`. Use `all_extras: true` for every extra, and `only_groups:`
+  for a job that needs a group without the project (`uv sync --only-group build`). Without one, a `requirements.txt` means pip; list other files in `requirements:`.
 - Pin every requirement with `==` in requirements files, the complete set with every dependency (`pip-compile` or
   `uv pip compile` output). A loose one (`pytest>=8`) makes the job run every time, and the module installs with
   `--no-deps` and runs `pip check`, so a dependency the files leave out fails the job. `pip check` doesn't see an
@@ -39,5 +40,5 @@ jobs:
   into. On GitHub only it saves the cache, so pull requests restore its entries and never evict them from the
   repository's 10 GB cache. `save_branch: "*"` lets every branch save, as before.
 
-Parameters: `version`, `package_manager`, `uv_version`, `install`, `groups`, `extras`, `requirements`, `cache`, `path`,
-`save_branch`. An unknown parameter is an error that names the closest one.
+Parameters: `version`, `package_manager`, `uv_version`, `install`, `groups`, `extras`, `all_packages`, `all_extras`,
+`only_groups`, `requirements`, `cache`, `path`, `save_branch`. An unknown parameter is an error that names the closest one.

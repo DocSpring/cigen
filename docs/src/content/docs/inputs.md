@@ -536,6 +536,8 @@ On top of the job's `inputs`, a job's hash covers:
 
   A `require_relative` whose path cigen can't work out (`require_relative "#{name}/x"`, `require_relative path`) can
   only name a project file, so it makes the job's hash a value used once: the job runs, with a warning.
+  A name followed by anything but `(`, a blank, a quote, a heredoc's `<<` or the line's end (a backslash in a regex
+  such as `/require_relative\s+/`) isn't a call (unreleased, on main).
 
   In shell, it reads `.` and `source` where a command starts, with a literal path (from the working directory) or one
   that starts with the script's directory: `$(dirname "$0")`, `${0%/*}`, the `BASH_SOURCE` forms of those,
@@ -620,9 +622,11 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   file. The error names what the grammar refused, the line, and a spelling it
   reads instead, most often a script file the step runs by name (`bash ci/step.sh`). cigen hashes
   that script's text, not the files it runs or reads, so add those to the job's `inputs`. A step is placed only if a
-  small strict grammar reads all of its script, as the shell will (continued lines joined; on CircleCI, `\<<` as `<<`; a
-  template such as `<< pipeline.parameters.x >>` as a variable). The grammar is an allow-list: plain commands and
-  literal words, single quotes, double quotes with the escapes `\"`, `\\`, `\$` and `` \` ``, `$NAME`, `$( )` and
+  small strict grammar reads all of its script, as the shell will (continued lines joined outside single quotes and
+  comments; on CircleCI, `\<<` as `<<`; a template such as `<< pipeline.parameters.x >>` as a variable). After an ANSI-C
+  quote (`$'…'`), a `${…}` with a quote or escape inside, or a here-doc, cigen joins no more continued lines, so a
+  continuation after one is refused. The grammar is an allow-list: plain commands and literal words, single quotes,
+  double quotes with the escapes `\"`, `\\`, `\$` and `` \` ``, `$NAME`, `$( )` and
   defaults that only read
   (`${NAME:-word}`) in arguments, `;`, `&&`, `||`, comments, pipes, `if`, `!` before a command that doesn't move (where
   a command starts, or after `time` and its options) or as an argument (`test ! -f x`), subshells (after `!` too when

@@ -891,6 +891,12 @@
                 "null"
               ],
               "properties": {
+                "all_extras": {
+                  "description": "with uv, install every optional dependency (`--all-extras`); not with `extras` (default: `false`)"
+                },
+                "all_packages": {
+                  "description": "with uv, install every member of the uv workspace (`--all-packages`) (default: `false`)"
+                },
                 "cache": {
                   "description": "cache the package manager's downloads (default: `true`)"
                 },
@@ -902,6 +908,9 @@
                 },
                 "install": {
                   "description": "install the dependencies: `uv sync --locked`, or `pip install -r` each of `requirements` (default: `true`)"
+                },
+                "only_groups": {
+                  "description": "with uv, install only these dependency groups, without the project (`--only-group`); not with `groups` (default: `[]`)"
                 },
                 "package_manager": {
                   "description": "`uv` or `pip` (default: `uv` with a `uv.lock` in `path`, else `pip` with a `requirements.txt`)"

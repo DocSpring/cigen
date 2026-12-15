@@ -79,12 +79,14 @@ pre-commit:
         fi
     test:
       glob: "*.rs"
+      # The pinned nextest CI's test shards run, with CI's flags: about five times faster than
+      # `cargo test` on a shared box, and the same tests CI runs.
       run: |
         starlark='cargo test --manifest-path crates/cigen-starlark/Cargo.toml --target-dir "${CARGO_TARGET_DIR:-target}"'
         if [ -f .dev-host ]; then
-          sh scripts/on-dev sh -c "cargo test --workspace && $starlark"
+          sh scripts/on-dev sh -c "sh scripts/tool cargo-nextest nextest run --workspace --all-features && $starlark"
         else
-          sh -c "cargo test --workspace && $starlark"
+          sh -c "sh scripts/tool cargo-nextest nextest run --workspace --all-features && $starlark"
         fi
     # Through scripts/tool, which fetches the pinned version CI runs.
     actionlint:

@@ -130,3 +130,115 @@ fn a_refusal_shows_each_template_as_the_step_wrote_it() {
         "no (`sh x<<parameters.b>>`) or (`<< pipeline.parameters.a >>`, `<< … >>`)"
     );
 }
+
+/// Whether the strict grammar reads all of `text` once it's normalized, as a step's text is.
+fn reads(text: &str) -> bool {
+    use super::super::moves::Move;
+    let moves = super::super::strict::strict_moves(
+        &normalize(text, false),
+        false,
+        &super::super::Rules::default(),
+    );
+    !matches!(moves.as_slice(), [Move::Unreadable(_)])
+}
+
+#[test]
+fn an_apostrophe_in_a_comment_or_double_quotes_doesnt_stop_joining() {
+    // #794: the apostrophe opened no quote, so the lines after it are joined.
+    let commented = "cd x\n# the engine's part\ncargo build \\\n  --bin a\n";
+    assert_eq!(
+        normalize(commented, false),
+        "cd x\n# the engine's part\ncargo build   --bin a\n"
+    );
+    assert!(reads(commented));
+    let quoted = "echo \"it's\" && make \\\n  all\n";
+    assert_eq!(normalize(quoted, false), "echo \"it's\" && make   all\n");
+    assert!(reads(quoted));
+    // Escapes in double quotes, and a continuation inside them.
+    assert_eq!(
+        normalize("echo \"a\\\"'b\\\\\" \\\nc", false),
+        "echo \"a\\\"'b\\\\\" c"
+    );
+    assert_eq!(normalize("echo \"a \\\nb\"", false), "echo \"a b\"");
+    // `#` inside a word isn't a comment, and a comment's last backslash continues nothing.
+    assert_eq!(normalize("echo a#it's \\\nb'", false), "echo a#it's \\\nb'");
+    assert_eq!(normalize("# a \\\nmake", false), "# a \\\nmake");
+    assert_eq!(
+        normalize("x # it's\nmake \\\nall", false),
+        "x # it's\nmake all"
+    );
+}
+
+#[test]
+fn a_continuation_inside_single_quotes_stays_literal() {
+    assert_eq!(normalize("echo 'a \\\nb'", false), "echo 'a \\\nb'");
+    assert_eq!(
+        normalize("echo \"it's\" 'x \\\ny'", false),
+        "echo \"it's\" 'x \\\ny'"
+    );
+}
+
+#[test]
+fn text_the_joiner_doesnt_model_stays_unjoined_and_refused() {
+    // ANSI-C quotes, where `\'` escapes, and a here-doc's body.
+    let ansi = "echo $'it\\'s' \\\nmake\n";
+    assert_eq!(normalize(ansi, false), ansi);
+    assert!(!reads(ansi));
+    let heredoc = "cat <<EOF\nit's\nEOF\nmake \\\n  all\n";
+    assert_eq!(normalize(heredoc, false), heredoc);
+    // A `case` in a command substitution, whose `)` the joiner doesn't pair.
+    let case = "echo \"$(case $x in a) echo \"'\";; esac)\" \\\nb";
+    assert_eq!(normalize(case, false), case);
+}
+
+#[test]
+fn a_command_substitution_quotes_afresh_inside_double_quotes() {
+    // Inside `"$(…)"` and `"`…`"`, a quote opens a quote again, and the continuation after the
+    // closing `"` is joined.
+    assert_eq!(
+        normalize("echo \"$(echo ')')\" \\\nb", false),
+        "echo \"$(echo ')')\" b"
+    );
+    assert_eq!(
+        normalize("echo \"`echo \"'\"`\" \\\nb", false),
+        "echo \"`echo \"'\"`\" b"
+    );
+    assert_eq!(
+        normalize("echo \"$( (cd a) )\" \\\nb", false),
+        "echo \"$( (cd a) )\" b"
+    );
+    // A single-quoted continuation inside one stays literal.
+    let inside = "echo \"$(echo 'a \\\nb')\"";
+    assert_eq!(normalize(inside, false), inside);
+}
+
+#[test]
+fn the_substitutions_edges_are_read_exactly_or_stop_joining() {
+    let joined = |text: &str, want: &str| assert_eq!(normalize(text, false), want, "{text:?}");
+    let unjoined = |text: &str| assert_eq!(normalize(text, false), text, "{text:?}");
+    // Arithmetic, whose parens pair up.
+    joined("echo $(( 1 + 2 )) \\\nb", "echo $(( 1 + 2 )) b");
+    joined("echo $(( a )) \\\n", "echo $(( a )) ");
+    // A quote inside `${ }`, which the joiner doesn't model; a plain one reads.
+    unjoined("echo ${x:-'it'} \\\nb");
+    unjoined("echo ${x//\\'/} \\\nb");
+    unjoined("echo \"${x:-\"a\"}\" \\\nb");
+    joined(
+        "echo \"${HOME}\" ${x:-a} \\\nb",
+        "echo \"${HOME}\" ${x:-a} b",
+    );
+    // A comment inside `$( )` runs to the line's end.
+    joined("echo $(foo # it's\n) \\\nb", "echo $(foo # it's\n) b");
+    // An escaped `$(` or backtick opens nothing, outside quotes or in them.
+    unjoined("echo \\$( 'x \\\ny'");
+    unjoined("echo \\` 'x \\\ny'");
+    unjoined("echo \"\\$(\" 'x \\\ny'");
+    unjoined("echo \"\\`\" 'x \\\ny'");
+    // A backtick inside `$( )`, and `$( )` inside backticks.
+    joined("echo $(a `b` c) \\\nd", "echo $(a `b` c) d");
+    joined("echo `a $(b) c` \\\nd", "echo `a $(b) c` d");
+    // A `)` inside double quotes inside `$( )` closes nothing.
+    joined("echo $(echo \")\") \\\nb", "echo $(echo \")\") b");
+    // Inside `"$( )"`, past a nested `( )`, a quote still opens a quote.
+    unjoined("echo \"$( (cd a) && echo 'x \\\ny' )\"");
+}

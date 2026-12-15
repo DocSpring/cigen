@@ -26,32 +26,150 @@ pub(in crate::inputs) fn normalize(text: &str, circleci: bool) -> String {
     lines_joined(&text)
 }
 
-/// `text` with continued lines joined, outside single quotes.
+/// `text` with continued lines joined where the shell joins them: outside single quotes and
+/// comments (#794). It follows double quotes (where `'` is plain and `\"` and `\\` escape), and
+/// command substitutions (`$(…)`, `` `…` ``), which quote afresh. At text it doesn't model (an
+/// ANSI-C `$'…'`, a `${…}` with a quote, escape or expansion inside, a here-doc, a `case` in a
+/// substitution, whose `)` it can't pair, or a quote left open) it stops joining for the rest of
+/// the text, which the strict grammar then refuses as before: joining inside real single quotes
+/// would read a path the shell doesn't.
 pub(in crate::inputs) fn lines_joined(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    let mut single = false;
-    while let Some(c) = chars.next() {
-        match c {
-            '\'' => single = !single,
-            '\\' if !single => match chars.peek() {
-                Some('\n') => {
-                    chars.next();
-                    continue;
-                }
-                Some(&next) => {
+    let mut stack = vec![Quoting::Unquoted];
+    let mut i = 0;
+    while let Some(&c) = chars.get(i) {
+        let next = chars.get(i + 1).copied();
+        let top = *stack.last().unwrap_or(&Quoting::Unquoted);
+        if c == '\\' {
+            match next {
+                Some('\n') => {}
+                Some(escaped) => {
                     out.push(c);
-                    out.push(next);
-                    chars.next();
-                    continue;
+                    out.push(escaped);
                 }
-                None => {}
+                None => out.push(c),
+            }
+            i += 2;
+            continue;
+        }
+        if c == '$' && next == Some('{') {
+            let Some(end) = plain_braces(&chars, i) else {
+                out.extend(&chars[i..]);
+                return out;
+            };
+            out.extend(&chars[i..end]);
+            i = end;
+            continue;
+        }
+        if top == Quoting::Double {
+            match (c, next) {
+                ('"', _) => {
+                    stack.pop();
+                }
+                ('$', Some('(')) => {
+                    out.push(c);
+                    i += 1;
+                    stack.push(Quoting::Substitution(0));
+                }
+                ('`', _) => stack.push(Quoting::Backtick),
+                _ => {}
+            }
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        let word_start = out
+            .chars()
+            .last()
+            .is_none_or(|last| last.is_whitespace() || ";&|()<>`".contains(last));
+        let unmodelled = match (c, next) {
+            ('$', Some('\'')) => true,
+            ('<', Some('<')) => chars.get(i + 2) != Some(&'<'),
+            ('c', _) => {
+                matches!(top, Quoting::Substitution(_))
+                    && word_start
+                    && chars[i..].starts_with(&['c', 'a', 's', 'e'])
+                    && chars.get(i + 4).is_none_or(|after| after.is_whitespace())
+            }
+            _ => false,
+        };
+        if unmodelled {
+            out.extend(&chars[i..]);
+            return out;
+        }
+        match (c, next) {
+            ('\'', _) => {
+                let Some(close) = chars[i + 1..].iter().position(|&q| q == '\'') else {
+                    out.extend(&chars[i..]);
+                    return out;
+                };
+                let end = i + 1 + close + 1;
+                out.extend(&chars[i..end]);
+                i = end;
+                continue;
+            }
+            ('#', _) if word_start => {
+                let end = chars[i..]
+                    .iter()
+                    .position(|&n| n == '\n')
+                    .map_or(chars.len(), |at| i + at);
+                out.extend(&chars[i..end]);
+                i = end;
+                continue;
+            }
+            ('<', Some('<')) => {
+                out.push_str("<<<");
+                i += 3;
+                continue;
+            }
+            ('"', _) => stack.push(Quoting::Double),
+            ('$', Some('(')) => {
+                out.push(c);
+                i += 1;
+                stack.push(Quoting::Substitution(0));
+            }
+            ('`', _) if top == Quoting::Backtick => {
+                stack.pop();
+            }
+            ('`', _) => stack.push(Quoting::Backtick),
+            ('(', _) => {
+                if let Some(Quoting::Substitution(depth)) = stack.last_mut() {
+                    *depth += 1;
+                }
+            }
+            (')', _) => match stack.last_mut() {
+                Some(Quoting::Substitution(0)) => {
+                    stack.pop();
+                }
+                Some(Quoting::Substitution(depth)) => *depth -= 1,
+                _ => {}
             },
             _ => {}
         }
-        out.push(c);
+        out.push(chars[i]);
+        i += 1;
     }
     out
+}
+
+/// Where the `${…}` that opens at `at` ends, just past its `}`, when the joiner can step over it:
+/// None when it holds a quote, a backslash, a `$` or a backtick, which the joiner doesn't model,
+/// or never closes.
+fn plain_braces(chars: &[char], at: usize) -> Option<usize> {
+    let close = chars.get(at + 2..)?.iter().position(|&c| c == '}')?;
+    let inside = &chars[at + 2..at + 2 + close];
+    (!inside.iter().any(|c| "'\"\\$`{".contains(*c))).then_some(at + 2 + close + 1)
+}
+
+/// Where [`lines_joined`] is in the text: what quotes it, innermost last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Quoting {
+    Unquoted,
+    Double,
+    /// In `$(…)`, with the count of `(` opened inside it and not closed yet.
+    Substitution(usize),
+    Backtick,
 }
 
 /// `message` with each numbered template (`<<#2>>`, from the strict grammar) put back as `text`
