@@ -2712,7 +2712,16 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    backquote): then the comment-line rule. A `package.json`'s names under its data keys (`mentions::DATA_KEYS`, and
    `pnpm.overrides`) that no other key names are mentioned the same way (`Facts::mentioned`, `MENTION_KEY`), one hop:
    searched by their own text, not followed; an unknown key or one that isn't JSON is followed
-   (`tests/env_file_mentions.rs`). A nested script's names and runners resolve from its own directory, the
+   (`tests/env_file_mentions.rs`). Since #816 a package manager's `package.json` (`runners.rs`) is read for the
+   scripts the text's commands run (`npm.rs::select`: `exec`, `dlx` and `npx` none, `run x` x and its hooks, the
+   lifecycle subcommands theirs, anything else and `-r`, `--filter` or `-C` every script), marked on the path
+   (`npm::with_selection`, held apart in the cache) and narrowed in `Scan::facts` (`npm::narrowed`: a script a kept
+   one runs by name is added; `file:` or `link:` dependencies, a script that isn't a string or a runner cigen can't
+   name read it whole). In JSON only a string value is read as a command (`npm::select_in`), and a
+   comment line is skipped only in its file's language and never in a string over lines (`npm::syntax`). The
+   workspace's members (`npm::members`, every `package.json` under it when a glob doesn't
+   parse) get the same selection, and the `CONFIG` files in the step's directory and above are followed whole
+   (`tests/env_file_npm_scripts.rs`). A nested script's names and runners resolve from its own directory, the
    root and each
    directory the step runs in, which key the facts held per snapshot (`env_files/cache.rs`), and a directory a file it
    reads moves into (`cd`, `pushd`, `-C`, `--directory`, `--prefix`, `--cwd`, `--dir`, `--chdir`, `--cd`, sudo's `-D`:

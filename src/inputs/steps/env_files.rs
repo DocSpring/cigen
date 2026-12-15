@@ -7,6 +7,7 @@
 mod bytes;
 mod cache;
 mod moves;
+mod npm;
 mod own_dirs;
 mod runners;
 mod scan;
