@@ -67,13 +67,6 @@ impl Walk<'_> {
             }
         };
         let input = |key: &str| with.get(key).copied();
-        if input("build-contexts").is_some() {
-            self.unplaced.insert(
-                "`docker/build-push-action`'s `build-contexts`, which cigen doesn't follow"
-                    .to_string(),
-            );
-            return;
-        }
         let context = match input("context") {
             None => ".".to_string(),
             Some(Value::String(text)) => {
@@ -95,18 +88,25 @@ impl Walk<'_> {
             Some(other) => Some(other.to_string()),
         };
         // A Git context reads `file` inside it, a path context from the workspace: both count.
-        // `build-args`: one `NAME=value` a line.
-        let mut build_args = dockerfile::BuildArgs::new();
-        if let Some(Value::String(lines)) = input("build-args") {
-            for line in lines.lines().map(str::trim).filter(|line| !line.is_empty()) {
-                let (name, value) = match line.split_once('=') {
-                    Some((name, value)) => (name, Some(value.to_string())),
-                    None => (line, None),
-                };
-                build_args.insert(name.trim().to_string(), value);
+        // `build-args` and `build-contexts`: one `name=value` a line.
+        let mut build_args = dockerfile::BuildArgs::default();
+        for key in ["build-args", "build-contexts"] {
+            match input(key) {
+                None => {}
+                Some(Value::String(lines)) => {
+                    for line in lines.lines().map(str::trim).filter(|line| !line.is_empty()) {
+                        match key {
+                            "build-args" => build_args.add_arg(line),
+                            _ => build_args.add_context(line),
+                        }
+                    }
+                }
+                Some(_) => {
+                    build_args.unreadable = Some(format!(
+                        "`docker/build-push-action`'s `{key}`, which cigen can't read"
+                    ));
+                }
             }
-        } else if input("build-args").is_some() {
-            build_args.insert(String::new(), None);
         }
         let from_root = BTreeSet::from([String::new()]);
         let mut file_dirs = from_root.clone();
@@ -280,10 +280,8 @@ impl Walk<'_> {
                 return;
             }
         };
-        if build_args.contains_key("") {
-            self.unplaced.insert(format!(
-                "`{path}`'s build arguments, which cigen can't read"
-            ));
+        if let Some(why) = &build_args.unreadable {
+            self.unplaced.insert(why.clone());
             return;
         }
         for found in dockerfile::images(&text, path, build_args) {

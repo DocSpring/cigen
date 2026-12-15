@@ -1,9 +1,12 @@
 use super::*;
 
 fn read(text: &str, args: &[(&str, Option<&str>)]) -> Vec<String> {
-    let args: BuildArgs = (args.iter())
-        .map(|(name, value)| (name.to_string(), value.map(str::to_string)))
-        .collect();
+    let args = BuildArgs {
+        args: (args.iter())
+            .map(|(name, value)| (name.to_string(), value.map(str::to_string)))
+            .collect(),
+        ..Default::default()
+    };
     images(text, "Dockerfile", &args)
         .into_iter()
         .map(|found| match found {
@@ -66,7 +69,10 @@ fn a_global_arg_fills_in_its_default_or_the_builds_value() {
 fn continued_lines_join_and_comments_and_heredocs_are_left_out() {
     let text = "# syntax=docker/dockerfile:1\nFROM \\\n  ci:latest \\\n  AS base\n\
                 # FROM commented:out\nRUN <<EOF\nFROM inside:heredoc\nEOF\nFROM debian:12\n";
-    assert_eq!(read(text, &[]), ["ci:latest", "debian:12"]);
+    assert_eq!(
+        read(text, &[]),
+        ["docker/dockerfile:1", "ci:latest", "debian:12"]
+    );
     let backtick = "# escape=`\nFROM `\n  ci:latest\n";
     assert_eq!(read(backtick, &[]), ["ci:latest"]);
 }

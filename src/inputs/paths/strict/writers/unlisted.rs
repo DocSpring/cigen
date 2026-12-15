@@ -33,7 +33,15 @@ pub(in crate::inputs::paths::strict) fn downloads(name: &str, args: &[Word]) -> 
     if MODELLED.contains(&name) || modelled_subcommand(name, args) {
         return false;
     }
-    let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
+    let mut texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
+    // A Docker build's image context (`--build-context base=docker-image://ci:latest`) is an
+    // image its Dockerfile names, looked up by digest (#808), not a download to a file.
+    let image_context = |text: &str| text.contains("=docker-image://");
+    let mut after_flag = false;
+    texts.retain(|text| {
+        let context = std::mem::replace(&mut after_flag, *text == "--build-context");
+        !((context || text.starts_with("--build-context=")) && image_context(text))
+    });
     let Some(first_url) = texts.iter().position(|text| url(text)) else {
         return false;
     };

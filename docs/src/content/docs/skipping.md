@@ -889,10 +889,17 @@ build in another job, a build inside `$( )` or a shell's `-c` text, and a build 
   `RUN --mount=…,from=`, and those are looked up too. A name of an earlier stage (`FROM build AS test`) and `scratch`
   aren't images. A variable in the reference reads a global `ARG` (one before the first `FROM`): the literal value the
   build passes with `--build-arg`, or else the `ARG`'s literal default. Any other variable runs the job every time,
-  and so does a Dockerfile from standard input (`-f -`).
+  and so does a Dockerfile from standard input (`-f -`). BuildKit's `# syntax=` frontend image, which parses the whole
+  file, is looked up too; a `BUILDKIT_SYNTAX` build argument, which replaces it, runs the job every time.
+- A named build context (`--build-context`, the action's `build-contexts`, compose's `additional_contexts`) replaces
+  the `FROM` or `--from` of its name. A `docker-image://` context is looked up by digest. Any other kind (a folder, a
+  Git URL, `target:`, `oci-layout://`) runs the job every time, and so does `docker buildx bake`, whose targets are in
+  bake files cigen doesn't read.
 - A compose file's `image:` entries are looked up as well (unreleased, on main), and so are the `FROM` of each
-  service's `build:`. Compose pulls a service's `image:` even beside a `build:`, and builds only when the pull fails,
-  so that tag is looked up unless the service sets `pull_policy: build` (or `never`). A tag its registry doesn't have
+  service's `build:`. Every file the command merges is read: the override file beside the default one, each `-f`, and
+  `COMPOSE_FILE`. A file with `extends` or `include` runs the job every time. Compose pulls a service's `image:` even beside a `build:`, and builds only when the pull fails,
+  so that tag is looked up unless the service's `pull_policy` (from the last file that sets one) is `build` or
+  `never`. A tag its registry doesn't have
   runs the job every time: set `pull_policy: build` on a service whose image only the build makes.
 - Not read: an image that a script the step runs starts. Pin it by digest.
 

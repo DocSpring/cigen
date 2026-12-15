@@ -144,7 +144,6 @@ fn a_compose_file_cigen_cant_follow_says_why() {
         "services:\n  app:\n    extends: { file: base.yml, service: app }\n",
         "services:\n  app:\n    volumes:\n      - ${SRC}:/src\n",
         "services:\n  app:\n    build: https://github.com/x/y.git\n",
-        "services:\n  app:\n    build:\n      context: .\n      additional_contexts: { a: ./a }\n",
         "services:\n  app:\n    volumes:\n      - type: bind\n        target: /x\n",
     ] {
         assert!(sources(yaml).is_err(), "{yaml}");

@@ -663,8 +663,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `from=`, read by `docker/dockerfile.rs` after joining continued lines and leaving out comments and heredoc bodies;
   an earlier stage's name, a stage number and `scratch` aren't looked up; a variable reads a global `ARG` from the
   build's literal `--build-arg` or the `ARG`'s literal default, and anything else is unhashable, as is a Dockerfile
-  from standard input) and each compose service's `image:` (unless `pull_policy` is `build` or `never`, since compose
-  pulls before it builds) and its `build:`'s Dockerfile (`compose/services.rs::images`) are pinned the same way (#808,
+  from standard input; the `# syntax=` frontend counts, a `BUILDKIT_SYNTAX` build arg is unhashable; a named context
+  (`--build-context`, `build-contexts`, `additional_contexts`, in `dockerfile::BuildArgs`) replaces its name, a
+  `docker-image://` one looked up and any other kind unhashable, and `writers/unlisted.rs` doesn't read an image
+  context as a download) and each compose service's `image:` (unless `pull_policy`, the last of every file the
+  command merges, is `build` or `never`, since compose pulls before it builds) and its `build:`'s Dockerfile
+  (`compose/services.rs::images`, over all the command's files at once) are pinned the same way (#808,
   `tests/build_image_digests.rs`), the same for a compose command's services (`docker compose
   run|up|create|watch|build`, `docker-compose`, `podman compose`, `podman-compose`, `nerdctl compose`, inside `sh -c`
   and `$( )` too: the compose file and its override, which become inputs, and every bind-mount source (short syntax

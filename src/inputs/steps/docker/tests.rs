@@ -68,7 +68,7 @@ fn each_way_to_build_gives_its_context() {
         if let Build::Context { build_args, .. } = &mut expected
             && script.contains("--build-arg")
         {
-            build_args.insert("A".to_string(), Some("1".to_string()));
+            build_args.add_arg("A=1");
         }
         assert_eq!(read(script), [expected], "{script}");
     }
@@ -129,8 +129,8 @@ fn builds_cigen_cannot_read_say_so() {
         "docker build -f",
         "docker --unknown build .",
         "nerdctl --weird build .",
-        "docker buildx build --build-context assets=assets -t x img",
-        "docker buildx build --build-context=assets=assets img",
+        "docker buildx build --build-context assets",
+        "docker buildx build --build-context",
     ] {
         assert!(unreadable(script), "{script}: {:?}", read(script));
     }

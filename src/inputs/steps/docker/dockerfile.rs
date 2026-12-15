@@ -15,20 +15,80 @@ use super::runs::RunImage;
 use crate::inputs::paths::UNREADABLE;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// A build's `--build-arg`s: each name with its value, or `None` for one taken from the
-/// environment (`--build-arg NAME`).
-pub(in crate::inputs::steps) type BuildArgs = BTreeMap<String, Option<String>>;
+/// What a build passes its Dockerfile besides the context.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(in crate::inputs::steps) struct BuildArgs {
+    /// Its `--build-arg`s: each name with its value, or `None` for one taken from the
+    /// environment (`--build-arg NAME`).
+    pub args: BTreeMap<String, Option<String>>,
+    /// Its named contexts (`--build-context`, the action's `build-contexts`, compose's
+    /// `additional_contexts`): each name with its value as written. A `FROM` or `--from` of the
+    /// name reads the context in place of an image or a stage.
+    pub contexts: BTreeMap<String, String>,
+    /// Why cigen can't read the build's arguments at all, if it can't.
+    pub unreadable: Option<String>,
+}
 
-/// The images `text`, a Dockerfile, pulls, in order, with `args` from the build.
+impl BuildArgs {
+    /// Adds `NAME=value`, or `NAME` alone (from the environment).
+    pub fn add_arg(&mut self, arg: &str) {
+        match arg.split_once('=') {
+            Some((name, value)) => self
+                .args
+                .insert(name.trim().to_string(), Some(value.to_string())),
+            None => self.args.insert(arg.trim().to_string(), None),
+        };
+    }
+
+    /// Adds `name=value`, a named context; one without `=` is a build cigen can't read.
+    pub fn add_context(&mut self, context: &str) {
+        match context.split_once('=') {
+            Some((name, value)) => {
+                self.contexts
+                    .insert(name.trim().to_string(), value.trim().to_string());
+            }
+            None => {
+                self.unreadable = Some(format!(
+                    "`{context}`, a named build context cigen can't read"
+                ));
+            }
+        }
+    }
+}
+
+/// The scheme of a named context that is an image (`docker-image://ci:latest`).
+const IMAGE_CONTEXT: &str = "docker-image://";
+
+/// The images `text`, a Dockerfile, pulls, in order, with what the build passes it (`args`).
+/// BuildKit's `# syntax=` frontend is one: it parses the whole file.
 pub(in crate::inputs::steps) fn images(text: &str, file: &str, args: &BuildArgs) -> Vec<RunImage> {
-    let instructions = match instructions(text) {
-        Ok(instructions) => instructions,
+    let (syntax, instructions) = match instructions(text) {
+        Ok(read) => read,
         Err(why) => return vec![RunImage::Unreadable(format!("`{file}`: {why}"))],
     };
+    let mut found = Vec::new();
+    if args.args.contains_key("BUILDKIT_SYNTAX") {
+        found.push(RunImage::Unreadable(format!(
+            "`BUILDKIT_SYNTAX`, a build argument that picks `{file}`'s frontend image, which cigen doesn't read"
+        )));
+    } else if let Some(syntax) = syntax {
+        found.extend(pulled(literal(&syntax), file, &BTreeSet::new()));
+    }
+    // Each named context is read where the build is: an image is looked up, any other kind
+    // (a folder, a Git URL, `target:`, an OCI layout) holds files cigen doesn't follow.
+    for (name, value) in &args.contexts {
+        match value.strip_prefix(IMAGE_CONTEXT) {
+            Some(image) => found.extend(pulled(literal(image), file, &BTreeSet::new())),
+            None => found.push(RunImage::Unreadable(format!(
+                "`{name}={value}`, a named build context cigen doesn't follow"
+            ))),
+        }
+    }
+    // A `FROM` or `--from` of a context's name reads the context, not an image or a stage.
+    let named = |reference: &str| args.contexts.contains_key(reference);
     let mut globals: BTreeMap<String, Option<String>> = BTreeMap::new();
     let mut stages: BTreeSet<String> = BTreeSet::new();
     let mut seen_from = false;
-    let mut found = Vec::new();
     for (keyword, rest) in instructions {
         let words = words(&rest);
         match keyword.as_str() {
@@ -50,7 +110,8 @@ pub(in crate::inputs::steps) fn images(text: &str, file: &str, args: &BuildArgs)
                     )));
                     continue;
                 };
-                let expanded = expand(image, &globals, args);
+                let expanded = expand(image, &globals, &args.args)
+                    .map(|image| if named(&image) { String::new() } else { image });
                 if let Some(name) = (positional.next())
                     .filter(|word| word.eq_ignore_ascii_case("as"))
                     .and(positional.next())
@@ -64,7 +125,9 @@ pub(in crate::inputs::steps) fn images(text: &str, file: &str, args: &BuildArgs)
             }
             "COPY" | "ADD" => {
                 for word in &words {
-                    if let Some(from) = word.strip_prefix("--from=") {
+                    if let Some(from) = word.strip_prefix("--from=")
+                        && !named(&unquote(from))
+                    {
                         found.extend(pulled(literal(from), file, &stages));
                     }
                 }
@@ -75,7 +138,9 @@ pub(in crate::inputs::steps) fn images(text: &str, file: &str, args: &BuildArgs)
                         continue;
                     };
                     for field in mount.split(',') {
-                        if let Some(from) = field.strip_prefix("from=") {
+                        if let Some(from) = field.strip_prefix("from=")
+                            && !named(&unquote(from))
+                        {
                             found.extend(pulled(literal(from), file, &stages));
                         }
                     }
@@ -108,7 +173,9 @@ fn pulled(reference: Expanded, file: &str, stages: &BTreeSet<String>) -> Option<
         ))),
         Ok(reference) => {
             let lower = reference.to_ascii_lowercase();
-            let local = lower == "scratch"
+            // An empty reference is a named context's, which is read with the build's contexts.
+            let local = reference.is_empty()
+                || lower == "scratch"
                 || stages.contains(&lower)
                 || (!reference.is_empty() && reference.chars().all(|c| c.is_ascii_digit()));
             (!local).then_some(RunImage::Reference(reference))
@@ -118,7 +185,11 @@ fn pulled(reference: Expanded, file: &str, stages: &BTreeSet<String>) -> Option<
 
 /// `word` with `$NAME` and `${NAME}` filled in from the global `ARG`s and the build's
 /// `--build-arg`s, or why it can't be.
-fn expand(word: &str, globals: &BTreeMap<String, Option<String>>, args: &BuildArgs) -> Expanded {
+fn expand(
+    word: &str,
+    globals: &BTreeMap<String, Option<String>>,
+    args: &BTreeMap<String, Option<String>>,
+) -> Expanded {
     let word = unquote(word);
     let mut out = String::new();
     let mut rest = word.as_str();
@@ -206,9 +277,13 @@ fn words(text: &str) -> Vec<String> {
     words
 }
 
-/// Each instruction of `text`, as its keyword in upper case and the rest of its (joined) line.
-fn instructions(text: &str) -> Result<Vec<(String, String)>, String> {
+/// The `# syntax=` directive of `text`, if any, and each instruction, as its keyword in upper
+/// case and the rest of its (joined) line.
+type Read = (Option<String>, Vec<(String, String)>);
+
+fn instructions(text: &str) -> Result<Read, String> {
     let mut escape = '\\';
+    let mut syntax = None;
     let mut lines = text.lines().peekable();
     // Parser directives: comments of the form `# name=value` before anything else.
     while let Some(line) = lines.peek() {
@@ -218,7 +293,9 @@ fn instructions(text: &str) -> Result<Vec<(String, String)>, String> {
         let Some((name, value)) = directive.split_once('=') else {
             break;
         };
-        if name.trim().eq_ignore_ascii_case("escape") {
+        if name.trim().eq_ignore_ascii_case("syntax") {
+            syntax = Some(value.trim().to_string());
+        } else if name.trim().eq_ignore_ascii_case("escape") {
             escape = match value.trim() {
                 "`" => '`',
                 "\\" => '\\',
@@ -271,7 +348,7 @@ fn instructions(text: &str) -> Result<Vec<(String, String)>, String> {
         heredocs = heredoc_ends(rest);
         found.push((keyword.to_ascii_uppercase(), rest.trim().to_string()));
     }
-    Ok(found)
+    Ok((syntax, found))
 }
 
 /// The words that end each heredoc `text` opens (`<<EOF`, `<<-"EOF"`), in order, each with
