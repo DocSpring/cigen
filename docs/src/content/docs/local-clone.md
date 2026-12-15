@@ -4,7 +4,7 @@ description: On self-hosted GitHub runners, each job's checkout borrows objects 
 ---
 
 A self-hosted runner keeps its disk between jobs, but `actions/checkout` still fetches the commit from GitHub every
-time. With `local_clone:` (unreleased, on main), cigen keeps a bare mirror of the repository on the runner. Each job's
+time. With `local_clone:`, cigen keeps a bare mirror of the repository on the runner. Each job's
 checkout borrows the mirror's objects, so it downloads only what the mirror doesn't have yet. On cigen's own repository,
 with the mirror 30 commits behind, a checkout downloaded 1.5 MB instead of 3.8 MB.
 

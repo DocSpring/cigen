@@ -4,7 +4,7 @@ description: Machine settings cigen applies first thing on GitHub-hosted Linux r
 ---
 
 GitHub throws its hosted runners away after every job, so several defaults that protect a long-lived server only cost
-time there. cigen (unreleased, on main) turns them off in each GitHub job's first step. That step runs before the
+time there. cigen turns them off in each GitHub job's first step. That step runs before the
 checkout, so the checkout is faster too. The ideas come from
 [lockyer-labs/github-actions-hacks](https://github.com/lockyer-labs/github-actions-hacks) (MIT). cigen applies them
 itself, only in the jobs where they help, and runs none of that repository's actions.
@@ -31,8 +31,7 @@ any step, so a job with services never gets it. It also needs a step that uses D
 can't see, such as a script that runs `docker`, gets the restart when the job's own `runner_speedups` sets
 `docker: true` or `docker_ram_disk`.
 
-In a job that can skip, the restart runs in a step of its own, "Speed up Docker", right after the skip check
-(unreleased, on main). A job that finds its earlier pass skips it, so only a job that runs its steps pays for the
+In a job that can skip, the restart runs in a step of its own, "Speed up Docker", right after the skip check. A job that finds its earlier pass skips it, so only a job that runs its steps pays for the
 restart. The other settings stay in the first step: `git` must be set before the checkout.
 
 When a job asks for Docker's speedups that way and can't have them (it has

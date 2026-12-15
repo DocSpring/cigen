@@ -40,8 +40,7 @@ hashes each of its instances, so it reruns when any one of them does. The steps:
    workflow runs on one of those other triggers, generate it with 0.2.1 or later before giving its jobs `inputs`.
 
 Most jobs run these steps through two local composite actions
-([#628](https://github.com/DocSpring/cigen/issues/628)) that `cigen generate` writes beside the workflows
-(unreleased, on main): `.github/cigen/skip-start` installs
+([#628](https://github.com/DocSpring/cigen/issues/628)) that `cigen generate` writes beside the workflows: `.github/cigen/skip-start` installs
 cigen, computes the hash, restores the skip cache and decides, and `.github/cigen/skip-end` records the pass and saves
 it. The job carries one `uses:` step for each, in place of six steps, and each of its own steps carries
 `if: steps.cigen.outputs.run != 'false'`, so a skippable job takes about 1,600 to 2,300 fewer bytes of the workflow
@@ -52,7 +51,7 @@ when either file is missing or isn't the generated one (edited by hand, or left 
 adds the digest to the job's hash, so a change to the actions reruns every job that uses them, whatever cigen's
 version. `cigen plan` shows the hash with the digest; `cigen explain` shows it without, and says so. A job whose
 checkout may not hold the files ([below](#installing-cigen-on-the-runner)) and the entries of a planned GitHub matrix
-carry the steps inline instead. 0.4.0 and earlier carry them inline in every job.
+carry the steps inline instead.
 
 Every run step cigen generates says `shell: bash`, and so do the run steps [modules](/docs/modules/) add: GitHub runs a
 step without one with PowerShell on a Windows runner (bash there is Git Bash), and with bash already on Linux and macOS.
@@ -227,7 +226,7 @@ workflows:
 
 The install job's build runs only on its own OS and architecture. A job on another one (Windows or macOS, or an Arm
 runner, when the install job runs on Linux x64), or one whose runner is an expression cigen can't resolve (`runs-on:
-${{ inputs.runner }}`) or a runner group without labels (unreleased, on main), neither waits for the install job nor
+${{ inputs.runner }}`) or a runner group without labels, neither waits for the install job nor
 downloads its artifact, and it can't have `inputs`: `cigen generate` refuses them, since its hash step would run that
 build. A job on such a runner can state its platform with [`runner_platform`](/docs/jobs/#image), and then counts as
 on that platform. A GitHub matrix
@@ -238,7 +237,7 @@ so every job installs the release for its own runner.
 
 cigen reads the OS from the runner's labels (`windows-*`, `macos-*`, or `windows` or `macos` among a self-hosted
 runner's labels); any other runner counts as Linux. A runner group without `labels:` counts as unknown, since it can
-hold Windows or self-hosted runners (unreleased, on main). Earlier releases count a named group as Linux. It reads the
+hold Windows or self-hosted runners. It reads the
 architecture where the labels name it: `-arm` on GitHub's Ubuntu and Windows images (x64 otherwise), `macos-13` and
 older, `-large` and `-intel` for Intel Macs (Arm otherwise), and `ARM64` or `X64` among a self-hosted runner's labels.
 Depot's runner labels read as the GitHub label they mirror: `depot-ubuntu-24.04-arm-16` as
@@ -336,7 +335,7 @@ adding a second planned workflow renames the first one's gate, so update the req
 
 #### A required check's name
 
-(unreleased, on main) Branch protection and rulesets require a check by its name.
+Branch protection and rulesets require a check by its name.
 A project that already requires one, such as a job that `needs` the others and checks their results, would otherwise
 have to change its required checks at the moment the new workflow merges. Give the workflow's gate that name instead,
 and drop the old job:
@@ -374,7 +373,7 @@ attributes, and `core.autocrlf`. So hashing in the planner gives the hash the jo
 
 GitHub's Windows runners check text files out with CRLF (`core.autocrlf=true`). The planner hashes a job on a
 GitHub-hosted Windows image (`windows-latest`, `windows-2025`, `windows-11-arm`) with that setting, so it plans Windows
-jobs too (unreleased, on main). A file committed with CRLF, or a `.gitattributes` change, still reruns the job, though
+jobs too. A file committed with CRLF, or a `.gitattributes` change, still reruns the job, though
 the Windows checkout may write the same bytes. If a runner's settings differ from what the planner assumed, the job's
 own hash differs, and it records its pass under that, so the plan runs it.
 
@@ -382,8 +381,7 @@ own hash differs, and it records its pass under that, so the plan runs it.
 
 The planner and the gate run on `ubuntu-latest` unless `planner: { runs_on }` names another runner: one label, or the
 list of labels a self-hosted runner must all have. At the top level it applies to every `skip: planner` workflow. A
-workflow's own `planner:` sets only the keys it names, and the rest come from the top level (unreleased, on main).
-0.4.0 replaces the top-level block whole.
+workflow's own `planner:` sets only the keys it names, and the rest come from the top level.
 
 ```yaml
 # cigen.yml
@@ -628,7 +626,7 @@ early on a hit.
 
 A GitHub matrix whose entries run on more than one OS has a runner that reads `matrix`, so the planner would leave it
 out, and every entry would get a runner on each push. cigen splits such a matrix into a job per entry, which the
-planner skips on its own (unreleased, on main). Each part's check name is the one GitHub gave its entry
+planner skips on its own. Each part's check name is the one GitHub gave its entry
 (`test (ubuntu-latest)`, or the job's `name:` with the entry's values filled in), so required checks still match, and
 a job that needs the matrix job needs every part. The parts lose `fail-fast`: a failing part doesn't cancel the others.
 
@@ -650,7 +648,7 @@ entry installed the toolchains and ran the action commits its hash covered. When
 checks its own pass and skips its steps if it has one, so a rerun after one entry failed runs that entry and the ones
 that didn't finish. An entry looks its pass up only when the plan skips every job that downloads artifacts from it,
 directly or through other jobs, and never when one the planner leaves out downloads from it: a downloader that runs
-finds every entry's artifacts (unreleased, on main). The planner leaves the job out, and its entries check their own
+finds every entry's artifacts. The planner leaves the job out, and its entries check their own
 passes as under `skip: in_job`, when:
 
 - its `strategy` has an expression (`matrix: ${{ fromJSON(needs.gen.outputs.matrix) }}`): its entries aren't known
@@ -699,7 +697,7 @@ always run (its hash is a value used once, with a warning), never skip wrongly. 
 itself a link to a folder outside the checkout doesn't load, so every job runs.
 
 A [command input](/docs/inputs/#command-inputs) is the exception: the plan runs its command, and a command reads the
-checkout, not git. So each command input needs `reads:`, the globs of the files it reads (unreleased, on main). Their
+checkout, not git. So each command input needs `reads:`, the globs of the files it reads. Their
 folders join the sparse checkout, with the folder of each script path the command names, and they count as the job's
 file inputs. `cigen generate` refuses a command input without `reads:` under a sparse planner checkout.
 
@@ -717,8 +715,7 @@ command, with `--filter=blob:none` added to its fetch options: `circleci: { chec
 them, otherwise the command's `--depth 10`. In place of CircleCI's built-in checkout, the preparing step writes the
 published SSH host keys of github.com, bitbucket.org and gitlab.com and, when CircleCI provides one, the project's
 checkout key (`$CHECKOUT_KEY`), which the repository is set to use. Without one, ssh uses the keys in the job's SSH
-agent, where CircleCI may load the checkout key instead, and the step warns only when the agent holds no key either
-(unreleased, on main). cigen fetches each blob it reads over the same
+agent, where CircleCI may load the checkout key instead, and the step warns only when the agent holds no key either. cigen fetches each blob it reads over the same
 remote with that key, so no token is needed. A remote on another host needs its host key added, with
 `circleci: { checkout: { keyscan_* } }` or a step of your own. Every other job's checkout, the recorder's included,
 stays whole. `runs_on` and a workflow's own `planner:` don't apply on CircleCI: set the setup job's image with
@@ -794,7 +791,7 @@ A job's hash covers the repository's own files, not what's inside its submodules
 repository's git tracks, and a submodule's files aren't among them, so listing them in `inputs` doesn't help). It reads
 each submodule's pin instead: the commit the repository points it to. A job whose checkout sets `submodules` (`true`,
 `recursive`, anything but `false`), in `checkout:` or in an `actions/checkout` step, hashes every submodule's pin
-whatever its `inputs` say, so it skips until a commit moves one (unreleased, on main). A pin fixes the submodule's own
+whatever its `inputs` say, so it skips until a commit moves one. A pin fixes the submodule's own
 submodules too. It hashes `.gitmodules` as well, since a new `url` or `update = none` changes what the checkout fetches
 at the same pins. A step that runs `git submodule` (`git submodule update --init`) counts the same way, when
 `trust_inputs` or `strict_inputs: false` lets cigen read it. `cigen explain` lists each pin as a `submodule pin`, and
@@ -874,8 +871,7 @@ stays the same. So when cigen hashes a job, it asks each of the job's images' re
 to now, and hashes the digest: a new image under the tag reruns the job. That covers the job's `image:`, a `github:`
 block's `container` and `services`, a `circleci:` block's `docker` images, and the images of the
 [`services` module](/docs/modules/). It also covers the image of each container a step starts with `docker run` or
-`docker create` (`container run|create`, and `podman` or `nerdctl`), in its script, a `$( )` or a shell's `-c` text
-(unreleased, on main). `docker run` pulls a tag it doesn't have, so the hash covers the image whether or not a
+`docker create` (`container run|create`, and `podman` or `nerdctl`), in its script, a `$( )` or a shell's `-c` text. `docker run` pulls a tag it doesn't have, so the hash covers the image whether or not a
 `docker pull` comes first. Pulling, tagging and pushing alone start no container, so their tags aren't looked up.
 An image that a `docker build` earlier in the same job tags (`docker build -t app . && docker run app make test`)
 isn't looked up either: the container runs the build's output, and the build's context and Dockerfile are in the
@@ -983,7 +979,7 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
 
 ## Command inputs
 
-A [command input](/docs/inputs/#command-inputs) (unreleased, on main) is one more value that moves without a commit,
+A [command input](/docs/inputs/#command-inputs) is one more value that moves without a commit,
 like a floating toolchain, an image tag or an action's tag: the job's hash covers the SHA-256 of what the command
 prints, so a new output reruns the job, and the same output skips it.
 
@@ -1197,17 +1193,15 @@ These behaviours are covered by end-to-end tests that run generated workflows in
 - A pass expires after 7 days without use.
 - A scheduled run runs every job, even one that passed with the same hash.
 - A new release of a job's floating Rust channel, or of the Node its loose version takes in, reruns it.
-- A job whose config changed since its workflow was generated runs, records no pass a later run uses, and warns
-  (unreleased, on main). A job whose definition didn't change still skips.
+- A job whose config changed since its workflow was generated runs, records no pass a later run uses, and warns. A job whose definition didn't change still skips.
 
 ## A workflow older than its config
 
 The generated workflow is committed beside `.cigen/`, and someone may change the config without running
 `cigen generate`. That includes a data file a [`.star` script](/docs/starlark/) reads. The workflow then runs each job
-as it was generated, while `cigen hash` reads the config as it is now. In 0.4.0 such a job's pass was recorded under
-the new definition's hash. Once someone regenerated the workflow, the job skipped, and the new definition never ran.
+as it was generated, while `cigen hash` reads the config as it is now.
 
-Since (unreleased, on main) `cigen generate` writes each job's definition digest into the workflow
+`cigen generate` writes each job's definition digest into the workflow
 (`--definition-digest` on its hash step, and `@<digest>` in the planner's job list). It covers what the job's hash
 reads from the config: the job's definition, its workflow's settings, and the commands, services and provider blocks
 it uses. It also covers the digests of the jobs it needs, so a job that needs a stale job is stale too: it ran against
@@ -1230,7 +1224,7 @@ Under [`skip: planner`](#the-planner) the planner runs every job a running job n
 `if:` of its own, such as `always()`), so a job that downloads the artifacts of a job the planner plans gets them. A job
 the planner leaves out (a GitHub matrix from an expression, a self-hosted Windows runner, an `if: always()`: `cigen plan` says why)
 checks its own pass in the job, as under `skip: in_job`. Each entry of a GitHub matrix it plans checks its own pass only
-when no job that downloads from it runs, so it uploads for each one that does (unreleased, on main). A cigen
+when no job that downloads from it runs, so it uploads for each one that does. A cigen
 [`matrix:`](/docs/jobs/#matrix) has none of this, since the planner plans each of its instances as a job.
 `cigen generate` warns about each job with an `actions/download-artifact` step and each job it needs, directly or
 through other jobs, that checks its own pass in the job:
@@ -1290,7 +1284,7 @@ later than that needs "Re-run all jobs".
   output in it is missing. The plan looks the entry up when the run starts and `test` restores it later, so an entry
   GitHub evicted in between (unused for 7 days, or past the repository's cache limit) is the expected cause, not a bug:
   "Re-run all jobs" runs `build` again and saves a fresh entry, as does a manual run with `cigen_force`. An artifact
-  that's gone (deleted, or past its one day) fails the same way. So does a tar cut short (unreleased, on main): the
+  that's gone (deleted, or past its one day) fails the same way. So does a tar cut short: the
   tar ends with a list of what `build` packed, and `test` checks it before unpacking anything.
 - **Only files git doesn't track are handed on.** A file the commit tracks under `dist` comes from each job's own
   checkout, never from the tar: it can change without changing `build`'s hash, so an earlier commit's copy would be
@@ -1331,11 +1325,10 @@ wouldn't. A job in a container, or one whose `if:` decides for itself, gets no o
 `cigen generate` warns about it (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`), as it does about a producer that can't save its
 outputs.
 `artifacts:` on a matrix job, with `retention`, or in a config with a [`pass_store`](#an-http-pass-store) is refused for
-now. Two jobs whose outputs overlap (`dist` and `dist/api`) are refused for a job that needs both (unreleased, on main):
-the second would replace the first's files. The local `cigen plan` and `cigen replay` read the same restored edges as the generated planner (unreleased,
-on main): the producer looks up its key and can skip while a job that restores its outputs runs.
+now. Two jobs whose outputs overlap (`dist` and `dist/api`) are refused for a job that needs both:
+the second would replace the first's files. The local `cigen plan` and `cigen replay` read the same restored edges as the generated planner: the producer looks up its key and can skip while a job that restores its outputs runs.
 
-On CircleCI, `artifacts:` works the same way (unreleased, on main). After its own steps, `build` checks and packs its
+On CircleCI, `artifacts:` works the same way. After its own steps, `build` checks and packs its
 outputs with the same checks as on GitHub, and persists the tar to the workspace. It does this before it marks
 itself passed, so a missing output fails `cigen_gate` too. When it records its pass, it also
 saves the tar in a cache entry of its own (`cigen-outputs-v1-build-<hash>-branch:<branch>:<epoch>`) just before the
@@ -1392,7 +1385,7 @@ makes nothing run on a green run, and gets no warning.
 
 Some jobs have `inputs` but never skip. cigen gives no skip flow to a job that needs a job that always runs, or to one
 with a step cigen refuses (a directory it can't place, a script it can't read all of). Under `strict_inputs` (the
-default) such a step is an error in `generate` and `validate` (unreleased, on main):
+default) such a step is an error in `generate` and `validate`:
 [trust it or set it aside](/docs/inputs/#trusting-a-step), and the job can skip. And a job whose hash holds something
 cigen can't hash gets a hash used once, so no pass ever matches it: a file a manifest names that git doesn't track, or a
 step cigen refuses only once the job is hashed (a symbolic link added after you generate). `cigen explain <job>` says

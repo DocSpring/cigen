@@ -6,7 +6,7 @@ description:
 ---
 
 This page is the reference for converting a repository's existing GitHub Actions workflows to cigen: what each part of a
-hand-written workflow becomes. [Set up](/docs/setup/) is the order to do it in. Everything here works in cigen 0.4.0.
+hand-written workflow becomes. [Set up](/docs/setup/) is the order to do it in. Everything here works in cigen 0.5.0.
 
 ## An example
 
@@ -208,7 +208,7 @@ With `skip: planner`, cigen adds `cigen_gate`, which runs last, needs every job,
 run when it should have ([the planner](/docs/skipping/#the-planner)). In branch protection, require `cigen_gate`
 (`cigen_gate_<workflow>` when several workflows use the planner) in place of each job's check. A job that skips shows as
 skipped in the checks list, and the gate passes for it. A project that already requires one check, such as an old gate
-job's, can give the gate that name with `planner: { gate_name }` (unreleased, on main) and change nothing in branch
+job's, can give the gate that name with `planner: { gate_name }` and change nothing in branch
 protection ([a required check's name](/docs/skipping/#a-required-checks-name)).
 
 Merge the old workflows' required checks into the gate before you delete them: a required check that no workflow reports

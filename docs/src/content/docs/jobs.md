@@ -37,35 +37,35 @@ workflows:
 
 ## Keys
 
-| Key               | What it is                                                                                                                                                                                                                                       |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `image`           | Where the job runs. Without one, each provider picks a default: see below.                                                                                                                                                                       |
-| `steps`           | What the job does. See [steps and commands](/docs/steps-and-commands/).                                                                                                                                                                          |
-| `needs`           | Jobs that must finish first: one id or a list.                                                                                                                                                                                                   |
-| `after`           | Jobs that must succeed first, from which the job takes nothing. See below.                                                                                                                                                                       |
-| `after_all`       | `true`: wait for every other job in the workflow, as if each were in `after`. See below.                                                                                                                                                         |
-| `gates`           | `false` leaves the job out of every `after_all` job's wait.                                                                                                                                                                                      |
-| `image_output`    | CircleCI only: the image the job builds and pushes, for other jobs to run in (unreleased, on main). See below.                                                                                                                                   |
-| `inputs`          | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).                                                                                                                                                    |
-| `env`             | Environment variables for every step, as text. Numbers and booleans need 0.2.1.                                                                                                                                                                  |
-| `services`        | Names from the top-level `services`.                                                                                                                                                                                                             |
-| `matrix`          | Run the job once per combination of values. See below.                                                                                                                                                                                           |
-| `packages`        | GitHub only: `rust` or `node` adds a dependency cache restore step.                                                                                                                                                                              |
-| `checkout`        | GitHub: options for the `actions/checkout` step cigen adds, such as `fetch-depth`. CircleCI reads only `fetch-depth`: `0` is a full `checkout`, and a number above 0 fetches that many commits.                                                  |
-| `artifacts`       | Outputs handed to the jobs that need it: under the planner on GitHub, and on CircleCI (unreleased, on main). See [skipping](/docs/skipping/#handing-outputs-on-with-artifacts).                                                                  |
-| `toolchains`      | Hash only the lockfiles and pins of the toolchains listed, the job's modules' and those its steps name. See [inputs](/docs/inputs/#toolchains).                                                                                                  |
-| `always_run`      | `true` runs the job on every push, even when nothing it hashes changed. See below.                                                                                                                                                               |
-| `strict_inputs`   | `false` sets aside the steps cigen can't read all of, with a warning. Default: the workflow's, else the project's, else `true`. See [inputs](/docs/inputs/#strict_inputs) (unreleased, on main).                                                 |
-| `runner_speedups` | GitHub only: the machine settings cigen applies first thing on a GitHub-hosted Linux runner, changed key by key, or `false` for none. Default: the workflow's, else the project's. See [runner speedups](/docs/runner-speedups/)                 |
-| `local_clone`     | GitHub only: on a self-hosted runner, the folder of mirrors the checkout borrows objects from, changed key by key, or `false` for none. Default: the workflow's, else the project's. See [local clone](/docs/local-clone/) (unreleased, on main) |
-| `trust_inputs`    | A mapping from a key of the job cigen refuses (`env.HOME`, `defaults.run.working-directory`, `defaults.run.shell`) to why it's covered by the job's inputs. See [inputs](/docs/inputs/#trust_inputs-on-a-job) (unreleased, on main).             |
-| `when_skipped`    | GitHub only: steps that run in the job's place when it skips (unreleased, on main). See below.                                                                                                                                                   |
-| `run_if_flag`     | CircleCI only: run the job only when one of these [flags](/docs/configuration/#commit-flags) is set.                                                                                                                                             |
-| `skip`            | `in_job` takes the job out of its workflow's [planner](/docs/skipping/#the-planner). From 0.2.1.                                                                                                                                                 |
-| `runner_platform` | GitHub only: the platform of a `runs-on` cigen can't resolve. See [`image`](#image).                                                                                                                                                             |
-| `github`          | Job keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`.                                                                                                                                              |
-| `circleci`        | Job keys passed to CircleCI untouched: `resource_class`, `parallelism`, `parameters`.                                                                                                                                                            |
-| `extends`         | [Templates](#templates) whose settings the job starts from: one name or a list.                                                                                                                                                                  |
+| Key               | What it is                                                                                                                                                                                                                       |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `image`           | Where the job runs. Without one, each provider picks a default: see below.                                                                                                                                                       |
+| `steps`           | What the job does. See [steps and commands](/docs/steps-and-commands/).                                                                                                                                                          |
+| `needs`           | Jobs that must finish first: one id or a list.                                                                                                                                                                                   |
+| `after`           | Jobs that must succeed first, from which the job takes nothing. See below.                                                                                                                                                       |
+| `after_all`       | `true`: wait for every other job in the workflow, as if each were in `after`. See below.                                                                                                                                         |
+| `gates`           | `false` leaves the job out of every `after_all` job's wait.                                                                                                                                                                      |
+| `image_output`    | CircleCI only: the image the job builds and pushes, for other jobs to run in. See below.                                                                                                                                         |
+| `inputs`          | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).                                                                                                                                    |
+| `env`             | Environment variables for every step, as text. Numbers and booleans need 0.2.1.                                                                                                                                                  |
+| `services`        | Names from the top-level `services`.                                                                                                                                                                                             |
+| `matrix`          | Run the job once per combination of values. See below.                                                                                                                                                                           |
+| `packages`        | GitHub only: `rust` or `node` adds a dependency cache restore step.                                                                                                                                                              |
+| `checkout`        | GitHub: options for the `actions/checkout` step cigen adds, such as `fetch-depth`. CircleCI reads only `fetch-depth`: `0` is a full `checkout`, and a number above 0 fetches that many commits.                                  |
+| `artifacts`       | Outputs handed to the jobs that need it: under the planner on GitHub, and on CircleCI. See [skipping](/docs/skipping/#handing-outputs-on-with-artifacts).                                                                        |
+| `toolchains`      | Hash only the lockfiles and pins of the toolchains listed, the job's modules' and those its steps name. See [inputs](/docs/inputs/#toolchains).                                                                                  |
+| `always_run`      | `true` runs the job on every push, even when nothing it hashes changed. See below.                                                                                                                                               |
+| `strict_inputs`   | `false` sets aside the steps cigen can't read all of, with a warning. Default: the workflow's, else the project's, else `true`. See [inputs](/docs/inputs/#strict_inputs).                                                       |
+| `runner_speedups` | GitHub only: the machine settings cigen applies first thing on a GitHub-hosted Linux runner, changed key by key, or `false` for none. Default: the workflow's, else the project's. See [runner speedups](/docs/runner-speedups/) |
+| `local_clone`     | GitHub only: on a self-hosted runner, the folder of mirrors the checkout borrows objects from, changed key by key, or `false` for none. Default: the workflow's, else the project's. See [local clone](/docs/local-clone/)       |
+| `trust_inputs`    | A mapping from a key of the job cigen refuses (`env.HOME`, `defaults.run.working-directory`, `defaults.run.shell`) to why it's covered by the job's inputs. See [inputs](/docs/inputs/#trust_inputs-on-a-job).                   |
+| `when_skipped`    | GitHub only: steps that run in the job's place when it skips. See below.                                                                                                                                                         |
+| `run_if_flag`     | CircleCI only: run the job only when one of these [flags](/docs/configuration/#commit-flags) is set.                                                                                                                             |
+| `skip`            | `in_job` takes the job out of its workflow's [planner](/docs/skipping/#the-planner). From 0.2.1.                                                                                                                                 |
+| `runner_platform` | GitHub only: the platform of a `runs-on` cigen can't resolve. See [`image`](#image).                                                                                                                                             |
+| `github`          | Job keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`.                                                                                                                              |
+| `circleci`        | Job keys passed to CircleCI untouched: `resource_class`, `parallelism`, `parameters`.                                                                                                                                            |
+| `extends`         | [Templates](#templates) whose settings the job starts from: one name or a list.                                                                                                                                                  |
 
 Any other key is an error that says what to write instead.
 
@@ -76,7 +76,7 @@ workflow file with any other job key, failing every job in it, so the config che
 (`unknown_github_job_key`). A cigen key in the wrong block, such as `github: { checkout: { fetch-depth: 0 } }`, gets
 told to move out to the job itself. If GitHub has added a job key cigen doesn't know yet, the error says to open an
 issue on cigen. A `needs` there may name the config's jobs, but not the jobs cigen adds, whose names start with
-`cigen_` (`cigen_gate_<workflow>`, `cigen_plan`) (unreleased, on main): the gate needs every job, so GitHub would refuse
+`cigen_` (`cigen_gate_<workflow>`, `cigen_plan`): the gate needs every job, so GitHub would refuse
 the workflow for the cycle (`unknown_need`). To run something after the whole workflow passes, require the gate in
 branch protection.
 
@@ -205,7 +205,7 @@ workflows:
 ### A private registry
 
 An image in a private registry needs a login to pull. Write `image` as a mapping with the image's `name` and its
-`credentials` (unreleased, on main):
+`credentials`:
 
 ```yaml
 # cigen.yml
@@ -275,7 +275,7 @@ states its platform with
 
 ## Images built in the workflow
 
-CircleCI only, so far (unreleased, on main).
+CircleCI only, so far.
 
 Many projects build their own CI images (a base image with the right Ruby, then a test image built on it) and run most
 jobs in them. A build job names the image it pushes with `image_output`. A job runs in that image with
@@ -343,7 +343,7 @@ How it runs:
 - **A build that passed skips**, like any job, even while a job that runs in its image runs. That job pulls the image
   the build pushed before.
 - **A build with a [`run_if_flag`](/docs/configuration/#commit-flags) gates the jobs in its image too.** Each must
-  wait for the same flags, or `cigen generate` refuses it (unreleased, on main): with the build left out after a
+  wait for the same flags, or `cigen generate` refuses it: with the build left out after a
   change, nothing would push the tag the job pulls.
 - **A tag the plan can't fill in fails the setup job.** That happens when a command input fails or prints something a
   tag can't hold. No job then runs in an image nobody pushed.
@@ -366,7 +366,7 @@ included.
 
 A build job must be one cigen can hash, since its tag needs the hash step: `cigen generate` refuses one that always
 runs (`always_run`, or a line cigen can't read with strict reading off) and names why. `docker buildx build --push`
-and `docker build` followed by `docker push "$CIGEN_IMAGE"` are both read (unreleased, on main).
+and `docker build` followed by `docker push "$CIGEN_IMAGE"` are both read.
 
 `built_by` must name another job of the same workflow that has `image_output`. To pull from a private registry, add
 `credentials` beside it (see [a private registry](#a-private-registry)). A build job can't be a `matrix` job,
@@ -491,8 +491,7 @@ pass reused without it.
 
 ### `after_all`
 
-`after_all: true` makes a job wait for every other job in its workflow, as if each were in its `after` (unreleased, on
-main). It suits the jobs that should wait for the whole of CI: a deploy, an approval, an image push, or a notice that
+`after_all: true` makes a job wait for every other job in its workflow, as if each were in its `after`. It suits the jobs that should wait for the whole of CI: a deploy, an approval, an image push, or a notice that
 the run passed. The list stays right as CI jobs come and go, and a job the plan skips drops out of the wait, as from
 any `after`.
 
@@ -595,7 +594,7 @@ always keeps it.
 
 ## `when_skipped`
 
-GitHub Actions only (unreleased, on main). `when_skipped:` gives a job steps that run in its place when it skips. Some
+GitHub Actions only. `when_skipped:` gives a job steps that run in its place when it skips. Some
 outside services expect a report from a job on every commit, such as a coverage service or a deployment tracker: when
 cigen skips the job because it passed at the same hash, the report never comes, and the service waits for it or marks
 the commit incomplete. The stand-in sends it.
@@ -633,7 +632,7 @@ Under `skip: in_job`, and for any job the planner leaves to check its own pass (
 whose runner is an expression cigen can't resolve; `cigen plan` says why), the steps run in the job itself, after its
 own steps, only when it skipped on a pass.
 
-The stand-in's steps can read why the job skipped from two variables (unreleased, on main), such as for a service that
+The stand-in's steps can read why the job skipped from two variables, such as for a service that
 accepts "no new results" with a reason:
 
 - `CIGEN_SKIPPED_HASH`: the job's hash for this commit.
@@ -774,8 +773,7 @@ A service a job names is part of that job's [hash](/docs/inputs/#derived-inputs)
 
 On GitHub, a step that restarts Docker stops a job's service containers for the rest of the job, since GitHub starts
 them before the first step and never restarts them. `cigen validate` warns about the runner-speedup action that does
-this (`docker_restart_stops_services`): see the [`services` module](/docs/modules/#the-services-module) (unreleased, on
-main).
+this (`docker_restart_stops_services`): see the [`services` module](/docs/modules/#the-services-module).
 
 From 0.2.1, every name in a job's `services` must be defined under the top-level `services`,
 and `cigen validate` reports one that isn't. The [`services` module](/docs/modules/#the-services-module), also new in
@@ -830,7 +828,7 @@ name only keys and values the matrix has, so a misspelt one is an error rather t
 empty entry and an `exclude` that leaves no combination. `include` isn't supported: list every combination as an
 entry instead (`matrix: [{ store: sqlite, clickhouse: '25.12.5' }, …]`), or split the job.
 
-On CircleCI, `settings` gives some instances settings of their own (unreleased, on main). Each entry's `for` picks
+On CircleCI, `settings` gives some instances settings of their own. Each entry's `for` picks
 instances as an `exclude` entry does. Its `run_if_flag` makes them wait for a [commit flag](/docs/configuration/#commit-flags),
 and its `circleci:` keys go over the job's own `circleci:` block:
 
