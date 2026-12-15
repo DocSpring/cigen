@@ -389,7 +389,9 @@ CircleCI, which runs on a pull request's branch too.
 Anything only one provider understands goes in a `github:` or `circleci:` block: at the top level, in a workflow, or in
 a job. When cigen generates for that provider, it merges the block in as if its keys were written beside it, unchanged.
 Other providers never see it. On GitHub, the top-level `github:` block is merged into every workflow, and a key the
-workflow's own `github:` block sets wins, as a whole value (not merged key by key).
+workflow's own `github:` block sets wins, as a whole value (not merged key by key). A boolean key in any of them is an
+error (`boolean_github_key`): YAML 1.1 tools such as PyYAML write GitHub's `on:` as `true:`, which would otherwise leave
+the workflow on cigen's default triggers.
 
 ```yaml
 # cigen.yml

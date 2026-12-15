@@ -1655,6 +1655,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
       (`STEPS_JOB_KEYS` in `src/schema/github_job.rs`); any other is `unknown_github_job_key` (#536), since GitHub
       would refuse the whole file. A cigen key there (`checkout`, `inputs`, `image` and the rest) is told to move out,
       and `with` or `secrets` that only a reusable-workflow caller takes (`tests/github_job_keys.rs`). A
+      boolean key (`true:`, as a YAML 1.1 tool writes `on:`) in the top-level, a workflow's or a job's `github:` block
+      is `boolean_github_key` (#788, `config/github_keys.rs`, `tests/github_boolean_key.rs`): passed through, it left the
+      workflow on the default triggers. A
       `github: { needs }` entry starting with `cigen_` (a job cigen adds: the gate, which needs every job, the planner,
       the install job) is `unknown_need` (`github_job::generated_needs`, #578, `tests/github_needs_generated.rs`), as
       the job-level `needs` refuses it; a CircleCI job block's `requires` is refused already (`job_keys.rs`).
