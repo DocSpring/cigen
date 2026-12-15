@@ -21,6 +21,9 @@ jobs:
 - GitHub Actions only, for now.
 - Pin Python in `.python-version` (`3.12`) or with `requires-python` in `pyproject.toml`, rather than with `version:`.
   A loose version is fine: cigen resolves it to the newest release it takes in, and a new release reruns the job.
+  `3.14t` (free-threaded), `pypy3.11` and a version with only prereleases (`3.15`) float the same way. In a `matrix:`
+  job, write `version: '${{ matrix.python }}'`; a GitHub `strategy` matrix can't be resolved, so use a cigen
+  `matrix:`.
 - With a `uv.lock`, the module runs `uv sync --locked`; choose dependency groups with `groups:` and extras with
   `extras:`. For a uv workspace set `all_packages: true`. Use `all_extras: true` for every extra, and `only_groups:`
   for a job that needs a group without the project (`uv sync --only-group build`). Without one, a `requirements.txt` means pip; list other files in `requirements:`.

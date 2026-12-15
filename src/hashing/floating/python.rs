@@ -3,9 +3,17 @@
 //! from, uv's from Astral's release list, which `astral-sh/setup-uv` reads. An exact release
 //! (`3.12.8`) resolves to itself.
 //!
+//! Python's version may also name (#783):
+//! - a version with no stable release yet (`3.15`): the newest prerelease it takes in, as
+//!   setup-python's `allow-prereleases` installs, under the manifest's name (`3.15.0-alpha.5`);
+//! - a free-threaded build (`3.14t`, from 3.13 on): the release its base version resolves to,
+//!   with the `t` (`3.14.2t`), which setup-python installs from the same manifest;
+//! - PyPy (`pypy3.11`), resolved from PyPy's own release list (`pypy`).
+//!
 //! Replay doesn't resolve them (`Source::AsOf` hashes them by name, as `--no-resolve` does):
 //! Python's manifest has no release dates.
 
+use super::pypy;
 use super::pyspec::{self, PySpec};
 use super::{Resolution, Source, TIMEOUT, fetch, fixed, unresolved};
 use anyhow::{Context, Result, bail};
@@ -26,7 +34,65 @@ struct Tool {
     file: &'static str,
     /// Whether the word `latest` is a version.
     latest: bool,
-    parse: fn(&str) -> Result<Vec<Version>>,
+    parse: fn(&str) -> Result<Vec<Release>>,
+}
+
+/// A release in a tool's list: its version, and its name there, which setup-python installs by
+/// (`3.15.0-alpha.5`, where the version reads `3.15.0a5`).
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Release {
+    version: Version,
+    name: String,
+}
+
+impl Release {
+    fn stable(name: &str) -> Option<Self> {
+        pyspec::stable(name).map(|version| Self {
+            version,
+            name: name.trim().trim_start_matches('v').to_string(),
+        })
+    }
+}
+
+/// What a Python version names.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Flavor<'a> {
+    CPython(&'a str),
+    /// The base version of a free-threaded build: `3.14` for `3.14t`.
+    FreeThreaded(&'a str),
+    /// What follows `pypy`: `3.11` for `pypy3.11`.
+    PyPy(&'a str),
+}
+
+fn flavor(spec: &str) -> Flavor<'_> {
+    let spec = spec.trim();
+    if let Some(rest) = spec.strip_prefix("pypy") {
+        return Flavor::PyPy(rest.strip_prefix('-').unwrap_or(rest));
+    }
+    match spec.strip_suffix('t') {
+        Some(base) if base.starts_with(|c: char| c.is_ascii_digit()) => Flavor::FreeThreaded(base),
+        _ => Flavor::CPython(spec),
+    }
+}
+
+/// What a free-threaded build's base version takes in: a version (`3.14`, `3.14.2`) from 3.13,
+/// when free-threaded builds start.
+fn free_threaded(base: &str) -> Result<Option<PySpec>> {
+    let parsed = pyspec::parse(base, "Python", false)?;
+    let numbers: Vec<u64> = match &parsed {
+        None => base
+            .split('.')
+            .filter_map(|part| part.parse().ok())
+            .collect(),
+        Some(PySpec::Prefix(numbers)) => numbers.clone(),
+        Some(_) => bail!(
+            "Python `{base}t` names a free-threaded build by a range; name a version, such as `3.14t`"
+        ),
+    };
+    if numbers.len() < 2 || numbers[0] != 3 || numbers[1] < 13 {
+        bail!("Python `{base}t`: free-threaded builds start at 3.13; name one such as `3.14t`");
+    }
+    Ok(parsed)
 }
 
 const PYTHON_TOOL: Tool = Tool {
@@ -47,8 +113,8 @@ const UV_TOOL: Tool = Tool {
     parse: uv_releases,
 };
 
-/// The stable releases in setup-python's `versions-manifest.json`.
-fn python_releases(text: &str) -> Result<Vec<Version>> {
+/// The releases in setup-python's `versions-manifest.json`, prereleases included.
+fn python_releases(text: &str) -> Result<Vec<Release>> {
     #[derive(serde::Deserialize)]
     struct Entry {
         version: String,
@@ -59,13 +125,19 @@ fn python_releases(text: &str) -> Result<Vec<Version>> {
         serde_json::from_str(text).context("Python's versions manifest isn't the JSON expected")?;
     Ok(entries
         .iter()
-        .filter(|entry| entry.stable)
-        .filter_map(|entry| pyspec::stable(&entry.version))
+        .filter_map(|entry| {
+            let version = pyspec::version(&entry.version)?;
+            // An entry the manifest marks unstable is a prerelease, whatever its name says.
+            (entry.stable || !version.is_stable()).then(|| Release {
+                version,
+                name: entry.version.trim().to_string(),
+            })
+        })
         .collect())
 }
 
 /// The stable releases in Astral's `uv.ndjson`, one JSON object a line.
-fn uv_releases(text: &str) -> Result<Vec<Version>> {
+fn uv_releases(text: &str) -> Result<Vec<Release>> {
     #[derive(serde::Deserialize)]
     struct Entry {
         version: String,
@@ -74,7 +146,7 @@ fn uv_releases(text: &str) -> Result<Vec<Version>> {
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
         let entry: Entry = serde_json::from_str(line)
             .context("uv's release list isn't the JSON lines expected")?;
-        releases.extend(pyspec::stable(&entry.version));
+        releases.extend(Release::stable(&entry.version));
     }
     Ok(releases)
 }
@@ -90,8 +162,14 @@ fn tool(toolchain: &str) -> &'static Tool {
 
 /// Fails for a version cigen can't resolve, when loading the module.
 pub fn check(toolchain: &str, spec: &str) -> Result<()> {
-    let tool = tool(toolchain);
-    pyspec::parse(spec, tool.name, tool.latest).map(|_| ())
+    if toolchain == UV {
+        return pyspec::parse(spec, UV_TOOL.name, true).map(|_| ());
+    }
+    match flavor(spec) {
+        Flavor::CPython(spec) => pyspec::parse(spec, PYTHON_TOOL.name, false).map(|_| ()),
+        Flavor::FreeThreaded(base) => free_threaded(base).map(|_| ()),
+        Flavor::PyPy(rest) => pypy::check(rest),
+    }
 }
 
 /// The key a planner hands a resolved release on under (`python:3.12`), beside Node's, which
@@ -104,14 +182,27 @@ pub fn planned_key(toolchain: &str, spec: &str) -> String {
 /// per process, or the release the planner resolved it to.
 pub(super) fn resolve(toolchain: &str, spec: &str, source: &Source) -> Resolution {
     let tool = tool(toolchain);
-    let name = format!("{} `{spec}`", tool.name);
-    let parsed = match pyspec::parse(spec, tool.name, tool.latest) {
+    let name = format!("{} `{}`", tool.name, spec.trim());
+    let named = if toolchain == UV {
+        Flavor::CPython(spec)
+    } else {
+        flavor(spec)
+    };
+    let (parsed, base, suffix) = match named {
+        Flavor::PyPy(rest) => {
+            return pypy::resolve(&name, &planned_key(toolchain, spec), rest, source);
+        }
+        Flavor::FreeThreaded(base) => (free_threaded(base), base, "t"),
+        Flavor::CPython(spec) => (pyspec::parse(spec, tool.name, tool.latest), spec, ""),
+    };
+    let parsed = match parsed {
         Ok(Some(parsed)) => parsed,
         Ok(None) => {
+            let release = format!("{}{suffix}", base.trim());
             return Resolution {
-                value: spec.trim().to_string(),
+                value: release.clone(),
                 described: format!("{name}, an exact release"),
-                release: Some(spec.trim().to_string()),
+                release: Some(release),
             };
         }
         Err(error) => return unresolved(&name, &format!("{error:#}")),
@@ -120,23 +211,34 @@ pub(super) fn resolve(toolchain: &str, spec: &str, source: &Source) -> Resolutio
         Source::Live => {}
         Source::AsOf { .. } | Source::Fixed { .. } => return fixed(&name),
     }
-    if let Some(planned) = super::planned_node_release(&planned_key(toolchain, spec))
-        .and_then(|tag| pyspec::stable(&tag))
-        .filter(|version| parsed.takes(version))
+    if let Some(planned) =
+        super::planned_node_release(&planned_key(toolchain, spec)).filter(|tag| {
+            tag.strip_suffix(suffix)
+                .and_then(pyspec::version)
+                .is_some_and(|version| parsed.takes(&version))
+        })
     {
         return Resolution {
-            value: planned.to_string(),
+            value: planned.clone(),
             described: format!("{name} ({planned}, as the planner resolved it)"),
-            release: Some(planned.to_string()),
+            release: Some(planned),
         };
     }
     let newest = live(toolchain).map(|releases| newest(releases, &parsed));
     match newest {
-        Ok(Some(release)) => Resolution {
-            value: release.to_string(),
-            described: format!("{name} ({release}, the newest release it takes in)"),
-            release: Some(release.to_string()),
-        },
+        Ok(Some(release)) => {
+            let release = format!("{}{suffix}", release.name);
+            let which = if pyspec::stable(release.trim_end_matches('t')).is_some() {
+                "the newest release it takes in"
+            } else {
+                "the newest prerelease it takes in, with no stable release yet"
+            };
+            Resolution {
+                value: release.clone(),
+                described: format!("{name} ({release}, {which})"),
+                release: Some(release),
+            }
+        }
         Ok(None) => warn(unresolved(
             &name,
             &format!("no {} release satisfies it", tool.name),
@@ -145,9 +247,17 @@ pub(super) fn resolve(toolchain: &str, spec: &str, source: &Source) -> Resolutio
     }
 }
 
-/// The newest of `releases` that `spec` takes in.
-fn newest<'a>(releases: &'a [Version], spec: &PySpec) -> Option<&'a Version> {
-    releases.iter().filter(|release| spec.takes(release)).max()
+/// The newest stable release of `releases` that `spec` takes in, else the newest prerelease it
+/// takes in, as setup-python's `allow-prereleases` picks.
+fn newest<'a>(releases: &'a [Release], spec: &PySpec) -> Option<&'a Release> {
+    let taken = |stable: bool| {
+        releases
+            .iter()
+            .filter(move |release| release.version.is_stable() == stable)
+            .filter(|release| spec.takes(&release.version))
+            .max_by(|a, b| a.version.cmp(&b.version))
+    };
+    taken(true).or_else(|| taken(false))
 }
 
 fn warn(resolution: Resolution) -> Resolution {
@@ -161,9 +271,9 @@ fn warn(resolution: Resolution) -> Resolution {
 
 /// The tool's releases, fetched once per process with the short timeout: every hash step waits
 /// on them.
-fn live(toolchain: &str) -> std::result::Result<&'static [Version], &'static str> {
-    static PYTHON_LIST: OnceLock<std::result::Result<Vec<Version>, String>> = OnceLock::new();
-    static UV_LIST: OnceLock<std::result::Result<Vec<Version>, String>> = OnceLock::new();
+fn live(toolchain: &str) -> std::result::Result<&'static [Release], &'static str> {
+    static PYTHON_LIST: OnceLock<std::result::Result<Vec<Release>, String>> = OnceLock::new();
+    static UV_LIST: OnceLock<std::result::Result<Vec<Release>, String>> = OnceLock::new();
     let (list, tool) = if toolchain == UV {
         (&UV_LIST, &UV_TOOL)
     } else {
@@ -175,35 +285,15 @@ fn live(toolchain: &str) -> std::result::Result<&'static [Version], &'static str
         .map_err(String::as_str)
 }
 
-fn fetch_releases(tool: &Tool) -> Result<Vec<Version>> {
+fn fetch_releases(tool: &Tool) -> Result<Vec<Release>> {
     let text = fetch(tool.var, tool.url, tool.file, TIMEOUT)?;
     let releases = (tool.parse)(&text)?;
-    if releases.is_empty() {
+    if !releases.iter().any(|release| release.version.is_stable()) {
         bail!("{}'s release list lists no stable releases", tool.name);
     }
     Ok(releases)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_manifest_lists_stable_releases_only() {
-        let text = r#"[{"version":"3.16.0-alpha.2","stable":false},{"version":"3.15.2","stable":true},{"version":"3.15.0-rc.3","stable":false}]"#;
-        let releases = python_releases(text).unwrap();
-        assert_eq!(releases, vec![pyspec::stable("3.15.2").unwrap()]);
-    }
-
-    #[test]
-    fn the_newest_release_a_version_takes_in() {
-        let releases = uv_releases(
-            "{\"version\":\"0.14.0\"}\n{\"version\":\"0.13.14\"}\n{\"version\":\"0.13.2\"}\n",
-        )
-        .unwrap();
-        let spec = pyspec::parse("0.13.x", "uv", true).unwrap().unwrap();
-        assert_eq!(newest(&releases, &spec).unwrap().to_string(), "0.13.14");
-        let latest = pyspec::parse("latest", "uv", true).unwrap().unwrap();
-        assert_eq!(newest(&releases, &latest).unwrap().to_string(), "0.14.0");
-    }
-}
+#[path = "python_tests.rs"]
+mod tests;

@@ -40,11 +40,16 @@ impl Python {
                 "version".to_string(),
                 Value::from(self.release("uv_release", &uv.spec)),
             );
+            // setup-python's version output for PyPy (`pypy3.11.13-v7.3.20`) is a name uv can't
+            // read, so uv gets the interpreter's path instead (#783).
+            let output = if self.version.spec.trim().starts_with("pypy") {
+                "python-path"
+            } else {
+                "python-version"
+            };
             with.insert(
                 "python-version".to_string(),
-                Value::from(format!(
-                    "${{{{ steps.{python_id}.outputs.python-version }}}}"
-                )),
+                Value::from(format!("${{{{ steps.{python_id}.outputs.{output} }}}}")),
             );
             with.insert("enable-cache".to_string(), Value::from(false));
             if self.path != "." {
@@ -153,6 +158,9 @@ impl Python {
         // Where setup-python gets a loose version as written, it takes any match in the runner's
         // tool cache, which gets new releases late: it must look for the newest.
         with.insert("check-latest".to_string(), Value::from(true));
+        // A version with no stable release yet (`3.15`) resolves to its newest prerelease, and
+        // setup-python installs one only when it's allowed to (#783).
+        with.insert("allow-prereleases".to_string(), Value::from(true));
         with
     }
 

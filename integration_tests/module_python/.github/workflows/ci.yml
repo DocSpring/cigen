@@ -33,11 +33,12 @@ jobs:
       with:
         job: api
         digest: 6b9355f1437564808c2d4235646d3a3de64c6f6f92db04de0c094c7810472847
-        hash-args: --job api --base-dir . --modules-digest 1fa327b9db313872 --definition-digest d8922b9dd41a2ad2 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job api --base-dir . --modules-digest 7a1f5d3ff810a513 --definition-digest d8922b9dd41a2ad2 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Set up Python
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
+        allow-prereleases: true
         check-latest: true
         python-version: ${{ fromJSON(steps.cigen.outputs.hash-outputs).python_release_14c2529eb449 }}
         python-version-file: ${{ fromJSON(steps.cigen.outputs.hash-outputs).python_release_14c2529eb449 == '' && '.python-version' || '' }}
@@ -99,11 +100,12 @@ jobs:
       with:
         job: test
         digest: 6b9355f1437564808c2d4235646d3a3de64c6f6f92db04de0c094c7810472847
-        hash-args: --job test --base-dir . --modules-digest caf1ca2812a6018f --definition-digest d4dfe69b23ec8ce8 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job test --base-dir . --modules-digest 84c767cea4532cf5 --definition-digest d4dfe69b23ec8ce8 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.4.0
     - name: Set up Python
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
+        allow-prereleases: true
         check-latest: true
         python-version: ${{ fromJSON(steps.cigen.outputs.hash-outputs).python_release_cdb4ee2aea69 }}
         python-version-file: ${{ fromJSON(steps.cigen.outputs.hash-outputs).python_release_cdb4ee2aea69 == '' && '.python-version' || '' }}

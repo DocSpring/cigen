@@ -133,3 +133,19 @@ pub fn github_simulator(repo: &FixtureRepo) -> Simulator {
     fakes(&mut sim);
     sim
 }
+
+/// Writes PyPy's `versions.json` listing `releases` as (PyPy version, Python version), each
+/// stable.
+pub fn publish_pypy(dir: &Path, releases: &[(&str, &str)]) {
+    let entries: Vec<serde_json::Value> = releases
+        .iter()
+        .map(|(pypy, python)| {
+            serde_json::json!({ "pypy_version": pypy, "python_version": python, "stable": true, "files": [] })
+        })
+        .collect();
+    std::fs::write(
+        dir.join("versions.json"),
+        serde_json::to_string(&entries).unwrap(),
+    )
+    .unwrap();
+}
