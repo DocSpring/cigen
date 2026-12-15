@@ -15,9 +15,9 @@ use std::sync::Arc;
 /// from the same file read strictly. No path starts with a NUL.
 const RUNNER_KEY: &str = "\0runner:";
 
-/// What a Markdown file another file only mentions is held under: searched by its own text,
-/// apart from the same file run (#780).
-const DOC_KEY: &str = "\0doc:";
+/// What a file another file only mentions is held under: searched by its own text, apart from
+/// the same file run (#780, #793).
+const MENTION_KEY: &str = "\0mention:";
 
 /// Whether `relative` is a Markdown file, by its extension alone (#780).
 pub(super) fn markdown(relative: &str) -> bool {
@@ -136,9 +136,10 @@ impl<'r> Scan<'r> {
     /// the step doesn't run, and taken as a write it made every `rake` step refused in a Rails
     /// project. Its answer is cached apart from a strict one.
     ///
-    /// A Markdown file another file's text only `mentioned` (not run) is searched for the names
-    /// itself, but what it names isn't followed: a doc isn't run, so what it links to isn't
-    /// either (#780). Its answer is held apart from one the text runs.
+    /// A file another file's text only `mentioned` (`scan/mentions.rs`: a Markdown file it
+    /// doesn't run, a `package.json`'s data) is searched for the names itself, but what it
+    /// names isn't followed: it isn't run, so what it names isn't either (#780, #793). Its answer
+    /// is held apart from one the text runs.
     fn reached(
         &mut self,
         relative: &str,
@@ -146,9 +147,8 @@ impl<'r> Scan<'r> {
         through_runner: bool,
         mentioned: bool,
     ) -> bool {
-        let doc = mentioned && markdown(relative);
-        let key = match (through_runner, doc) {
-            (_, true) => format!("{DOC_KEY}{relative}"),
+        let key = match (through_runner, mentioned) {
+            (_, true) => format!("{MENTION_KEY}{relative}"),
             (true, false) => format!("{RUNNER_KEY}{relative}"),
             (false, false) => relative.to_string(),
         };
@@ -160,7 +160,7 @@ impl<'r> Scan<'r> {
         if named && facts.not_utf8 {
             return true;
         }
-        if doc {
+        if mentioned {
             return facts.writes;
         }
         if let Some(found) = cache::known(self.root, &self.context, &key) {
@@ -169,7 +169,7 @@ impl<'r> Scan<'r> {
         let found = facts.writes
             || (facts.computed && !through_runner)
             || (facts.next.iter()).any(|file| {
-                let mentioned = !facts.run.contains(file);
+                let mentioned = facts.mentioned.contains(file);
                 self.reached(file, false, through_runner, mentioned)
             })
             || (facts.runner_next.iter()).any(|file| self.reached(file, false, true, false));
@@ -215,32 +215,47 @@ impl<'r> Scan<'r> {
             if views.iter().any(|text| writes(text)) {
                 return refused;
             }
-            let (mut next, mut run, mut runner_next, mut dirs) = (
+            let (mut next, mut mentioned, mut runner_next, mut dirs) = (
                 BTreeSet::new(),
                 BTreeSet::new(),
                 BTreeSet::new(),
                 BTreeSet::new(),
             );
+            let mut followed = BTreeSet::new();
             let mut computed = false;
             for text in &views {
                 // Each reading is put in its own directory's terms once, for both searches.
                 let text = &own_dirs_replaced(dir, text);
+                let code = mentions::code(relative, text);
                 // A script by a computed path, or a move to a computed directory: where it leads
                 // isn't known. What the text names literally is followed all the same.
-                let (files, runs, runners, computed_link) = self.links(dir, text, true);
+                let (files, runs, runners, computed_link) = self.links(dir, text, true, code);
+                // A Markdown file it names but doesn't run is mentioned (#780).
+                (followed).extend(
+                    files
+                        .iter()
+                        .filter(|file| !markdown(file) || runs.contains(file))
+                        .cloned(),
+                );
+                // A `package.json`'s data: what only its data keys name is mentioned (#793).
+                if npm && let Some((data, rest)) = mentions::npm_data(text) {
+                    let (in_rest, ..) = self.links(dir, &rest, true, false);
+                    let (in_data, ..) = self.links(dir, &data, true, false);
+                    followed.retain(|file| !in_data.contains(file) || in_rest.contains(file));
+                }
                 next.extend(files);
-                run.extend(runs);
                 runner_next.extend(runners);
                 let (moved, computed_move) = self.moves(dir, text, npm, binary);
                 dirs.extend(moved);
                 computed |= computed_link || computed_move;
             }
+            mentioned.extend(next.difference(&followed).cloned());
             Facts {
                 not_utf8,
                 writes: false,
                 computed,
                 next: next.into_iter().collect(),
-                run: run.into_iter().collect(),
+                mentioned: mentioned.into_iter().collect(),
                 runner_next: runner_next.into_iter().collect(),
                 dirs: dirs.into_iter().collect(),
             }
@@ -267,13 +282,13 @@ impl<'r> Scan<'r> {
         }
         self.moved.extend(moves);
         self.until_settled(|scan| {
-            let (mut next, run, runners, computed) = scan.links(dir, text, nested);
+            let (mut next, run, runners, computed) = scan.links(dir, text, nested, false);
             if !nested {
                 next.retain(|file| !scan.only_read.contains(file));
             }
             computed
                 || (next.iter()).any(|file| {
-                    let mentioned = !run.contains(file);
+                    let mentioned = markdown(file) && !run.contains(file);
                     scan.reached(file, false, false, mentioned)
                 })
                 || (runners.iter()).any(|file| scan.reached(file, false, true, false))
@@ -281,4 +296,5 @@ impl<'r> Scan<'r> {
     }
 }
 
+mod mentions;
 mod reach;

@@ -2688,7 +2688,14 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    `tests/env_file_views.rs`); a Markdown file (`.md`, `.markdown`, by extension) that another file's text only
    mentions is searched by its own text and not followed (`scan::markdown`, `DOC_KEY`, #780) when every line naming
    it is a comment line (`reach::comment`: `#` or `//` after leading blanks); one named on any other line is
-   followed (`tests/env_file_markdown.rs`); a nested script's names and runners resolve from its own directory, the
+   followed (`tests/env_file_markdown.rs`). Since #793 that rule holds for shell and every other text, but in a
+   Python, Ruby, JavaScript or stylesheet file (`scan/mentions.rs::CODE`) only a line holding a word that may run the
+   doc (`mentions::RUNNERS`, or `.` as a command) runs it, unless the file holds anything that may run text or a file by
+   a value on another line (`mentions::RUNS` as substrings, `system` and `load` where a word starts, a Ruby
+   backquote): then the comment-line rule. A `package.json`'s names under its data keys (`mentions::DATA_KEYS`, and
+   `pnpm.overrides`) that no other key names are mentioned the same way (`Facts::mentioned`, `MENTION_KEY`), one hop:
+   searched by their own text, not followed; an unknown key or one that isn't JSON is followed
+   (`tests/env_file_mentions.rs`). A nested script's names and runners resolve from its own directory, the
    root and each
    directory the step runs in, which key the facts held per snapshot (`env_files/cache.rs`), and a directory a file it
    reads moves into (`cd`, `pushd`, `-C`, `--directory`, `--prefix`, `--cwd`, `--dir`, `--chdir`, `--cd`, sudo's `-D`:
