@@ -143,3 +143,46 @@ fn a_root_package_reads_its_own_workspace_package() {
     .unwrap();
     assert_eq!(found.version, "1.94");
 }
+
+#[test]
+fn package_workspace_names_the_root_past_a_nearer_one() {
+    let outer =
+        "[workspace]\nmembers = [\"tools/app\"]\n\n[workspace.package]\nrust-version = \"1.70\"\n";
+    let nearer = "[workspace]\nmembers = []\n\n[workspace.package]\nrust-version = \"1.90\"\n";
+    let member = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nworkspace = \"../..\"\nrust-version.workspace = true\n";
+    let files = [
+        ("Cargo.toml", outer),
+        ("tools/Cargo.toml", nearer),
+        ("tools/app/Cargo.toml", member),
+    ];
+    let found = msrv("tools/app", &files).unwrap();
+    assert_eq!(found.version, "1.70");
+    assert_eq!(found.file, "Cargo.toml");
+}
+
+#[test]
+fn package_workspace_outside_the_project_or_without_a_workspace_is_refused() {
+    let member = |to: &str| {
+        format!(
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nworkspace = \"{to}\"\nrust-version.workspace = true\n"
+        )
+    };
+    let outside = msrv("app", &[("app/Cargo.toml", &member("../.."))]).unwrap_err();
+    assert!(
+        format!("{outside:#}").contains("outside the project"),
+        "{outside:#}"
+    );
+    let plain = "[package]\nname = \"other\"\nversion = \"0.1.0\"\n";
+    let missing = msrv(
+        "app",
+        &[
+            ("app/Cargo.toml", &member("../other")),
+            ("other/Cargo.toml", plain),
+        ],
+    )
+    .unwrap_err();
+    assert!(
+        format!("{missing:#}").contains("isn't a `Cargo.toml` with a `[workspace]`"),
+        "{missing:#}"
+    );
+}

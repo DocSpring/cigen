@@ -30,12 +30,17 @@ pub(super) fn read(path: &str, root: &Path) -> Result<Msrv> {
         == Some(true);
     let (value, file) = match own {
         Some(_) if inherits => {
-            // Cargo's search starts at the crate's own manifest: one with a `[workspace]` is
-            // its own workspace's root (`[package]` beside `[workspace.package]`).
+            // `package.workspace` names the root, and Cargo doesn't search. Otherwise the search
+            // starts at the crate's own manifest: one with a `[workspace]` is its own
+            // workspace's root (`[package]` beside `[workspace.package]`).
+            let named = table
+                .get("package")
+                .and_then(|package| package.get("workspace"));
             let own_root = table.contains_key("workspace").then(|| manifest.clone());
-            let above = match own_root {
-                Some(file) => Some(file),
-                None => workspace_root(path, root)?,
+            let above = match (named, own_root) {
+                (Some(named), _) => Some(named_root(&manifest, path, named, root)?),
+                (None, Some(file)) => Some(file),
+                (None, None) => workspace_root(path, root)?,
             };
             let file = above.with_context(|| {
                 format!(
@@ -90,6 +95,48 @@ fn parse(file: &str, root: &Path) -> Result<toml::Table> {
     crate::tree::read_file(root, Path::new(file))?
         .parse()
         .with_context(|| format!("parsing `{file}`"))
+}
+
+/// The `Cargo.toml` that `package.workspace` (`named`, in `manifest`) names: a directory, from
+/// the crate's directory `path`. One outside the project, or without a `[workspace]`, is an
+/// error: cigen can't hash a root it can't read, nor one Cargo would refuse.
+fn named_root(manifest: &str, path: &str, named: &toml::Value, root: &Path) -> Result<String> {
+    let Some(relative) = named.as_str() else {
+        bail!(
+            "`package.workspace` in `{manifest}` is `{named}`; write the workspace root's directory, such as `\"..\"`"
+        );
+    };
+    let mut parts: Vec<&str> = path
+        .split('/')
+        .filter(|part| !matches!(*part, "" | "."))
+        .collect();
+    for part in relative.trim_end_matches('/').split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                if parts.pop().is_none() {
+                    bail!(
+                        "`package.workspace` in `{manifest}` is `{relative}`, outside the project; `toolchain: msrv` reads `rust-version` only from a workspace inside it"
+                    );
+                }
+            }
+            part => parts.push(part),
+        }
+    }
+    let dir = if parts.is_empty() {
+        ".".to_string()
+    } else {
+        parts.join("/")
+    };
+    let file = in_path(&dir, "Cargo.toml");
+    if !crate::tree::is_file(root, Path::new(&file))?
+        || !parse(&file, root)?.contains_key("workspace")
+    {
+        bail!(
+            "`package.workspace` in `{manifest}` names `{relative}`, but `{file}` isn't a `Cargo.toml` with a `[workspace]`"
+        );
+    }
+    Ok(file)
 }
 
 /// The nearest `Cargo.toml` above `path` with a `[workspace]`, as Cargo finds it past the

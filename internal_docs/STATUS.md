@@ -758,7 +758,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   it, the tool as written when it's empty. A tool neither list has, or a failed fetch, warns and runs. CircleCI refuses
   `tools:`; replay hashes tools by name (no release dates). A job without `tools:` hashes as before.
   The `rust` module's `toolchain: msrv` (#805, `src/modules/rust/msrv.rs`, `src/hashing/floating/msrv.rs`): `rust-version`
-  from `[package]` in `path`'s `Cargo.toml`, or `[workspace.package]` for `rust-version.workspace = true`: from that
+  from `[package]` in `path`'s `Cargo.toml`, or `[workspace.package]` for `rust-version.workspace = true`: from the root `package.workspace`
+  names (a directory from the crate's; one outside the project, or with no `[workspace]`, is an error), else from that
   same file when it has a `[workspace]` too (a root package, as loco-rs has), else from the nearest `Cargo.toml`
   above with one (a virtual manifest's own). It's read at load and again by
   `floating`, from the tree being hashed, as a `rust_msrv` pin that resolves to itself (plus the channel pin for a
