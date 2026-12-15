@@ -658,8 +658,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   alone aren't hashed, and an image a `docker build` earlier in the same job tags (`-t`, `--tag`, compared through
   `ImageRef`, in script order: `Walk::built_images`) isn't looked up, as the build's inputs cover it, when the build
   surely ran first (`runs::Order`: top level, first in its list, ending it under errexit or straight before the run
-  with `&&`, in a step with no `if:`, `continue-on-error` or `when:`, counted in `Walk::conditional`)
-  (`tests/step_image_digests.rs`), the same for a compose command's services (`docker compose
+  with `&&`, in a step with no `if:`, `continue-on-error` or `when:`, counted in `Walk::conditional`); a run of a
+  name `docker tag` (or `image tag`) gave is hashed as a run of its source, by the same rule (`docker/tags.rs`,
+  `Walk::tags`, #831: a sure tag replaces the name, one that may not have run adds its source beside it, a tag in
+  `$( )` or `sh -c` is one that may not have run, chains follow through, and a later build or tag of the name replaces
+  it) (`tests/step_image_digests.rs`), the same for a compose command's services (`docker compose
   run|up|create|watch|build`, `docker-compose`, `podman compose`, `podman-compose`, `nerdctl compose`, inside `sh -c`
   and `$( )` too: the compose file and its override, which become inputs, and every bind-mount source (short syntax
   split as `-v` is, so a drive's colon stays in the source), build context, Dockerfile, `env_file`, `configs` or

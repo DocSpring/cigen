@@ -291,3 +291,60 @@ fn a_build_under_a_circleci_when_doesnt_count() {
         assert_eq!(when_moves(&dir, "app"), moved, "{build}");
     }
 }
+
+/// A container started from a name `docker tag` gave runs the tagged image (#831): its digest is
+/// hashed, and the registry's image of that name isn't looked up.
+#[test]
+fn a_run_of_a_retagged_image_follows_the_tag() {
+    for command in [
+        // The runner's shell stops at a failed command, so each command ran before the next.
+        "docker pull example/ci:1.4; docker tag example/ci:1.4 app:test; docker run --rm app:test make test",
+        "docker image tag example/ci:1.4 app:test && docker run --rm app:test make test",
+        // A chain follows through.
+        "docker tag example/ci:1.4 base; docker tag base app:test; docker run --rm app:test make test",
+    ] {
+        let dir = repo_for(command, "github");
+        assert_eq!(
+            when_moves(&dir, "example/ci:1.4"),
+            Moved::Reruns,
+            "{command}"
+        );
+        assert_eq!(when_moves(&dir, "app:test"), Moved::Same, "{command}");
+    }
+    // A tag in an earlier step counts too.
+    let dir = repo_with(
+        "      test:\n        image: rust:latest\n        inputs: ['src/**']\n        steps:\n          \
+         - run: docker tag example/ci:1.4 app:test\n          - run: docker run --rm app:test make test\n",
+    );
+    assert_eq!(when_moves(&dir, "example/ci:1.4"), Moved::Reruns);
+    assert_eq!(when_moves(&dir, "app:test"), Moved::Same);
+}
+
+/// A tag that may not have run before the run leaves it reading either image: both count.
+#[test]
+fn a_tag_that_may_not_have_run_counts_both_images() {
+    for command in [
+        "docker tag example/ci:1.4 app:test || true; docker run --rm app:test make test",
+        "echo \"$(docker tag example/ci:1.4 app:test)\"; docker run --rm app:test make test",
+        // Not first in its list: `pull` may fail with `tag` and `run` skipped, or not.
+        "docker pull example/ci:1.4 && docker tag example/ci:1.4 app:test && docker run --rm app:test make test",
+    ] {
+        let dir = repo_for(command, "github");
+        assert_eq!(
+            when_moves(&dir, "example/ci:1.4"),
+            Moved::Reruns,
+            "{command}"
+        );
+        assert_eq!(when_moves(&dir, "app:test"), Moved::Reruns, "{command}");
+    }
+}
+
+/// A tag of an image cigen can't see makes a run of the new name one it can't see either.
+#[test]
+fn a_run_of_a_name_tagged_from_an_unseen_image_always_runs() {
+    let dir = repo_for(
+        "docker tag \"example/ci:$TAG\" app:test && docker run --rm app:test make test",
+        "github",
+    );
+    assert_eq!(when_moves(&dir, "app:test"), Moved::Unhashable);
+}

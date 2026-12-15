@@ -23,8 +23,10 @@ mod parse;
 mod routes;
 mod runs;
 mod substitutions;
+mod tags;
 pub(super) use compose::ComposeEnv;
 pub(super) use parse::{Build, builds};
+pub(super) use tags::Tags;
 
 impl Walk<'_> {
     /// The context and Dockerfile of each Docker build in a script's shell words, from each

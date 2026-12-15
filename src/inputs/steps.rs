@@ -132,6 +132,8 @@ pub(super) struct Walk<'a> {
     /// container started from one runs the build's output, which the build's inputs cover, so
     /// it isn't looked up (`docker::runs`).
     pub built_images: BTreeSet<String>,
+    /// The names an earlier `docker tag` in the job gave an image (`docker::tags`, #831).
+    tags: docker::Tags,
     /// How many of the mappings being read are a step that may not run, or may fail with the job
     /// going on (`if:`, `continue-on-error`, a CircleCI `when:`): a build in one doesn't count
     /// for `built_images`.
@@ -197,6 +199,7 @@ impl<'a> Walk<'a> {
             refusals: Vec::new(),
             images: BTreeSet::new(),
             built_images: BTreeSet::new(),
+            tags: Default::default(),
             conditional: 0,
             trusted: BTreeSet::new(),
             policy: Policy::default(),
