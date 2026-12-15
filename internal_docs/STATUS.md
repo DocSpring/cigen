@@ -1261,7 +1261,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `.tool-versions` in `path` and above it, and the gemspecs of the lockfile's path gems, by the source's `glob:` or
     Bundler's default `{,*,*/*}.gemspec` (one outside the repository is an error); never the installed gems.
   - `python` (unreleased, on main; GitHub only): Python from `actions/setup-python` and, with uv, uv from
-    `astral-sh/setup-uv`, both pinned to commits; the install (`uv sync --locked` with `--group` and `--extra`, or
+    `astral-sh/setup-uv`, both pinned to commits; the install (`uv sync --locked` with `--group` and `--extra`, and `--all-packages`, `--all-extras` and
+    `--only-group` from `all_packages`, `all_extras` and `only_groups` (#784; uv's refused pairs are refused), or
     `python -m pip install -r` for each of `requirements`); and the download cache. Python's version comes from
     `version:`, else `.python-version` in `path` or the nearest folder above it, else `requires-python` in
     `pyproject.toml` (`src/modules/python/version.rs`); uv's from `uv_version:`, else `required-version` in the nearest

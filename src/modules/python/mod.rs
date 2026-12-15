@@ -58,6 +58,21 @@ pub const SPEC: ModuleSpec = ModuleSpec {
             meaning: "with uv, optional dependencies to install too (`--extra`)",
         },
         Parameter {
+            name: "all_packages",
+            default: "`false`",
+            meaning: "with uv, install every member of the uv workspace (`--all-packages`)",
+        },
+        Parameter {
+            name: "all_extras",
+            default: "`false`",
+            meaning: "with uv, install every optional dependency (`--all-extras`); not with `extras`",
+        },
+        Parameter {
+            name: "only_groups",
+            default: "`[]`",
+            meaning: "with uv, install only these dependency groups, without the project (`--only-group`); not with `groups`",
+        },
+        Parameter {
             name: "requirements",
             default: "`[requirements.txt]`",
             meaning: "with pip, the requirements files to install, relative to `path`",
@@ -109,6 +124,12 @@ struct Params {
     #[serde(default)]
     extras: Vec<String>,
     #[serde(default)]
+    all_packages: bool,
+    #[serde(default)]
+    all_extras: bool,
+    #[serde(default)]
+    only_groups: Vec<String>,
+    #[serde(default)]
     requirements: Option<Vec<String>>,
     #[serde(default = "yes")]
     cache: bool,
@@ -135,6 +156,12 @@ struct Python {
     install: bool,
     groups: Vec<String>,
     extras: Vec<String>,
+    /// uv's `--all-packages`: every member of the workspace. `uv.lock` lists each member as a
+    /// path source, so their metadata is among the inputs already (`uv_lock::path_inputs`).
+    all_packages: bool,
+    all_extras: bool,
+    /// uv's `--only-group`: these groups alone, without the project.
+    only_groups: Vec<String>,
     /// With pip, the requirements files to install, relative to the project root.
     requirements: Vec<String>,
     cache: bool,
@@ -163,7 +190,28 @@ fn load_python(params: &Mapping, context: &Context) -> Result<Python> {
             "`cache: true` caches what the install downloads; set `install: true`, or `cache: false`"
         );
     }
-    for (name, values) in [("groups", &params.groups), ("extras", &params.extras)] {
+    for (name, set) in [
+        ("all_packages", params.all_packages),
+        ("all_extras", params.all_extras),
+    ] {
+        if manager == Manager::Pip && set {
+            bail!("`{name}` is for uv; with pip, list the files to install in `requirements`");
+        }
+    }
+    // uv refuses each pair.
+    if !params.only_groups.is_empty() && !params.groups.is_empty() {
+        bail!(
+            "`only_groups` installs those groups without the project, and `groups` adds groups to the project; uv takes one or the other, so drop one"
+        );
+    }
+    if params.all_extras && !params.extras.is_empty() {
+        bail!("`all_extras` installs every extra already; drop `extras`, or `all_extras`");
+    }
+    for (name, values) in [
+        ("groups", &params.groups),
+        ("extras", &params.extras),
+        ("only_groups", &params.only_groups),
+    ] {
         if manager == Manager::Pip && !values.is_empty() {
             bail!("`{name}` is for uv; with pip, list the files to install in `requirements`");
         }
@@ -218,6 +266,9 @@ fn load_python(params: &Mapping, context: &Context) -> Result<Python> {
         install: params.install,
         groups: params.groups,
         extras: params.extras,
+        all_packages: params.all_packages,
+        all_extras: params.all_extras,
+        only_groups: params.only_groups,
         requirements,
         cache: params.cache,
         save_branch: SaveBranch::parse(params.save_branch.as_deref(), None)?,
@@ -238,6 +289,9 @@ impl Module for Python {
             "install": self.install,
             "groups": self.groups,
             "extras": self.extras,
+            "all_packages": self.all_packages,
+            "all_extras": self.all_extras,
+            "only_groups": self.only_groups,
             "requirements": self.requirements,
             "cache": self.cache,
             "save_branch": self.save_branch.resolved(),

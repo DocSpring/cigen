@@ -76,3 +76,59 @@ fn uv_prunes_only_when_it_saves() {
         );
     }
 }
+
+fn install(params: &str, dir: &tempfile::TempDir) -> String {
+    steps(params, dir)
+        .iter()
+        .find_map(|step| match step {
+            Step::Run(run) if run.name.as_deref() == Some("Install Python dependencies") => {
+                Some(run.run.command().to_string())
+            }
+            _ => None,
+        })
+        .expect("an install step")
+}
+
+fn refused(params: &str, dir: &tempfile::TempDir) -> String {
+    let params: Mapping = serde_yaml::from_str(params).unwrap();
+    match load(&params, &Context::project(dir.path())) {
+        Ok(_) => panic!("{params:?} loaded"),
+        Err(error) => error.to_string(),
+    }
+}
+
+/// uv's workspace, all-extras and only-group flags (#784), as pydantic's CI uses them.
+#[test]
+fn uv_takes_all_packages_all_extras_and_only_groups() {
+    let dir = project(&[(".python-version", "3.13\n"), ("uv.lock", "version = 1\n")]);
+    assert_eq!(
+        install(
+            "{all_packages: true, all_extras: true, groups: [testing]}",
+            &dir
+        ),
+        "uv sync --locked --all-packages --all-extras --group testing\n"
+    );
+    assert_eq!(
+        install("{only_groups: [build, lint]}", &dir),
+        "uv sync --locked --only-group build --only-group lint\n"
+    );
+    // uv refuses each pair, so cigen says which parameter to drop.
+    assert!(refused("{only_groups: [build], groups: [test]}", &dir).contains("`only_groups`"));
+    assert!(refused("{all_extras: true, extras: [docs]}", &dir).contains("`all_extras`"));
+    assert!(refused("{only_groups: ['a b']}", &dir).contains("only_groups"));
+}
+
+#[test]
+fn the_uv_flags_are_refused_with_pip() {
+    let dir = project(&[
+        (".python-version", "3.13\n"),
+        ("requirements.txt", "pytest==8.3.4\n"),
+    ]);
+    for params in [
+        "{all_packages: true}",
+        "{all_extras: true}",
+        "{only_groups: [build]}",
+    ] {
+        assert!(refused(params, &dir).contains("for uv"), "{params}");
+    }
+}
