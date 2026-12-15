@@ -3,8 +3,8 @@
 use super::parameters::Filled;
 use super::{BACKSLASH, BASH_WITHOUT_ERREXIT, MAX_CDS, Starts, Walk};
 use crate::inputs::paths::{
-    Move, Place, Shell, cd_moves, lines_joined, may_change_directory, normalize, shell_tokens,
-    strict_moves_after, templates_restored,
+    Move, Place, Shell, cd_moves, lines_joined, literal_words, may_change_directory, normalize,
+    shell_tokens, strict_moves_after, templates_restored,
 };
 use crate::templates;
 use std::collections::BTreeSet;
@@ -140,6 +140,14 @@ impl Walk<'_> {
             (tokens, moves)
         };
         let (mut tokens, moves) = read(starts.shell.unwrap_or(BASH_WITHOUT_ERREXIT));
+        // The words a literal set earlier was put into (#802), each a command of its own, so a
+        // file the grammar reads the step naming is named here too.
+        if script && !starts.shell.is_some_and(|shell| shell.windows) {
+            for word in literal_words(&normalized) {
+                tokens.push(";".to_string());
+                tokens.push(self.rules.rooted(&word));
+            }
+        }
         // The other reading's must match moves for moves, so this one's climbs are its too.
         let mut climbs = climbs.take();
         if starts.shell.is_none() && text.contains('\\') {

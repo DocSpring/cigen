@@ -67,7 +67,7 @@ fn a_script_handed_to_a_runner_always_runs() {
         ("sh -c \"sh tools/check''.sh\"", "text a shell runs"),
         // An allow-listed program's excluded forms.
         (
-            "T=check; cargo run --bin \"$T\" || sh tools/$T.sh",
+            "T=$X; cargo run --bin \"$T\" || sh tools/$T.sh",
             "a value cigen can't see",
         ),
     ] {

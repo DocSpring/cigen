@@ -14,6 +14,12 @@ pub(super) fn read(
     outside: &mut Carried,
 ) -> Result<Vec<Move>, Refusal> {
     let (tokens, single, counted) = read_on::tokens(text, windows, rules, outside)?;
+    // A variable the step set to a literal reads as that literal (#802).
+    let tokens = if windows {
+        tokens
+    } else {
+        super::literals::substituted(tokens, text)
+    };
     let values = values::leading(&tokens, rules);
     let mut parser = Parser {
         tokens,

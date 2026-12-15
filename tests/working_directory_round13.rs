@@ -27,7 +27,7 @@ fn always_runs_and_follows_edits(repo: &FixtureRepo, why: &str) {
 fn what_round_twelve_let_through_always_runs() {
     for (command, why) in [
         (
-            "F=--config; cargo build $F x 2>/dev/null || sh tools/check.sh",
+            "F=$X; cargo build $F x 2>/dev/null || sh tools/check.sh",
             "a value cigen can't see",
         ),
         (
@@ -39,7 +39,7 @@ fn what_round_twelve_let_through_always_runs() {
             "a function named like a command cigen trusts",
         ),
         (
-            "T=gen.sh; echo 'sh tools/check.sh' | tee $T; sh gen.sh",
+            "T=$X; echo 'sh tools/check.sh' | tee $T; sh gen.sh",
             "a `tee` target cigen can't see",
         ),
         (

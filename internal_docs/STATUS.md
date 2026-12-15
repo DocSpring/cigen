@@ -2820,6 +2820,14 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    gives it a seen value (`T=$RUNNER_TEMP/x.json; rm -f "$T"`) and no other word in the step names it outside an
    expansion (`strict/values.rs`): an assignment in a branch, loop, function, pipe or the background, or after `&&` or
    `||`, and `read T`, `read -aT`, `for T`, `getopts ab T`, `printf -v T`, `export T` or a second `T=`, leave it unseen.
+   A variable set to plain text (letters, digits, `_-./:@+,%^` and quoted blanks) by an assignment on its own at the
+   step's top level, anywhere in the step, is put in place of each later `$T` or `${T}` before the grammar reads it
+   (`strict/literals.rs`, #802): quoted as it stands, unquoted split on blanks (an empty one leaves no word), and
+   beside other text only when it holds no blank. Every mention of the name must be such an assignment, and a step
+   with a function, `.`, `source`, `eval`, `declare`, `typeset`, `local`, `readonly`, `let`, `IFS` or a variable name
+   built from an expansion substitutes nothing. The words a literal went into are also named as files
+   (`literal_words`, in `steps/text.rs`), since the files a step names come from its raw words, where
+   `./$D/check.sh` names nothing (`tests/working_directory_refused.rs`).
    awk's `>` inside its program is #610; text cigen can't see written into a system file any text may go into
    (`echo "$ip db" | sudo tee -a /etc/hosts`, `system::any_content`) is refused as `UnseenContent`, but for `cat` of
    literal project files with no stdin, pipe or redirection that reads or replaces the input of `cat` or `tee`, none of

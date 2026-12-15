@@ -61,6 +61,9 @@ pub(super) struct Word {
     /// Where in `text` each expansion stands, as written (`$D`, `${D}`, `$(…)`); a `$` quoted
     /// or escaped to be literal isn't one.
     pub expansions: Vec<std::ops::Range<usize>>,
+    /// For each of `expansions`, whether it stands inside double quotes, where bash neither
+    /// splits nor globs what it gives.
+    pub quoted: Vec<bool>,
 }
 
 /// Characters a literal word may hold unquoted. A `!` is plain text in a script (`!=`): history

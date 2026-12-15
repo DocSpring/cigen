@@ -9,7 +9,9 @@ mod support;
 use std::time::{Duration, Instant};
 use support::fixture_repo::FixtureRepo;
 use support::skip::{WORKFLOW, push, simulator};
-use support::working_directory::{always_runs_because, block_step, editing_reruns, fixture, step};
+use support::working_directory::{
+    always_runs_because, always_runs_warning, block_step, editing_reruns, fixture, step,
+};
 
 /// The job always runs, and generate's warning holds `why`.
 fn runs(steps: &str, why: &str) {
@@ -78,8 +80,8 @@ fn whitespace_bash_doesnt_split_on_is_refused_promptly() {
 #[test]
 fn a_path_built_from_a_variable_always_runs() {
     for command in [
-        "D=tools; sh ./$D/check.sh",
-        "D=tools; sh \"$D\"/check.sh",
+        "D=$X; sh ./$D/check.sh",
+        "D=$X; sh \"$D\"/check.sh",
         "sh tools/$(echo check.sh)",
     ] {
         runs(&step(command), "a path built from a variable");
@@ -145,13 +147,28 @@ fn a_parameter_as_a_runners_script_is_read_with_its_value() {
 #[test]
 fn a_variable_as_a_runners_script_always_runs() {
     for command in [
-        "S=tools/check.sh; sh $S",
-        "S=tools/check.sh; bash \"${S}\"",
-        "S=tools/check.sh; timeout 60 sh $S",
+        "S=$X; sh $S",
+        "S=$X; bash \"${S}\"",
+        "S=$X; timeout 60 sh $S",
     ] {
         always_runs_and_follows_edits(
             &fixture("", "", &step(command)),
             "a value cigen can't see where it may name a script",
         );
+    }
+}
+
+/// #802: a variable the step set to plain text earlier names that text, so the script it names
+/// is hashed and an edit to it reruns the job.
+#[test]
+fn a_literal_set_earlier_names_its_script() {
+    for command in [
+        "S=tools/check.sh; sh $S",
+        "D=tools; sh ./$D/check.sh",
+        "S=tools/check.sh; bash \"${S}\"",
+    ] {
+        let repo = fixture("", "", &step(command));
+        assert_eq!(always_runs_warning(&repo), None, "{command}");
+        editing_reruns(&repo, "tools/check.sh");
     }
 }
