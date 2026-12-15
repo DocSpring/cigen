@@ -158,6 +158,7 @@ fn a_doc_code_may_run_is_followed() {
         ),
         ("tools/a.rb", "t = File.read('docs/x.md')\neval t\n"),
         ("tools/a.rb", "load 'docs/x.md'\n"),
+        ("tools/a.rb", "t = 'docs/x.md'\nopen(\"|sh \" + t)\n"),
         (
             "tools/a.js",
             "const run = require('child_process');\nconst doc = 'docs/x.md';\nrun.execSync('sh ' + doc);\n",

@@ -718,8 +718,8 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   Ruby, JavaScript, TypeScript or stylesheet file, a Markdown file is followed only from a line that also holds a
   program that may run it (`sh`, `bash`, `source`, `.`, `python`, `ruby`, `node`, `eval`, `runme` and the like), so a
   docstring or a string that names `README.md` isn't followed. That holds only when the file runs nothing it reads on
-  another line: one that holds `eval`, `exec`, `system`, `load`, `subprocess`, `spawn`, `child_process`, `Open3` or a
-  Ruby backquote gets the comment-line rule. A file a `package.json` names only under a key tools read as data
+  another line: one that holds `eval`, `exec`, `system`, `load`, `subprocess`, `getoutput`, `getstatusoutput`, `spawn`, `child_process`, `Open3`, a
+  Ruby backquote or a pipe open (`open("|" + cmd)`) gets the comment-line rule. A file a `package.json` names only under a key tools read as data
   (`sideEffects`, `files`, `browserslist`, `repository`, the dependency maps, `overrides`, `resolutions` and
   `pnpm.overrides`) is searched by its own text and not followed either; one it also names under any other key, such as
   `scripts`, `main`, `bin` or a tool's settings, is followed (unreleased, on main). To let such a

@@ -81,6 +81,11 @@ const RUNS: &[&str] = &[
     "eval",
     "exec",
     "runpy",
+    "getoutput",
+    "getstatusoutput",
+    // Ruby's pipe open: `open("|" + cmd)`, `IO.read("|…")` run a command.
+    "\"|",
+    "'|",
     "SourceFileLoader",
     "subprocess",
     "popen",
@@ -198,6 +203,10 @@ mod tests {
             ("lib/a.rb", "%x(cat p)"),
             ("lib/a.rb", "%x{cat p}"),
             ("lib/a.rb", "Kernel.load(p)"),
+            ("lib/a.rb", "open(\"|sh \" + t)"),
+            ("lib/a.rb", "IO.readlines('|' + c)"),
+            ("tools/a.py", "commands.getstatusoutput(c)"),
+            ("tools/a.py", "out = cmds.getoutput(c)"),
             (
                 "src/a.js",
                 "const cp = require('child_process'); cp.execSync(c)",
