@@ -740,6 +740,14 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   failed fetch warns and hashes a value used once, so the job runs. Exact versions (`1.80.1`, `nightly-2026-12-01`,
   `22.11.0`) aren't fetched. On CircleCI Node comes from the image, whose exact tag is hashed already, so Node isn't
   resolved there.
+  The `rust` module's `tools:` (#804, `src/hashing/floating/cargo_tool.rs`, `src/modules/rust/tools.rs`): each tool is
+  a pin (`cargo_tool`, the tool as written). An exact `tool@1.2.3` resolves to itself and is installed as written; a
+  bare tool or a line (`tool@0.6`) resolves to the newest stable release it takes in, from install-action's
+  `manifests/<tool>.json` at the pinned install-action commit (`CIGEN_CARGO_TOOL_MANIFESTS_URL`), or, when there's no
+  manifest (a 404), from the crates.io sparse index (`CIGEN_CRATES_INDEX_URL`), yanked releases left out. The hash
+  step writes it as `cargo_tool_release_<digest of path and tool name>`, and the install-action step's `tool:` reads
+  it, the tool as written when it's empty. A tool neither list has, or a failed fetch, warns and runs. CircleCI refuses
+  `tools:`; replay hashes tools by name (no release dates). A job without `tools:` hashes as before.
   Command inputs (#242, unreleased, on main; `src/schema/inputs/command.rs`, `src/hashing/command/`): an `inputs` or
   input group entry `{ command, name?, timeout?, reads? }` (1 to 60 s, default 5) runs as
   `bash --noprofile --norc -eo pipefail -c` from the project root, stdin closed, once per process per command text and

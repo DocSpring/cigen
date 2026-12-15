@@ -15,6 +15,7 @@ mod circleci_prune;
 mod floating;
 mod install;
 mod toolchain_file;
+mod tools;
 
 use toolchain_file::toolchain_file;
 
@@ -58,6 +59,11 @@ pub const SPEC: ModuleSpec = ModuleSpec {
             default: "the repository's default branch",
             meaning: "GitHub: the only branch that saves the cargo cache; other branches restore it. `\"*\"`: every branch saves (GitHub only)",
         },
+        Parameter {
+            name: "tools",
+            default: "`[]`",
+            meaning: "GitHub: cargo tools to install with `taiki-e/install-action`, such as `[cargo-hack, cargo-deny@0.18]`; one without an exact version gets the newest release it takes in, which the job's hash covers",
+        },
     ],
     readme: include_str!("README.md"),
     skill: include_str!("SKILL.md"),
@@ -79,6 +85,8 @@ struct Params {
     path: String,
     #[serde(default)]
     save_branch: Option<String>,
+    #[serde(default)]
+    tools: Vec<String>,
 }
 
 fn yes() -> bool {
@@ -110,6 +118,10 @@ struct Rust {
     /// The toolchain file a `toolchain:` channel overrides for this job, which the job then
     /// sets aside with `RUSTUP_TOOLCHAIN` (#447).
     overrides: Option<String>,
+    /// The cargo tools to install (`tools`), as written.
+    tools: Vec<String>,
+    /// Whether the job has a hash step whose outputs hold the tools' releases.
+    hashed: bool,
 }
 
 fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
@@ -160,6 +172,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     for target in &params.targets {
         check_token("targets", target, "")?;
     }
+    tools::check(&params.tools)?;
     // A `Cargo.lock` git doesn't track (ignored, as libraries often keep it) isn't the lockfile:
     // CI's checkout never has it.
     let committed_lock = in_path(&path, "Cargo.lock");
@@ -177,6 +190,8 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         save_branch,
         lockfile,
         overrides,
+        tools: params.tools,
+        hashed: context.hashed,
     }))
 }
 
@@ -209,6 +224,9 @@ impl Module for Rust {
         // Only when set, so the jobs that had no override keep their hashes.
         if let Some(file) = &self.overrides {
             resolved["overrides"] = serde_json::json!(file);
+        }
+        if !self.tools.is_empty() {
+            resolved["tools"] = serde_json::json!(self.tools);
         }
         resolved
     }
@@ -246,7 +264,11 @@ impl Module for Rust {
         root: &Path,
         _providers: &[String],
     ) -> Result<Vec<crate::hashing::floating::FloatingPin>> {
-        floating::pins(&self.toolchain, root)
+        let mut pins = floating::pins(&self.toolchain, root)?;
+        pins.extend(self.tools.iter().map(|tool| {
+            crate::hashing::floating::FloatingPin::cargo_tool(tool.clone(), &self.path)
+        }));
+        Ok(pins)
     }
 
     fn expand(&self, provider: &str) -> Result<Expansion> {
@@ -254,12 +276,12 @@ impl Module for Rust {
             before: vec![self.install_step(provider)],
             ..Default::default()
         };
-        if !self.cache {
-            return Ok(expansion);
+        if self.cache {
+            let (before, after) = self.cache_steps(provider)?;
+            expansion.before.extend(before);
+            expansion.after.extend(after);
         }
-        let (before, after) = self.cache_steps(provider)?;
-        expansion.before.extend(before);
-        expansion.after.extend(after);
+        expansion.before.extend(self.tools_step(provider)?);
         Ok(expansion)
     }
 }

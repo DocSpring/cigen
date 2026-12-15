@@ -22,6 +22,8 @@ fn script() -> String {
         save_branch: crate::modules::save_branch::SaveBranch::Branch("main".to_string()),
         lockfile: "Cargo.lock".to_string(),
         overrides: None,
+        tools: Vec::new(),
+        hashed: false,
     }
     .install_command()
 }

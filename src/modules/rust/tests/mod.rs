@@ -4,6 +4,7 @@ use std::fs;
 use tempfile::TempDir;
 
 mod cache;
+mod tools;
 
 fn project(files: &[&str]) -> TempDir {
     let dir = tempfile::tempdir().unwrap();

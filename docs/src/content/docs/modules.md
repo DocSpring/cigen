@@ -191,14 +191,15 @@ changes no hash and no skip.
 
 Installs the Rust toolchain your project pins, adds components and targets, and caches cargo's downloads and `target/`.
 
-| Parameter     | Default                                                             | Meaning                                                                                                                |
-| ------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `toolchain`   | what `rust-toolchain.toml` or `rust-toolchain` names, else `stable` | a channel or version; with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`)                             |
-| `components`  | `[]`                                                                | components to add, such as `[clippy, rustfmt]`                                                                         |
-| `targets`     | `[]`                                                                | targets to add, such as `[x86_64-unknown-linux-musl]`                                                                  |
-| `cache`       | `true`                                                              | cache the cargo registry, git dependencies and `target/`                                                               |
-| `path`        | `.`                                                                 | the workspace root, where `Cargo.toml` and `Cargo.lock` are                                                            |
-| `save_branch` | the repository's default branch                                     | GitHub: the only branch that saves the cargo cache; other branches restore it. `"*"`: every branch saves (GitHub only) |
+| Parameter     | Default                                                             | Meaning                                                                                                                                                                                              |
+| ------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `toolchain`   | what `rust-toolchain.toml` or `rust-toolchain` names, else `stable` | a channel or version; with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`)                                                                                                           |
+| `components`  | `[]`                                                                | components to add, such as `[clippy, rustfmt]`                                                                                                                                                       |
+| `targets`     | `[]`                                                                | targets to add, such as `[x86_64-unknown-linux-musl]`                                                                                                                                                |
+| `cache`       | `true`                                                              | cache the cargo registry, git dependencies and `target/`                                                                                                                                             |
+| `path`        | `.`                                                                 | the workspace root, where `Cargo.toml` and `Cargo.lock` are                                                                                                                                          |
+| `save_branch` | the repository's default branch                                     | GitHub: the only branch that saves the cargo cache; other branches restore it. `"*"`: every branch saves (GitHub only)                                                                               |
+| `tools`       | `[]`                                                                | GitHub: cargo tools to install with `taiki-e/install-action`, such as `[cargo-hack, cargo-deny@0.18]`; one without an exact version gets the newest release it takes in, which the job's hash covers |
 
 A job's `toolchain:` beside a toolchain file wins for that job: the install step sets
 `RUSTUP_TOOLCHAIN`, which rustup reads before the file, so a nightly `cargo fmt` job can sit beside a pinned stable.
@@ -206,7 +207,17 @@ A job's `toolchain:` beside a toolchain file wins for that job: the install step
 It installs with `rustup`, which GitHub's runners and the Rust images ship. On GitHub Actions it caches with
 `Swatinem/rust-cache`, pinned to a commit, whose `save-if` is true only on `save_branch`'s own runs; on CircleCI with
 `restore_cache` and `save_cache`, keyed by the
-architecture, the toolchain and `Cargo.lock`. Its full reference is
+architecture, the toolchain and `Cargo.lock`.
+
+`tools:` (unreleased, on main) installs cargo tools with `taiki-e/install-action`, pinned to a commit, on GitHub
+Actions only. A tool with an exact version (`cargo-nextest@0.9.100`) is installed as written. Any other tool
+(`cargo-hack`, or the line `cargo-deny@0.18`) is resolved when the job is hashed, to the newest stable release it takes
+in, from install-action's manifest of the tool or, for a tool it installs with cargo-binstall, the crates.io index. The
+job installs that release, and its hash covers it, so a new release reruns the job. cargo-binstall builds a tool from source when
+the crate publishes no prebuilt binary for the runner, which makes the job slower; a tool with a manifest downloads
+prebuilt on the platforms its manifest lists.
+
+Its full reference is
 [`src/modules/rust/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/rust/README.md).
 
 ## The `node` module
