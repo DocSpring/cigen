@@ -18,8 +18,8 @@ const UNSEEN: &str = "a value cigen can't see";
 fn an_unseen_value_is_only_the_quoted_value_of_a_harmless_option() {
     for text in [
         // The value is itself the option (al_cargo_var), or a positional argument.
-        "F=--config; N=me; cargo build $F \"build.rustc-wrapper=\\\"tools/run_$N.sh\\\"\"",
-        "F=--config; cargo build \"$F\" x",
+        "F=$X; N=$Y; cargo build $F \"build.rustc-wrapper=\\\"tools/run_$N.sh\\\"\"",
+        "F=$X; cargo build \"$F\" x",
         "C=--config=tools/run_me.toml; cargo test \"$C\"",
         "cargo clippy --all-targets -- -D warnings \"$EXTRA\"",
         "cargo build \"--$O\" x",
@@ -27,9 +27,9 @@ fn an_unseen_value_is_only_the_quoted_value_of_a_harmless_option() {
         "U=\"x:y file://$PWD/tools/run_me.sh\"; curl -so gen.sh -H $U",
         "cargo build --target $TARGET",
         // A URL, an option Go reads with two dashes, or flags passed on to a tool.
-        "N=me; go test --exec=tools/run_$N.sh ./...",
-        "N=me; go test --toolexec \"tools/run_$N.sh\" ./...",
-        "N=me; go build -ldflags \"-linkmode=external -extld=tools/run_$N.sh\" ./...",
+        "N=$Y; go test --exec=tools/run_$N.sh ./...",
+        "N=$Y; go test --toolexec \"tools/run_$N.sh\" ./...",
+        "N=$Y; go build -ldflags \"-linkmode=external -extld=tools/run_$N.sh\" ./...",
         "go test -gcflags=\"$F\" ./...",
         // An option whose value is unseen, after an unseen option.
         "cargo build \"$O\" \"$T\"",
@@ -86,7 +86,7 @@ fn a_function_named_like_an_allowed_program_is_refused() {
 
 #[test]
 fn a_tee_target_cigen_cant_see_is_refused() {
-    refused_because("T=gen.sh; echo x | tee $T; sh gen.sh", "a `tee` target");
+    refused_because("T=$X; echo x | tee $T; sh gen.sh", "a `tee` target");
     refused_because("echo x | tee -a \"$OUT\"", "a `tee` target");
     read("cd a; echo x | tee -a \"$GITHUB_WORKSPACE/out.log\"");
     read("cd a; echo x | tee -a \"$GITHUB_STEP_SUMMARY\" \"${GITHUB_OUTPUT}\"");

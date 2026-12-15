@@ -25,16 +25,16 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        cc86b4ce7b0cecef80a853a739748053090294004e150579fdbc9135ecb27f6b  .github/cigen/skip-start/action.yml
+        5c1bf0f7abcf8aa37a03c8c115138cb172bc3dc4bf90cf7d0b5e6a1209a57000  .github/cigen/skip-start/action.yml
         E
       shell: bash
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: api
-        digest: 6b9355f1437564808c2d4235646d3a3de64c6f6f92db04de0c094c7810472847
+        digest: 4f153dce416473e75b86d0e8f85a099ecaedd0e73aa7862a1e19aa021e86c9c0
         hash-args: --job api --base-dir . --modules-digest 4380e5c109fb9511 --definition-digest d7d4ef07f8fbef8b --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.4.0
+        cigen-version: 0.5.0
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
@@ -98,16 +98,16 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        cc86b4ce7b0cecef80a853a739748053090294004e150579fdbc9135ecb27f6b  .github/cigen/skip-start/action.yml
+        5c1bf0f7abcf8aa37a03c8c115138cb172bc3dc4bf90cf7d0b5e6a1209a57000  .github/cigen/skip-start/action.yml
         E
       shell: bash
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: test
-        digest: 6b9355f1437564808c2d4235646d3a3de64c6f6f92db04de0c094c7810472847
+        digest: 4f153dce416473e75b86d0e8f85a099ecaedd0e73aa7862a1e19aa021e86c9c0
         hash-args: --job test --base-dir . --modules-digest bcc175eae7b21b7a --definition-digest 4da3c575fb77f8cd --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.4.0
+        cigen-version: 0.5.0
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:

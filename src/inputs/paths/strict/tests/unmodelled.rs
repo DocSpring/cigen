@@ -35,7 +35,6 @@ fn a_path_cigen_cant_see_counts() {
         "while false; do T=/a; done; rm -rf \"$T\"",
         "f() { T=/a; }; rm -rf \"$T\"",
         "{ T=/a; }; rm -rf \"$T\"",
-        "echo x; T=/a; rm -rf \"$T\"",
         "T=${T:-/a}; rm -rf \"$T\"",
         "T=/a; f() { read T; }; f; rm -rf \"$T\"",
         "T=/a; read -a T < f; rm -rf \"$T\"",
@@ -83,6 +82,8 @@ fn a_literal_path_counts_as_none() {
         "jq . /etc/os-release",
         "java -jar /opt/tool.jar",
         "ldd /usr/bin/python3",
+        // A literal set earlier in the step is that literal (#802).
+        "echo x; T=/a; rm -rf \"$T\"",
         "cat /etc/os-release",
         "T=$RUNNER_TEMP/x.json; rm -f .cigen/x.json \"$T\"",
         "T=$RUNNER_TEMP/x\nmkdir -p \"$T\"",

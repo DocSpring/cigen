@@ -51,7 +51,7 @@ config it came from and the command that regenerates it (`cigen generate`, with 
 
 ### Linting the generated workflows
 
-The steps cigen writes pass actionlint with ShellCheck, and zizmor's `template-injection` check (unreleased, on main):
+The steps cigen writes pass actionlint with ShellCheck, and zizmor's `template-injection` check:
 a value from a GitHub expression reaches a `run:` script through the step's `env:`, read as `"$VAR"`, never pasted
 into the script. cigen's tests run the versions pinned in its `scripts/tool` over every generated example workflow.
 zizmor's other findings judge your config, not cigen's steps: a workflow with no `permissions:` (set them in the

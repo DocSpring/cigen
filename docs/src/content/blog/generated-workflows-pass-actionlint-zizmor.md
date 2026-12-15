@@ -14,7 +14,7 @@ required, a workflow that fails them doesn't merge.
 That's the bar for a tool that writes workflows for you. If the generated file fails the linters a project already runs,
 adopting the tool turns a green lint job red, and the project has to choose between its lint rules and the tool. So
 every workflow cigen generates now passes actionlint with ShellCheck and zizmor's `template-injection` check, and a test
-in cigen's own CI fails if one stops passing (unreleased, on main).
+in cigen's own CI fails if one stops passing.
 
 This post covers what failed, how each finding was fixed, and why the generator is the place to fix it.
 

@@ -749,6 +749,14 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   failed fetch warns and hashes a value used once, so the job runs. Exact versions (`1.80.1`, `nightly-2026-12-01`,
   `22.11.0`) aren't fetched. On CircleCI Node comes from the image, whose exact tag is hashed already, so Node isn't
   resolved there.
+  The `rust` module's `tools:` (#804, `src/hashing/floating/cargo_tool.rs`, `src/modules/rust/tools.rs`): each tool is
+  a pin (`cargo_tool`, the tool as written). An exact `tool@1.2.3` resolves to itself and is installed as written; a
+  bare tool or a line (`tool@0.6`) resolves to the newest stable release it takes in, from install-action's
+  `manifests/<tool>.json` at the pinned install-action commit (`CIGEN_CARGO_TOOL_MANIFESTS_URL`), or, when there's no
+  manifest (a 404), from the crates.io sparse index (`CIGEN_CRATES_INDEX_URL`), yanked releases left out. The hash
+  step writes it as `cargo_tool_release_<digest of path and tool name>`, and the install-action step's `tool:` reads
+  it, the tool as written when it's empty. A tool neither list has, or a failed fetch, warns and runs. CircleCI refuses
+  `tools:`; replay hashes tools by name (no release dates). A job without `tools:` hashes as before.
   Command inputs (#242, unreleased, on main; `src/schema/inputs/command.rs`, `src/hashing/command/`): an `inputs` or
   input group entry `{ command, name?, timeout?, reads? }` (1 to 60 s, default 5) runs as
   `bash --noprofile --norc -eo pipefail -c` from the project root, stdin closed, once per process per command text and
@@ -2838,6 +2846,14 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    gives it a seen value (`T=$RUNNER_TEMP/x.json; rm -f "$T"`) and no other word in the step names it outside an
    expansion (`strict/values.rs`): an assignment in a branch, loop, function, pipe or the background, or after `&&` or
    `||`, and `read T`, `read -aT`, `for T`, `getopts ab T`, `printf -v T`, `export T` or a second `T=`, leave it unseen.
+   A variable set to plain text (letters, digits, `_-./:@+,%^` and quoted blanks) by an assignment on its own at the
+   step's top level, anywhere in the step, is put in place of each later `$T` or `${T}` before the grammar reads it
+   (`strict/literals.rs`, #802): quoted as it stands, unquoted split on blanks (an empty one leaves no word), and
+   beside other text only when it holds no blank. Every mention of the name must be such an assignment, and a step
+   with a function, `.`, `source`, `eval`, `declare`, `typeset`, `local`, `readonly`, `let`, `IFS` or a variable name
+   built from an expansion substitutes nothing. The words a literal went into are also named as files
+   (`literal_words`, in `steps/text.rs`), since the files a step names come from its raw words, where
+   `./$D/check.sh` names nothing (`tests/working_directory_refused.rs`).
    awk's `>` inside its program is #610; text cigen can't see written into a system file any text may go into
    (`echo "$ip db" | sudo tee -a /etc/hosts`, `system::any_content`) is refused as `UnseenContent`, but for `cat` of
    literal project files with no stdin, pipe or redirection that reads or replaces the input of `cat` or `tee`, none of

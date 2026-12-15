@@ -32,9 +32,9 @@ fn always_runs_and_follows_edits(repo: &FixtureRepo, why: &str) {
 fn a_value_cigen_cant_see_always_runs_whatever_runs_the_script() {
     for command in [
         "S=$(printf tools/%s.sh check); sh $S",
-        "S=tools/check.sh; cat $S | sh",
+        "S=$X; cat $S | sh",
         "bash -c 'sh $0' tools/check.sh",
-        "S=tools/check.sh; awk -f $S /dev/null; nice -n 5 bash $S",
+        "S=$X; awk -f $S /dev/null; nice -n 5 bash $S",
     ] {
         always_runs_and_follows_edits(
             &fixture("", "", &step(command)),

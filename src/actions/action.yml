@@ -43,6 +43,9 @@ runs:
     # The `rust` module.
     - id: rust_cache
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+    # The `rust` module's `tools:`, each tool at the version the hash resolved.
+    - id: install_action
+      uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
     # The `java` module.
     - id: setup_java
       uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

@@ -12,6 +12,7 @@
 //!   with `--no-resolve` (`Source::Fixed`).
 
 mod action;
+mod cargo_tool;
 mod channel;
 mod context;
 mod fetch;
@@ -34,6 +35,7 @@ pub use action::{
     moved_since_plan, resolved_an_action_ref_itself, take_resolved_action_refs,
     with_planned_action_refs,
 };
+pub use cargo_tool::{CARGO_TOOL, check as check_cargo_tool};
 pub use channel::from_file as rust_channel_from_file;
 pub use channel::from_text as rust_channel_from_text;
 pub use context::{ImageContext, image_context, with_image_context};
@@ -49,7 +51,9 @@ pub use planned::{
 };
 pub use python::{PYTHON, UV, check as check_python_version, planned_key};
 use releases::planned_node_release;
-pub use releases::{node_release_output, release_output, with_planned_node_releases};
+pub use releases::{
+    cargo_tool_output, node_release_output, release_output, with_planned_node_releases,
+};
 pub use replay::ReplayChannels;
 pub(super) use used_once::unresolved;
 pub use used_once::{hashed_a_value_used_once, used_once_count};
@@ -259,6 +263,9 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
     }
     if toolchain == PYTHON || toolchain == UV {
         return python::resolve(toolchain, channel, &source);
+    }
+    if toolchain == CARGO_TOOL {
+        return cargo_tool::resolve(channel, &source);
     }
     if toolchain == IMAGE {
         return image::resolve(channel, &source);

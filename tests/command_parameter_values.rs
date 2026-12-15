@@ -71,7 +71,7 @@ fn a_script_in_a_literal_argument_is_hashed() {
 /// like the same text in a step.
 #[test]
 fn a_literal_argument_is_read_as_the_text_it_makes() {
-    let calls = "          - deps: { extra: 'S=tools/check.sh; sh $S' }\n";
+    let calls = "          - deps: { extra: 'S=$X; sh $S' }\n";
     let warning = always_runs_warning(&repo(calls, "<< parameters.extra >>"));
     assert!(warning.is_some_and(|w| w.contains("a value cigen can't see")));
 }

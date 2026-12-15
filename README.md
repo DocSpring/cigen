@@ -42,8 +42,7 @@ scripts from it.
 - **Less config for complex CI.** Modules replace the setup you paste into every job, and the generated files are
   plain, deterministic provider config: the same config always gives the same bytes.
 - **Fast by default.** Modules cache toolchains and dependencies under the right keys, and each checkout fetches one
-  commit (blobless on CircleCI). On self-hosted GitHub runners, a local clone fetches only the missing commits
-  (unreleased, on main).
+  commit (blobless on CircleCI). On self-hosted GitHub runners, a local clone fetches only the missing commits.
 - **Skips work that already passed.** cigen hashes everything a job depends on, and a job whose hash already passed
   skips. With the planner on GitHub Actions, it never starts a runner.
 - **Built for agents.** A strict schema, errors that say what to write instead, and local answers in a second:

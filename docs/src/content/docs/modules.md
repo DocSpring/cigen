@@ -191,14 +191,15 @@ changes no hash and no skip.
 
 Installs the Rust toolchain your project pins, adds components and targets, and caches cargo's downloads and `target/`.
 
-| Parameter     | Default                                                             | Meaning                                                                                                                |
-| ------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `toolchain`   | what `rust-toolchain.toml` or `rust-toolchain` names, else `stable` | a channel or version; with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`)                             |
-| `components`  | `[]`                                                                | components to add, such as `[clippy, rustfmt]`                                                                         |
-| `targets`     | `[]`                                                                | targets to add, such as `[x86_64-unknown-linux-musl]`                                                                  |
-| `cache`       | `true`                                                              | cache the cargo registry, git dependencies and `target/`                                                               |
-| `path`        | `.`                                                                 | the workspace root, where `Cargo.toml` and `Cargo.lock` are                                                            |
-| `save_branch` | the repository's default branch                                     | GitHub: the only branch that saves the cargo cache; other branches restore it. `"*"`: every branch saves (GitHub only) |
+| Parameter     | Default                                                             | Meaning                                                                                                                                                                                              |
+| ------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `toolchain`   | what `rust-toolchain.toml` or `rust-toolchain` names, else `stable` | a channel or version; with a toolchain file, this job uses it instead (`RUSTUP_TOOLCHAIN`)                                                                                                           |
+| `components`  | `[]`                                                                | components to add, such as `[clippy, rustfmt]`                                                                                                                                                       |
+| `targets`     | `[]`                                                                | targets to add, such as `[x86_64-unknown-linux-musl]`                                                                                                                                                |
+| `cache`       | `true`                                                              | cache the cargo registry, git dependencies and `target/`                                                                                                                                             |
+| `path`        | `.`                                                                 | the workspace root, where `Cargo.toml` and `Cargo.lock` are                                                                                                                                          |
+| `save_branch` | the repository's default branch                                     | GitHub: the only branch that saves the cargo cache; other branches restore it. `"*"`: every branch saves (GitHub only)                                                                               |
+| `tools`       | `[]`                                                                | GitHub: cargo tools to install with `taiki-e/install-action`, such as `[cargo-hack, cargo-deny@0.18]`; one without an exact version gets the newest release it takes in, which the job's hash covers |
 
 A job's `toolchain:` beside a toolchain file wins for that job: the install step sets
 `RUSTUP_TOOLCHAIN`, which rustup reads before the file, so a nightly `cargo fmt` job can sit beside a pinned stable.
@@ -206,19 +207,28 @@ A job's `toolchain:` beside a toolchain file wins for that job: the install step
 It installs with `rustup`, which GitHub's runners and the Rust images ship. On GitHub Actions it caches with
 `Swatinem/rust-cache`, pinned to a commit, whose `save-if` is true only on `save_branch`'s own runs; on CircleCI with
 `restore_cache` and `save_cache`, keyed by the
-architecture, the toolchain and `Cargo.lock`. Its full reference is
+architecture, the toolchain and `Cargo.lock`.
+
+`tools:` (unreleased, on main) installs cargo tools with `taiki-e/install-action`, pinned to a commit, on GitHub
+Actions only. A tool with an exact version (`cargo-nextest@0.9.100`) is installed as written. Any other tool
+(`cargo-hack`, or the line `cargo-deny@0.18`) is resolved when the job is hashed, to the newest stable release it takes
+in, from install-action's manifest of the tool or, for a tool it installs with cargo-binstall, the crates.io index. The
+job installs that release, and its hash covers it, so a new release reruns the job. cargo-binstall builds a tool from source when
+the crate publishes no prebuilt binary for the runner, which makes the job slower; a tool with a manifest downloads
+prebuilt on the platforms its manifest lists.
+
+Its full reference is
 [`src/modules/rust/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/rust/README.md).
 
 ## The `node` module
 
 Installs Node and the package manager your project pins (npm, pnpm or Yarn), runs a frozen install, and caches the
-package manager's downloads. Node's version comes from `.nvmrc`, `.node-version` or a `nodejs` line in `.tool-versions`
-(unreleased, on main), else `engines.node` in `package.json`, and pnpm's or Yarn's from `packageManager` in
+package manager's downloads. Node's version comes from `.nvmrc`, `.node-version` or a `nodejs` line in `.tool-versions`, else `engines.node` in `package.json`, and pnpm's or Yarn's from `packageManager` in
 `package.json`. Version files may sit side by side when they name the same Node (from 0.3.0); all are hashed, and two
 that disagree are an error naming the files. A `version:` parameter beside them must name the same version, a leading
-`v` aside (unreleased, on main). The previous release refuses any version file beside `version:`. A Yarn 1 project
+`v` aside. A Yarn 1 project
 without `packageManager` (a `# yarn lockfile v1` header in `yarn.lock`) may pin Yarn with an exact `yarn 1.x.y` line in
-`.tool-versions` instead (unreleased, on main): the module installs that release through Corepack and runs
+`.tool-versions` instead: the module installs that release through Corepack and runs
 `yarn install --frozen-lockfile`. It refuses what would make Corepack run another release: a `packageManager` in a
 `package.json` above the package, a `devEngines.packageManager` that doesn't name the pinned release exactly, or a
 `.corepack.env`. For a Yarn project, a `yarn-path` in `.yarnrc` or `yarnPath` in `.yarnrc.yml` must be set in a tracked
@@ -384,7 +394,7 @@ later, which have no `mysqladmin`, get healthy. Every job that uses a service li
 that names another job's module service in its `services:` fails validation, since its hash wouldn't cover that service.
 A step that restarts Docker stops the services for the rest of the job, and nothing starts them again:
 `lockyer-labs/github-actions-hacks` does unless `docker: false`, and its `/docker` sub-action always does. `cigen
-validate` warns about either in a job with services (unreleased, on main).
+validate` warns about either in a job with services.
 A module's service belongs to its job, so two jobs, or the entries of a `matrix:` with
 `postgres: '${{ matrix.postgres }}'`, each run their own version under the same name. A top-level service's name may not
 hold an `@`, which cigen keeps for those.
@@ -395,7 +405,7 @@ Each server's flush to disk on every commit is off unless `durable: true`: Postg
 a crash would lose anything, and every query sees the same data. It drops unused work rather than speeding tests up: on
 two measured suites, step time didn't change ([#508](https://github.com/DocSpring/cigen/issues/508)). Both
 providers start each server with the settings as its `command`, so InnoDB's doublewrite buffer is off too, and any MySQL
-root password works (unreleased, on main). In 0.4.0, on GitHub, the health check changed the settings at run time once
+root password works. In 0.4.0, on GitHub, the health check changed the settings at run time once
 the server was ready, which left doublewrite on and made a random or hashed root password an error. A job
 that tests crash recovery, or a non-official `image` whose entrypoint doesn't pass flags to the server, wants
 `durable: true`. Released actionlint doesn't know a service container's `command` yet, so it reports one error per
@@ -562,7 +572,7 @@ workflows:
 | `save_branch` | the repository's default branch on GitHub, `main` on CircleCI                                         | on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `"*"`: every branch saves (GitHub only) |
 
 Ruby's version comes from `.ruby-version` or a `ruby` line in `.tool-versions` beside the `Gemfile`, else in the nearest
-folder above it. A project may hold both files when they name the same Ruby (unreleased, on main), as rbenv reads one
+folder above it. A project may hold both files when they name the same Ruby, as rbenv reads one
 and asdf or mise the other; both are hashed, and two that disagree are an error naming both. `version:` may sit beside
 them when they all name the same version, a `ruby-` prefix aside; every file is hashed, and a mismatch is an error
 naming each value.
