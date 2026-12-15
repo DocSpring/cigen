@@ -297,6 +297,7 @@ Everything under `workflows.<name>` other than `jobs`:
 | `runner_speedups`        | The workflow's jobs' [runner speedups](/docs/runner-speedups/), changing the top-level setting key by key                                                                                                                              |
 | `local_clone`            | The workflow's jobs' [local clone](/docs/local-clone/), changing the top-level setting key by key                                                                                                                                      |
 | `planner`                | With `skip: planner`, the workflow's own planner settings: each key it sets (`runs_on`, `checkout`) wins over the top-level `planner:`'s, and `gate_name` names the gate's check. See [skipping](/docs/skipping/#the-planners-runner). |
+| `toolchains`             | The toolchains each job that sets none of its own (or through a template) hashes the files of (unreleased, on main). See [toolchains](/docs/inputs/#from-a-template-or-the-workflow).                                                  |
 | `runs_on`                | GitHub only: the runner of each job that names none of its own, in place of `ubuntu-latest`. See [jobs](/docs/jobs/#a-workflows-runner).                                                                                               |
 
 A GitHub workflow without an `on:` runs on pull requests and on pushes to `main`.

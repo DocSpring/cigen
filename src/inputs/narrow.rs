@@ -84,9 +84,13 @@ pub fn choose(job: &Job, texts: &[(String, String)]) -> Narrowing {
             (used.entry(spec.family)).or_insert_with(|| format!("module `{}`", module.name));
         }
     }
+    let listed = match &job.toolchains_from {
+        Some(from) => format!("`toolchains` from {from}"),
+        None => "the job's `toolchains`".to_string(),
+    };
     for name in &job.toolchains {
         if let Some(family) = family(name) {
-            (used.entry(family.name)).or_insert_with(|| "the job's `toolchains`".to_string());
+            (used.entry(family.name)).or_insert_with(|| listed.clone());
         }
     }
     if narrowed {

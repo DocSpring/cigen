@@ -62,6 +62,11 @@ pub struct WorkflowConfig {
     /// container on it. GitHub Actions only; without it, such a job runs on `ubuntu-latest`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runs_on: Option<super::RunnerLabels>,
+    /// The toolchains each job that names none of its own (or through a template) hashes the
+    /// root lockfiles and pins of, as the job's `toolchains` does
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1))]
+    pub toolchains: Option<Vec<String>>,
     /// What starts the workflow, on every provider: `pushes`, `tags`, `pull_requests`,
     /// `schedules` and `manual`. Can't be set with an `on` in the workflow's `github:` block
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -94,6 +99,7 @@ impl Default for WorkflowConfig {
             local_clone: None,
             planner: None,
             runs_on: None,
+            toolchains: None,
             triggers: None,
             github: None,
             circleci: None,

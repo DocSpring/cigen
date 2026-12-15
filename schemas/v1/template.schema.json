@@ -113,6 +113,17 @@
       "description": "`in_job` takes the job out of its workflow's planner",
       "$ref": "#/$defs/SkipMode"
     },
+    "toolchains": {
+      "description": "The toolchains whose root lockfiles and pins the job hashes, which the job's own\nreplaces. `cigen validate` refuses a job whose steps run a toolchain the list leaves out",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
     "when_skipped": {
       "description": "The steps that run when the job skips: set in one place only (the template or the job)",
       "anyOf": [

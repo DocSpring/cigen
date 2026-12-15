@@ -177,6 +177,18 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
             match parse::<Job>(value, document, &at) {
                 Ok(mut job) => {
                     extended.extend(job.extends.iter().cloned());
+                    // A list the job didn't write: its last template's, else its workflow's.
+                    job.toolchains_from = (origins.iter().rev())
+                        .find(|origin| origin.key == "toolchains")
+                        .map(|origin| origin.from.clone())
+                        .filter(|from| from != "the job");
+                    if job.toolchains.is_empty()
+                        && let Some(listed) = (config.workflows.get(&name))
+                            .and_then(|workflow| workflow.toolchains.clone())
+                    {
+                        job.toolchains = listed;
+                        job.toolchains_from = Some(format!("workflow {name}"));
+                    }
                     job.template_origins = origins;
                     job.workflow = Some(name.clone());
                     job.image_written = image_written;

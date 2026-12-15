@@ -705,12 +705,12 @@ workflows:
 Define a template under the top-level `templates:`, or as its own file, `.cigen/templates/<name>.yml`. The templates
 merge in the order the job lists them, and then the job's own settings go on top:
 
-| Key                                              | How it merges                                                                                                                                          |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `env`, `github`, `circleci`, `checkout`          | By key: a later template's value, or the job's, replaces an earlier one's, whole.                                                                      |
-| `image`, `runner_platform`, `always_run`, `skip` | Replaced by a later template's value, or the job's.                                                                                                    |
-| `inputs`, `services`, `after`                    | Joined, never replaced: dropping a template's input would let a job skip when a file it depends on changed.                                            |
-| `modules`, `artifacts`                           | Set in one place only, a template or the job. Their order and entries both matter, so no merge is right for every job: setting them twice is an error. |
+| Key                                                            | How it merges                                                                                                                                          |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `env`, `github`, `circleci`, `checkout`                        | By key: a later template's value, or the job's, replaces an earlier one's, whole.                                                                      |
+| `image`, `runner_platform`, `always_run`, `skip`, `toolchains` | Replaced by a later template's value, or the job's.                                                                                                    |
+| `inputs`, `services`, `after`                                  | Joined, never replaced: dropping a template's input would let a job skip when a file it depends on changed.                                            |
+| `modules`, `artifacts`                                         | Set in one place only, a template or the job. Their order and entries both matter, so no merge is right for every job: setting them twice is an error. |
 
 When a template or the job writes `inputs` as `{ include, exclude }`, they join as that form:
 the includes join in order, then the excludes, so a template's excludes leave files out of the job's own inputs, and a
@@ -723,7 +723,7 @@ A map or list left empty (`env:` with nothing under it, `env: {}` or `inputs: []
 templates set. An entry left empty inside a map (`github: { timeout-minutes: }`) is an error, in a job or a template,
 and so is an empty `image`, `runner_platform`, `always_run` or `skip` (`skip:`, `skip: ~`) in a template or a job that
 extends one. A job can't clear a setting its templates give it: set the value it should have (`''` for empty text), or
-move the setting out of the template, into the jobs that want it. `needs`, `matrix`, `steps`, `toolchains` and
+move the setting out of the template, into the jobs that want it. `needs`, `matrix`, `steps` and
 `run_if_flag` stay in each job, and a template that has one is an error. A template can't `extends` another: list both
 in the job. An empty template is an error, and one that no job extends is a warning (`unused_template`). A service or
 input group a template names but the config doesn't define is reported at the template, in its file.
