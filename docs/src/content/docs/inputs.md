@@ -631,7 +631,7 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   (`set -- tests/*.rs`; `$1` is then a value cigen can't see, as any variable is), `exit`, and
   `cd`, `pushd` and `popd` with literal arguments. A variable the step set to plain text earlier, on a line of its own
   outside any `if`, loop, group or function (`FLAGS=""`, `export MODE=fast`), is read as that text where the step uses
-  it later, quoted or not (unreleased, on main). One assigned anywhere else, or changed by `read`, `for`, `printf -v`,
+  it later, quoted or not. One assigned anywhere else, or changed by `read`, `for`, `printf -v`,
   `unset` or another assignment, stays a value cigen can't see. So does every variable in a step that defines a
   function or sets `IFS`. Loops, `case`, `{ }` groups, functions and a list sent to the
   background are read too, but only when nothing inside them changes directory or sets an option. A few common forms

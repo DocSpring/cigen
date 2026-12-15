@@ -173,16 +173,21 @@ Cite public GitHub issues, never Shortcut story ids.
    `crates/cigen-starlark/Cargo.toml` (cigen refuses a `cigen-starlark` of another version).
 2. Run `cargo update -p cigen` and `cargo update --manifest-path crates/cigen-starlark/Cargo.toml -p cigen-starlark`,
    then `CIGEN_UPDATE_GOLDEN=1 cargo test --test golden_fixtures`: generated install steps pin the version, so fixture
-   workflows with skip jobs change.
+   workflows with skip jobs change. Run `TRYCMD=overwrite cargo test --test cli` too, since a CLI snapshot holds a hash
+   of the version. Set `ARG CIGEN_VERSION` in `docker/ci-runner/Dockerfile` to the new version
+   (`tests/ci_runner_version.rs` checks it).
 3. Run `sh scripts/changelog preview` to read the release notes, then `sh scripts/changelog assemble X.Y.Z`: it writes
    the fragments in `changelog.d/` into CHANGELOG.md as `## X.Y.Z` and deletes them, leaving earlier releases
-   unchanged. Remove every `(unreleased, on main)` marker from `docs/` (`grep -rn "(unreleased, on main)" docs/src`),
+   unchanged. Remove every `(unreleased, on main)` marker from `docs/` and `README.md`
+   (`grep -rn "(unreleased, on main)" docs/src README.md`),
    rewording the sentence around it, and drop any note on what the previous release does instead.
    `tests/docs_examples.rs` fails while a marker remains and `changelog.d/` is empty. Commit the version bump and
-   release notes.
+   release notes. A pull request that merges to main while the release PR waits ships in the release too: merge main into
+   the release branch, assemble its fragment into the same section and remove its markers before the release merges.
 4. Tag with `git tag vX.Y.Z` and push the tag, or run `.github/workflows/release.yml` manually. The workflow builds
-   macOS and Linux archives, publishes a GitHub release, and pushes `docspringcom/cigen:<version>` and `:latest`. Its
+   macOS, Linux and Windows archives, publishes a GitHub release, and pushes `docspringcom/cigen:<version>` and `:latest`. Its
    `release_build` jobs wait for a green `cigen_gate` on the tagged commit, so tag only a commit that has one. A patch
    release from a `release/vX.Y.Z` branch: fast-forward the branch to the pull request's head rather than merging with
    a merge commit, so the commit you tag is the one CI checked (pushes to `release/**` run CI as well).
-5. If `docker/ci-runner/Dockerfile` depends on the version, rebuild and push it with `scripts/build-ci-runner.sh`.
+5. Rebuild the local CI runner image with `scripts/build-ci-runner.sh`, so `act` runs the new release. The script
+   loads the image into Docker and prints the `docker push` command; push it only if others use the image.
