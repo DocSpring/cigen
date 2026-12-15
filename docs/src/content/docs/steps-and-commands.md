@@ -206,6 +206,35 @@ inside a CircleCI `when:` or `unless:` too (`unknown_command`). The error names 
 job or command whose step calls it, and the file. CircleCI's own steps (`checkout`, `setup_remote_docker` and the
 rest), an orb's command (`node/install`) and a name a parameter fills in (`- << parameters.then >>`) aren't looked up.
 
+On CircleCI, a command's step may use CircleCI's section tags around a boolean parameter (unreleased, on main).
+`<<# parameters.wait >>…<</ parameters.wait >>` is the text inside when the call passes `wait: true`, and
+`<<^ parameters.wait >>` opens the inverted section, used when it's false:
+
+```yaml
+# cigen.yml
+provider: circleci
+commands:
+  release:
+    parameters:
+      wait: { type: boolean, default: false }
+    steps:
+      - run: ./bin/release<<# parameters.wait >> && sh ci/wait.sh<</ parameters.wait >>
+workflows:
+  ci:
+    jobs:
+      release:
+        image: cimg/base:current
+        steps:
+          - release: { wait: true }
+```
+
+cigen reads the step once for each value the job's calls pass. A file only a section names is an input of the jobs that
+turn the section on, and of no others. When a call passes a value cigen can't see (`<< pipeline.parameters.wait >>`),
+both texts count. `cigen validate` refuses a section cigen can't read, with the step it's in (`invalid_section_tag`):
+one that isn't closed, is nested, or holds a `<<` that isn't a tag. It also refuses a section around a parameter that
+isn't a boolean of the command, a section in a job's own steps, and a call that leaves out a section's parameter when
+that parameter has no default.
+
 cigen has no templating language: a `{{ name }}` placeholder in a step or a command (not a GitHub `${{ ... }}`
 expression) passes through to the generated config as written. So does one in a job's `image:` (`ruby:{{ v }}`), and
 since that isn't an image reference cigen can read, the image's digest can't be looked up and the job runs every time

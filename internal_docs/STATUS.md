@@ -1845,6 +1845,17 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     that isn't a whole number from 1 is an error (`passes::parallelism`).
     A `<<` that is neither `\<<` nor a `<< pipeline.* >>`, `<< parameters.* >>`, `<< matrix.* >>` or `<<include()>>` tag
     is an error naming where it is (`tags.rs`): CircleCI would fail with "Unclosed '<<' tag".
+    CircleCI's section tags in a command's steps (`<<# parameters.x >>…<</ parameters.x >>`, and the inverted
+    `<<^ parameters.x >>`, #812) pass through as written. The step walk reads each step under each value the job's
+    calls pass (`inputs::steps::parameters::instances`, which renders sections with `templates::sections::render`
+    before filling; a value cigen can't see reads the text both ways), and so does the named-file reader
+    (`inputs::steps::command_step_sections`), so a file only a section the job turns off names isn't in its hash. A
+    command cigen inlines (one holding a module) renders its sections with the call's values. `cigen validate` refuses
+    with `invalid_section_tag` (`config/command_sections.rs`, `tests/circleci_section_tags.rs`) a section that isn't
+    closed, closes another, is nested, holds a `<<` that isn't a tag or an `<<include()>>`, is around a parameter the
+    command doesn't declare as `type: boolean`, or sits in a job's own steps, and a call that doesn't pass a section's
+    parameter when it has no default. A malformed `<<#`, `<<^` or `<</` is named as a section tag, never as a stray
+    `<<`. Only CircleCI configs are checked: under GitHub's rules `<<#` is the shell's.
 - **Output is deterministic**: all maps are ordered, and the golden tests check it.
 - **Releases** (`.github/workflows/release.yml`, from `.cigen/workflows/release/`): a `v*` tag builds
   `cigen-<target>.tar.gz` for `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`, `x86_64-apple-darwin`,

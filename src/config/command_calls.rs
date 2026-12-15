@@ -158,7 +158,7 @@ impl Checker<'_> {
 /// The command a step calls and what it's given: `- name`, or `- name: {…}` (or `- name:` with
 /// nothing after it). Any other step (a mapping with more than one key, or one whose value isn't
 /// a mapping) is a provider's own form, never a call.
-fn called(step: &Value) -> Option<(&str, Option<&Value>)> {
+pub(super) fn called(step: &Value) -> Option<(&str, Option<&Value>)> {
     match step {
         Value::String(name) => Some((name.as_str(), None)),
         Value::Mapping(mapping) if mapping.len() == 1 => {

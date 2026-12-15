@@ -33,11 +33,10 @@ pub(in crate::inputs) fn in_steps<'a>(
     }
     for name in commands {
         for (index, step) in config.commands[name].steps.iter().enumerate() {
-            let value = serde_json::to_value(step)?;
-            steps.push((
-                trust::step_origin(&trust::Owner::Command(name), index, &value),
-                value,
-            ));
+            let mut value = serde_json::to_value(step)?;
+            let origin = trust::step_origin(&trust::Owner::Command(name), index, &value);
+            crate::inputs::steps::command_step_sections(config, job, commands, name, &mut value)?;
+            steps.push((origin, value));
         }
     }
     let mut named = Named::new(project_root, submodules);

@@ -98,10 +98,16 @@ pub(super) fn instances(
     rules: Rules,
 ) -> Filled {
     let named = templates::named(text, rules);
-    let parameters: BTreeSet<&str> = named
+    let mut parameters: BTreeSet<&str> = named
         .iter()
         .filter_map(|inner| inner.strip_prefix("parameters."))
         .collect();
+    // CircleCI's section tags (`<<# parameters.x >>`, #812) around a boolean parameter.
+    let sections: BTreeSet<&str> = match rules {
+        Rules::CircleCi => templates::section_names(text).into_iter().collect(),
+        Rules::GitHub => BTreeSet::new(),
+    };
+    parameters.extend(&sections);
     if parameters.is_empty() {
         return Filled::Untouched;
     }
@@ -109,9 +115,16 @@ pub(super) fn instances(
     if rules == Rules::GitHub && named.iter().any(|inner| !inner.starts_with("parameters.")) {
         return Filled::Unknown;
     }
+    // A section's parameter is a boolean (`config::command_sections` refuses any other), so a
+    // value cigen can't see (`<< pipeline.parameters.x >>`) is one of the two, and the text is
+    // read under both.
+    let both: BTreeSet<String> = ["false".to_string(), "true".to_string()].into();
     let mut combinations = vec![BTreeMap::new()];
     for name in parameters {
-        let Some(options) = values.get(name) else {
+        let Some(options) = values
+            .get(name)
+            .or_else(|| sections.contains(name).then_some(&both))
+        else {
             return Filled::Unknown;
         };
         combinations = combinations
@@ -128,16 +141,74 @@ pub(super) fn instances(
             return Filled::Unknown;
         }
     }
-    let texts = combinations.iter().map(|chosen| {
-        templates::fill(text, rules, |inner| {
-            Ok::<_, std::convert::Infallible>(match inner.strip_prefix("parameters.") {
-                Some(name) => chosen[name].clone(),
-                None => "${CIGEN_TEMPLATE}".to_string(),
+    let mut texts = Vec::new();
+    for chosen in &combinations {
+        let rendered = if sections.is_empty() {
+            text.to_string()
+        } else {
+            match templates::sections::render(text, |name| match chosen.get(name)?.as_str() {
+                "true" => Some(true),
+                "false" => Some(false),
+                _ => None,
+            }) {
+                Ok(rendered) => rendered,
+                // Refused when the config loads; read as written until then.
+                Err(_) => return Filled::Unknown,
+            }
+        };
+        texts.push(
+            templates::fill(&rendered, rules, |inner| {
+                Ok::<_, std::convert::Infallible>(match inner.strip_prefix("parameters.") {
+                    Some(name) => chosen[name].clone(),
+                    None => "${CIGEN_TEMPLATE}".to_string(),
+                })
             })
+            .unwrap_or_else(|never| match never {}),
+        );
+    }
+    Filled::Texts(texts)
+}
+
+/// `text` with its CircleCI sections (#812) rendered once for each value their parameters may
+/// take (`values`, or both booleans for one cigen can't see), and nothing else filled: `None`
+/// when it has no section, or one that's refused when the config loads.
+pub(super) fn sections_rendered(
+    text: &str,
+    values: &BTreeMap<String, BTreeSet<String>>,
+) -> Option<Vec<String>> {
+    let names: BTreeSet<&str> = templates::section_names(text).into_iter().collect();
+    if names.is_empty() {
+        return None;
+    }
+    let both: BTreeSet<String> = ["false".to_string(), "true".to_string()].into();
+    let mut combinations = vec![BTreeMap::new()];
+    for name in names {
+        let options = values.get(name).unwrap_or(&both);
+        combinations = combinations
+            .into_iter()
+            .flat_map(|chosen: BTreeMap<&str, &String>| {
+                options.iter().map(move |value| {
+                    let mut chosen = chosen.clone();
+                    chosen.insert(name, value);
+                    chosen
+                })
+            })
+            .collect();
+        if combinations.len() > MOST_COMBINATIONS {
+            return None;
+        }
+    }
+    combinations
+        .iter()
+        .map(|chosen| {
+            templates::sections::render(text, |name| match chosen.get(name)?.as_str() {
+                "true" => Some(true),
+                "false" => Some(false),
+                _ => None,
+            })
+            .ok()
         })
-        .unwrap_or_else(|never| match never {})
-    });
-    Filled::Texts(texts.collect())
+        .collect()
 }
 
 #[cfg(test)]
