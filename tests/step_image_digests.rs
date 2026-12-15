@@ -135,11 +135,16 @@ fn strict_reading_refuses_an_image_cigen_cant_see() {
 
 /// A repository whose jobs are `jobs`, the YAML under `jobs:`, with `app/run.sh` to build.
 fn repo_with(jobs: &str) -> tempfile::TempDir {
-    let dir = repo_for("true", "github");
+    repo_on("github", jobs)
+}
+
+/// [`repo_with`] for `provider`.
+fn repo_on(provider: &str, jobs: &str) -> tempfile::TempDir {
+    let dir = repo_for("true", provider);
     write(
         dir.path(),
         "cigen.yml",
-        &format!("provider: github\nworkflows:\n  ci:\n    jobs:\n{jobs}"),
+        &format!("provider: {provider}\nworkflows:\n  ci:\n    jobs:\n{jobs}"),
     );
     let status = cigen::git::command(dir.path())
         .args(["add", "-A"])
@@ -206,4 +211,83 @@ fn a_build_in_a_needed_job_doesnt_count() {
          inputs: ['src/**']\n        steps:\n          - run: docker run --rm app sh /run.sh\n",
     );
     assert_eq!(when_moves(&dir, "app"), Moved::Reruns);
+}
+
+/// A build that may not run, or may fail with the script going on, leaves the run to pull the
+/// tag from its registry: the tag is looked up.
+#[test]
+fn a_build_that_may_not_run_doesnt_count() {
+    for command in [
+        "[ -n \"$REBUILD\" ] && docker build -t app app ; docker run --rm app sh /run.sh",
+        "if [ -f cached ]; then docker pull app; else docker build -t app app; fi; docker run --rm app sh /run.sh",
+        "docker build -t app app || true; docker run --rm app sh /run.sh",
+        "for x in 1; do docker build -t app app; done; docker run --rm app sh /run.sh",
+        "( docker build -t app app ); docker run --rm app sh /run.sh",
+        "{ docker build -t app app; }; docker run --rm app sh /run.sh",
+        "f() { docker build -t app app; }; docker run --rm app sh /run.sh",
+        "docker build -t app app | cat; docker run --rm app sh /run.sh",
+        "docker build -t app app & docker run --rm app sh /run.sh",
+        "set +e; docker build -t app app; docker run --rm app sh /run.sh",
+        "docker build -t app app && echo built; docker run --rm app sh /run.sh",
+        "X=$(docker build -q -t app app); docker run --rm app sh /run.sh",
+        "sh -c 'docker build -t app app || true'; docker run --rm app sh /run.sh",
+    ] {
+        let dir = repo_for(command, "github");
+        assert_eq!(when_moves(&dir, "app"), Moved::Reruns, "{command}");
+    }
+}
+
+/// A build in an earlier step that has `if:` or `continue-on-error`, or CircleCI's `when:`, may
+/// not have run.
+#[test]
+fn a_build_in_a_conditional_step_doesnt_count() {
+    let step = |condition: &str| {
+        format!(
+            "      test:\n        image: rust:latest\n        inputs: ['src/**']\n        steps:\n          \
+             - run: docker build -t app app\n            {condition}\n          \
+             - run: docker run --rm app sh /run.sh\n"
+        )
+    };
+    for condition in ["if: github.event_name == 'push'", "continue-on-error: true"] {
+        let dir = repo_with(&step(condition));
+        assert_eq!(when_moves(&dir, "app"), Moved::Reruns, "{condition}");
+    }
+}
+
+/// The forms a build surely runs in before the run: ending its list under errexit (the runner's
+/// `bash -e`), or straight before the run with `&&`.
+#[test]
+fn a_build_that_always_runs_first_counts() {
+    for command in [
+        "docker build -t app app; docker run --rm app sh /run.sh",
+        "docker build -t app app && docker run --rm app sh /run.sh",
+        "set -e; docker build -t app app; docker run --rm app sh /run.sh",
+    ] {
+        let dir = repo_for(command, "github");
+        assert_eq!(when_moves(&dir, "app"), Moved::Same, "{command}");
+    }
+}
+
+/// On CircleCI, a run step's `when:` and a `when:` step around the build mean it may not have run.
+/// The default `when: on_success` is a step that always runs with its job.
+#[test]
+fn a_build_under_a_circleci_when_doesnt_count() {
+    let job = |build: &str| {
+        format!(
+            "      test:\n        image: rust:latest\n        inputs: ['src/**']\n        steps:\n{build}          \
+             - run: docker run --rm app sh /run.sh\n"
+        )
+    };
+    let on_fail = "          - run:\n              command: docker build -t app app\n              when: on_fail\n";
+    let block = "          - when:\n              condition: << pipeline.parameters.rebuild >>\n              steps:\n                \
+                 - run: docker build -t app app\n";
+    let on_success = "          - run:\n              command: docker build -t app app\n              when: on_success\n";
+    for (build, moved) in [
+        (on_fail, Moved::Reruns),
+        (block, Moved::Reruns),
+        (on_success, Moved::Same),
+    ] {
+        let dir = repo_on("circleci", &job(build));
+        assert_eq!(when_moves(&dir, "app"), moved, "{build}");
+    }
 }

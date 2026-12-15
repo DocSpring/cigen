@@ -12,6 +12,8 @@
 //! Not read yet: the `FROM` of a Dockerfile a step builds, a compose file's `image:` entries, and
 //! an image a script the step runs starts (STATUS.md).
 
+use std::collections::BTreeSet;
+
 use super::super::Walk;
 use super::parse::{Build, build_in, without_redirections};
 use crate::hashing::floating::ImageRef;
@@ -250,39 +252,218 @@ impl Walk<'_> {
     ///
     /// A container started from an image a `docker build` earlier in the job tags runs the
     /// build's output, whose context and Dockerfile the job's hash covers already: it isn't
-    /// looked up, as the registry has another image by that name or none.
-    pub(in crate::inputs::steps) fn docker_runs(&mut self, tokens: &[String]) {
-        let tokens = self.with_substitutions(tokens);
-        for command in tokens.split(|token| SEPARATORS.contains(&token.as_str())) {
-            let words = without_redirections(command);
+    /// looked up, as the registry has another image by that name or none. Only a build that
+    /// surely ran first counts ([`Order`]): otherwise the run pulls the tag.
+    pub(in crate::inputs::steps) fn docker_runs(&mut self, tokens: &[String], errexit: bool) {
+        let all = self.with_substitutions(tokens);
+        // The script's own words, then the text of its `$( )` and `sh -c`, which run somewhere
+        // in it: a build there doesn't count, and a run there counts only earlier steps' builds.
+        let (own, inner) = all.split_at(tokens.len());
+        let earlier = self.built_images.clone();
+        let mut order = Order::new(errexit && self.conditional == 0);
+        let listed = commands(own);
+        let last = listed
+            .iter()
+            .rposition(|(_, words, _)| !words.is_empty())
+            .unwrap_or_default();
+        for (index, (before, words, after)) in listed.into_iter().enumerate() {
+            let place = order.place(before, &words);
+            let next_only = std::mem::take(&mut order.next_only);
             if let Some(Build::Context { tags, .. }) = build_in(&words) {
-                let built = tags
-                    .iter()
-                    .filter(|tag| is_literal(tag))
-                    .filter_map(|tag| same_image(tag));
-                self.built_images.extend(built);
+                let built =
+                    (tags.iter().filter(|tag| is_literal(tag))).filter_map(|tag| same_image(tag));
+                match place.and_then(|_| order.counts(after, index == last, self.conditional == 0))
+                {
+                    Some(Counts::Job) => self.built_images.extend(built),
+                    Some(Counts::Next) => order.next_only.extend(built),
+                    None => {}
+                }
             }
-            let Some(found) = image_in(&words) else {
-                continue;
+            if let Some(found) = image_in(&words) {
+                let built =
+                    |image: &String| self.built_images.contains(image) || next_only.contains(image);
+                let found = match found {
+                    RunImage::Reference(reference)
+                        if same_image(&reference).is_some_and(|image| built(&image)) =>
+                    {
+                        continue;
+                    }
+                    found => found,
+                };
+                self.run_image(found);
+            }
+        }
+        for (_, words, _) in commands(inner) {
+            match image_in(&words) {
+                Some(RunImage::Reference(reference))
+                    if same_image(&reference).is_some_and(|image| earlier.contains(&image)) => {}
+                Some(found) => self.run_image(found),
+                None => {}
+            }
+        }
+    }
+
+    fn run_image(&mut self, found: RunImage) {
+        match found {
+            RunImage::Reference(reference) if is_literal(&reference) => {
+                self.images.insert(reference);
+            }
+            RunImage::Reference(reference) => {
+                self.unplaced.insert(format!(
+                    "`{}`, an image a container runs from by a reference cigen can't see",
+                    reference.replace(UNREADABLE, "…")
+                ));
+            }
+            RunImage::Unreadable(why) => {
+                self.unplaced.insert(why);
+            }
+        }
+    }
+}
+
+/// Each command in `tokens`, without its redirections, with the separator before and after it
+/// (`None` at either end).
+fn commands(tokens: &[String]) -> Vec<(Option<&str>, Vec<&str>, Option<&str>)> {
+    let mut found = Vec::new();
+    let mut before = None;
+    let mut start = 0;
+    for (index, token) in tokens.iter().enumerate() {
+        if SEPARATORS.contains(&token.as_str()) {
+            let words = without_redirections(&tokens[start..index]);
+            found.push((before, words, Some(token.as_str())));
+            before = Some(token.as_str());
+            start = index + 1;
+        }
+    }
+    found.push((before, without_redirections(&tokens[start..]), None));
+    found
+}
+
+/// Where a build stands in its script, so that only one that surely ran before what follows it
+/// counts: at the top level (in no `if`, `case`, loop, function, group or subshell), first in
+/// its list (after `;`, a line or the start), not negated, and either followed by `&&` (which
+/// counts for the next command alone) or, with errexit on, ending its list. A script whose
+/// shape cigen loses track of counts no build after that.
+struct Order {
+    errexit: bool,
+    depth: usize,
+    case: usize,
+    lost: bool,
+    /// Tags a build just before `&&` made: the next command alone may use them.
+    next_only: BTreeSet<String>,
+}
+
+enum Counts {
+    /// For every command after it in the job.
+    Job,
+    /// For the next command alone.
+    Next,
+}
+
+const OPENERS: &[&str] = &[
+    "if", "while", "until", "for", "select", "{", "function", "[[",
+];
+const CLOSERS: &[&str] = &["fi", "done", "}"];
+const INSIDE: &[&str] = &["then", "do", "else", "elif", "!", "time", "coproc"];
+
+impl Order {
+    fn new(errexit: bool) -> Self {
+        Self {
+            errexit,
+            depth: 0,
+            case: 0,
+            lost: false,
+            next_only: BTreeSet::new(),
+        }
+    }
+
+    /// Follows the script's shape through the command `words` after `before`: `Some` when it
+    /// stands at the top level, first in its list.
+    fn place(&mut self, before: Option<&str>, words: &[&str]) -> Option<()> {
+        match before {
+            // A `case` pattern's `)` isn't a subshell's.
+            Some("(") if self.case == 0 => self.depth += 1,
+            Some(")") if self.case == 0 => self.close(),
+            _ => {}
+        }
+        if words.iter().any(|word| word.contains(UNREADABLE)) {
+            self.lost = true;
+        }
+        let mut top =
+            !self.lost && self.depth == 0 && self.case == 0 && matches!(before, None | Some(";"));
+        let mut rest = words;
+        while let [first, tail @ ..] = rest
+            && INSIDE.contains(first)
+        {
+            top = false;
+            rest = tail;
+        }
+        match rest.first().copied() {
+            Some(word) if OPENERS.contains(&word) => {
+                // `[[ … ]]` is one command: only its own words are inside it.
+                if word != "[[" {
+                    self.depth += 1;
+                }
+                top = false;
+            }
+            Some("case") => {
+                self.case += 1;
+                top = false;
+            }
+            Some("esac") => {
+                match self.case.checked_sub(1) {
+                    Some(case) => self.case = case,
+                    None => self.lost = true,
+                }
+                top = false;
+            }
+            Some(word) if CLOSERS.contains(&word) => {
+                self.close();
+                top = false;
+            }
+            Some("set") => self.set(&rest[1..], top),
+            _ => {}
+        }
+        top.then_some(())
+    }
+
+    fn close(&mut self) {
+        match self.depth.checked_sub(1) {
+            Some(depth) => self.depth = depth,
+            None => self.lost = true,
+        }
+    }
+
+    /// `set -e`, `set +e`, `set -o errexit`, `set +o errexit`: `-e` counts only at the top
+    /// level, while `+e` anywhere may have turned errexit off.
+    fn set(&mut self, args: &[&str], top: bool) {
+        let mut args = args.iter();
+        while let Some(arg) = args.next() {
+            let on = arg.starts_with('-');
+            let named = matches!(*arg, "-o" | "+o");
+            let errexit = if named {
+                args.next() == Some(&"errexit")
+            } else {
+                (arg.starts_with(['-', '+'])) && !arg.starts_with("--") && arg.contains('e')
             };
-            match found {
-                RunImage::Reference(reference)
-                    if is_literal(&reference)
-                        && same_image(&reference)
-                            .is_some_and(|image| self.built_images.contains(&image)) => {}
-                RunImage::Reference(reference) if is_literal(&reference) => {
-                    self.images.insert(reference);
-                }
-                RunImage::Reference(reference) => {
-                    self.unplaced.insert(format!(
-                        "`{}`, an image a container runs from by a reference cigen can't see",
-                        reference.replace(UNREADABLE, "…")
-                    ));
-                }
-                RunImage::Unreadable(why) => {
-                    self.unplaced.insert(why);
-                }
+            if errexit && !on {
+                self.errexit = false;
+            } else if errexit && top {
+                self.errexit = true;
             }
+        }
+    }
+
+    /// Whether a build at the top level, followed by `after`, counts: `last` when nothing comes
+    /// after it, so the step fails with it.
+    fn counts(&self, after: Option<&str>, last: bool, step_runs: bool) -> Option<Counts> {
+        if !step_runs {
+            return None;
+        }
+        match after {
+            Some("&&") => Some(Counts::Next),
+            None | Some(";") if self.errexit || last => Some(Counts::Job),
+            _ => None,
         }
     }
 }

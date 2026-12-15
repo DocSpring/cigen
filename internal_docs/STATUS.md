@@ -656,7 +656,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   first word after options cigen knows (`RUN_FLAGS`, `RUN_VALUES`, `SHORT_FLAGS`, `SHORT_VALUES`), and an option it
   doesn't know, or a reference with an expansion, makes the job unhashable (refused under strict); pull, tag and push
   alone aren't hashed, and an image a `docker build` earlier in the same job tags (`-t`, `--tag`, compared through
-  `ImageRef`, in script order: `Walk::built_images`) isn't looked up, as the build's inputs cover it
+  `ImageRef`, in script order: `Walk::built_images`) isn't looked up, as the build's inputs cover it, when the build
+  surely ran first (`runs::Order`: top level, first in its list, ending it under errexit or straight before the run
+  with `&&`, in a step with no `if:`, `continue-on-error` or `when:`, counted in `Walk::conditional`)
   (`tests/step_image_digests.rs`), the same for a compose command's services (`docker compose
   run|up|create|watch|build`, `docker-compose`, `podman compose`, `podman-compose`, `nerdctl compose`, inside `sh -c`
   and `$( )` too: the compose file and its override, which become inputs, and every bind-mount source (short syntax

@@ -879,7 +879,11 @@ block's `container` and `services`, a `circleci:` block's `docker` images, and t
 `docker pull` comes first. Pulling, tagging and pushing alone start no container, so their tags aren't looked up.
 An image that a `docker build` earlier in the same job tags (`docker build -t app . && docker run app make test`)
 isn't looked up either: the container runs the build's output, and the build's context and Dockerfile are in the
-hash already. A build in another job doesn't count, as the job's own machine pulls the tag.
+hash already. Only a build that surely runs before the container counts. It stands at the script's top level, outside
+any `if`, `case`, loop, function, group or subshell. It starts its list, and either ends the list under errexit (the
+runner's `bash -e`) or comes straight before the run with `&&`. Its step has no `if:`, `continue-on-error` or
+CircleCI `when:`. A build anywhere else may not run, so the run pulls the tag and cigen looks the tag up. So does a
+build in another job, a build inside `$( )` or a shell's `-c` text, and a build after the run.
 
 - A step's image must be a whole reference cigen can see, and each of the run's options one it knows: an option it
   doesn't know may take the next word as its value or not, so cigen can't tell which word is the image. A variable in
