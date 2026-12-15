@@ -2550,9 +2550,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `working_directory` in its spellings as the root. Every step's `run` or `command` goes through a small strict grammar
    that reads all of it or refuses it (`src/inputs/paths/strict.rs` and `strict/`), on the text normalized as the shell
    reads it (continued lines joined, CircleCI's `\<<` as `<<` and a template such as `<< parameters.x >>` as a variable;
-   `src/inputs/paths/guard.rs`). The grammar is an allow-list: plain commands and literal words, single quotes (under
-   bash and sh), double quotes with POSIX escapes, `$NAME`, `$( )` and read-only defaults (`${NAME:-word}`) in
-   arguments, lists, pipes, `!` before a command that doesn't move or set an option (where a command starts, or after
+   `src/inputs/paths/guard.rs`). `guard::lines_joined` follows single and double quotes, comments and `$( )` and
+   backticks (#794), and stops joining at an ANSI-C quote, a `${…}` with a quote, escape or expansion inside, a
+   here-doc, a `case` inside `$( )` or an open quote. The grammar is an allow-list: plain commands and literal words,
+   single quotes (under bash and sh), double quotes with POSIX escapes, `$NAME`, `$( )` and read-only defaults
+   (`${NAME:-word}`) in arguments, lists, pipes, `!` before a command that doesn't move or set an option (where a
+   command starts, or after
    `time` and its options; anywhere else it's an argument, such as `test ! -f x`, read like any other word), `if`,
    subshells (after `!` only when nothing in one moves, since errexit is off there: `strict/subshell.rs`, #431), output
    redirections, `set` with errexit and its kin, positional parameters after `--` that don't expand

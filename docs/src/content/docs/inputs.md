@@ -620,9 +620,11 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   file. The error names what the grammar refused, the line, and a spelling it
   reads instead, most often a script file the step runs by name (`bash ci/step.sh`). cigen hashes
   that script's text, not the files it runs or reads, so add those to the job's `inputs`. A step is placed only if a
-  small strict grammar reads all of its script, as the shell will (continued lines joined; on CircleCI, `\<<` as `<<`; a
-  template such as `<< pipeline.parameters.x >>` as a variable). The grammar is an allow-list: plain commands and
-  literal words, single quotes, double quotes with the escapes `\"`, `\\`, `\$` and `` \` ``, `$NAME`, `$( )` and
+  small strict grammar reads all of its script, as the shell will (continued lines joined outside single quotes and
+  comments; on CircleCI, `\<<` as `<<`; a template such as `<< pipeline.parameters.x >>` as a variable). After an ANSI-C
+  quote (`$'…'`), a `${…}` with a quote or escape inside, or a here-doc, cigen joins no more continued lines, so a
+  continuation after one is refused. The grammar is an allow-list: plain commands and literal words, single quotes,
+  double quotes with the escapes `\"`, `\\`, `\$` and `` \` ``, `$NAME`, `$( )` and
   defaults that only read
   (`${NAME:-word}`) in arguments, `;`, `&&`, `||`, comments, pipes, `if`, `!` before a command that doesn't move (where
   a command starts, or after `time` and its options) or as an argument (`test ! -f x`), subshells (after `!` too when
