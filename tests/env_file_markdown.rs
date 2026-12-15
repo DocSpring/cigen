@@ -55,6 +55,24 @@ fn a_doc_a_script_mentions_isnt_followed() {
 }
 
 #[test]
+fn a_doc_a_comment_mentions_isnt_followed() {
+    for note in [
+        "  # See docs/x.md\n",
+        "// See docs/x.md\nconsole.log(1)\n",
+        "#!/bin/sh\n# Setup: docs/x.md\necho ok\n",
+    ] {
+        let (valid, stderr) = validate(
+            "sh tools/a.sh",
+            &[
+                ("tools/a.sh", note),
+                ("docs/x.md", "Run tools/w.sh first\n"),
+            ],
+        );
+        assert!(valid, "{note:?}: {stderr}");
+    }
+}
+
+#[test]
 fn a_doc_a_task_runner_file_mentions_isnt_followed() {
     let (valid, stderr) = validate(
         "rake check",
@@ -90,6 +108,10 @@ fn a_doc_a_script_runs_is_followed() {
         "xargs sh < docs/x.md",
         "ruby docs/x.md",
         "X=`cat docs/x.md`",
+        // A run a line can't show on its own: only a comment line is a mention (#782 r2).
+        "bash \\\n    docs/x.md",
+        "./docs/x.md",
+        "t = File.read(\"docs/x.md\")\neval t",
     ] {
         let script = format!("{run}\n");
         refused(
