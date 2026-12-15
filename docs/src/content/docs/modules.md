@@ -668,7 +668,9 @@ does. Build
 backends (`hatchling`, `setuptools`) aren't pinned by either manager, so a new release of one doesn't rerun the job.
 `pyproject.toml`, `uv.lock`, `uv.toml`, `setup.cfg`, `setup.py`, `requirements*.txt` and
 `.python-version` in `path` and each folder above it are inputs, with the files a requirements file includes and the
-metadata of `uv.lock`'s path dependencies. Prereleases, PyPy and free-threaded builds (`3.13t`) are refused for now.
+metadata of `uv.lock`'s path dependencies. A version with no stable release yet (`3.15`) installs its newest prerelease.
+A free-threaded build (`3.14t`) and PyPy (`pypy3.11`) float on their own releases, PyPy's from PyPy's release list. In
+a `matrix:` job, `version: '${{ matrix.python }}'` gives each instance its own Python.
 Its full reference is
 [`src/modules/python/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/python/README.md).
 

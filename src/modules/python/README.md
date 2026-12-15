@@ -34,8 +34,19 @@ jobs:
   decides.
 - A loose version (`3.12`, `>=3.12`) floats: the job's hash covers the newest stable release it takes in, from the
   manifest `actions/setup-python` installs from, and the job installs that release. When Python 3.12.9 ships, a job on
-  `3.12` reruns, and installs 3.12.9. An exact version (`3.12.8`) doesn't float. Prereleases, PyPy and free-threaded
-  builds (`3.13t`) are refused for now.
+  `3.12` reruns, and installs 3.12.9. An exact version (`3.12.8`) doesn't float.
+- A version with no stable release yet (`3.15`) resolves to the newest prerelease it takes in
+  (`3.15.0-alpha.5`), as setup-python's `allow-prereleases`, which the module sets, installs. Once 3.15.0 ships, the
+  job reruns on it. A prerelease named exactly (`3.15.0a5`) is refused: name the version (`3.15`).
+- A free-threaded build (`3.14t`, from 3.13 on) resolves its version the same way and installs that release's
+  free-threaded build (`3.14.2t`).
+- PyPy (`pypy3.11`, or `pypy-3.11`) resolves to the newest PyPy release for that Python, from PyPy's own release list,
+  which setup-python installs from (`pypy3.11-v7.3.20`). A new PyPy release reruns the job. A release named exactly
+  (`pypy3.11-v7.3.20`) doesn't float. With uv, uv gets the PyPy interpreter's path, since it can't read the version
+  setup-python reports for PyPy.
+- In a [`matrix:` job](/docs/jobs/#matrix), `version: '${{ matrix.python }}'` gives each instance its own Python, any
+  of the forms above. Each instance's hash resolves its own version, so a new 3.14 release reruns only the `3.14t`
+  instance.
 - uv floats the same way, from Astral's release list, which `astral-sh/setup-uv` reads: with no `uv_version` and no
   `required-version`, the job uses, and hashes, the newest uv.
 - The package manager is uv when `path` has a `uv.lock`, else pip when it has a `requirements.txt`, else an error.

@@ -71,6 +71,12 @@ pub fn parse(spec: &str, what: &str, latest: bool) -> Result<Option<PySpec>> {
     bail!("{what} `{spec}` isn't a version cigen can resolve; use {forms}")
 }
 
+/// `text` as a release or a prerelease (`3.15.0-alpha.5`, `3.15.0a5`), or `None`.
+pub fn version(text: &str) -> Option<Version> {
+    let version = Version::from_str(text.trim().trim_start_matches('v')).ok()?;
+    (!version.is_local()).then_some(version)
+}
+
 /// `text` as a stable release (`3.12.8`), or `None` for a prerelease or something else.
 pub fn stable(text: &str) -> Option<Version> {
     let version = Version::from_str(text.trim().trim_start_matches('v')).ok()?;

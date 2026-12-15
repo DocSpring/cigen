@@ -21,6 +21,7 @@ mod index;
 mod java;
 mod node;
 mod planned;
+mod pypy;
 mod pyspec;
 mod python;
 mod releases;

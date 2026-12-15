@@ -1270,7 +1270,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `pep440_rs`): the hash resolves it to the newest stable release in actions/python-versions' manifest or Astral's
     uv release list (`CIGEN_PYTHON_VERSIONS_URL`, `CIGEN_UV_VERSIONS_URL`), the planner records it under
     `python:<spec>` and `uv:<spec>`, and the setup actions install the resolved release (output
-    `python_release_<digest>`, `uv_release_<digest>`). Prereleases, PyPy and free-threaded builds are refused. pip
+    `python_release_<digest>`, `uv_release_<digest>`). Other Pythons (#783, `tests/module_python_flavors.rs`): a
+    version with no stable release takes its newest prerelease under the manifest's name, with setup-python's
+    `allow-prereleases`; `3.14t` (3.13 on) resolves its base and adds the `t`; PyPy (`pypy3.11`) resolves from PyPy's
+    `versions.json` (`floating/pypy.rs`, `CIGEN_PYPY_VERSIONS_URL`) to `pypy3.11-v<release>`, and uv gets the
+    interpreter's path. A cigen `matrix:` version resolves per instance. pip
     needs every requirement pinned with `==` or `===` (`requirements.rs`): a loose one, a URL, a path, `-e` or an
     unknown option makes the job's hash used once, naming the line; `-r` and `-c` files are read the same way and
     become inputs. pip installs with `--no-deps` then runs `pip check`, so the job gets exactly the hashed set and
