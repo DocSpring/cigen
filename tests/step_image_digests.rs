@@ -7,7 +7,7 @@
 mod support;
 
 use std::path::Path;
-use support::container_mounts::repo_for;
+use support::container_mounts::{repo_for, write};
 
 /// `cigen hash --job test` with `tag`'s digest set to `digest`; every other reference resolves
 /// to one fixed digest.
@@ -39,8 +39,11 @@ enum Moved {
 }
 
 fn when_the_tag_moves(command: &str, provider: &str) -> Moved {
-    let dir = repo_for(command, provider);
-    let tag = "example/ci:latest";
+    when_moves(&repo_for(command, provider), "example/ci:latest")
+}
+
+/// What the job's hash does when `tag` moves to a new image.
+fn when_moves(dir: &tempfile::TempDir, tag: &str) -> Moved {
     let before = hash_with(dir.path(), tag, 'a');
     if before != hash_with(dir.path(), tag, 'a') {
         return Moved::Unhashable;
@@ -128,4 +131,79 @@ fn strict_reading_refuses_an_image_cigen_cant_see() {
         stderr.contains("an image a container runs from by a reference cigen can't see"),
         "{stderr}"
     );
+}
+
+/// A repository whose jobs are `jobs`, the YAML under `jobs:`, with `app/run.sh` to build.
+fn repo_with(jobs: &str) -> tempfile::TempDir {
+    let dir = repo_for("true", "github");
+    write(
+        dir.path(),
+        "cigen.yml",
+        &format!("provider: github\nworkflows:\n  ci:\n    jobs:\n{jobs}"),
+    );
+    let status = cigen::git::command(dir.path())
+        .args(["add", "-A"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    dir
+}
+
+/// A container started from the image a build earlier in the job tags runs the build's output,
+/// which the build's context covers: the registry isn't asked about the tag, and a change to the
+/// context reruns the job.
+#[test]
+fn a_container_started_from_an_image_the_job_built_follows_the_build() {
+    for command in [
+        "docker build -t app app && docker run --rm app sh /run.sh",
+        "docker build -t docker.io/library/app:latest app && docker run --rm app:latest sh /run.sh",
+        "docker buildx build --load --tag=app app; docker run --rm docker.io/app sh /run.sh",
+    ] {
+        let dir = repo_for(command, "github");
+        assert_eq!(when_moves(&dir, "app"), Moved::Same, "{command}");
+        let before = support::container_mounts::hash(dir.path());
+        write(dir.path(), "app/run.sh", "echo two\n");
+        assert_ne!(
+            before,
+            support::container_mounts::hash(dir.path()),
+            "{command}"
+        );
+    }
+}
+
+/// A build in an earlier step of the job counts too.
+#[test]
+fn a_build_in_an_earlier_step_counts() {
+    let dir = repo_with(
+        "      test:\n        image: rust:latest\n        inputs: ['src/**']\n        steps:\n          \
+         - run: docker build -t app app\n          - run: docker run --rm app sh /run.sh\n",
+    );
+    assert_eq!(when_moves(&dir, "app"), Moved::Same);
+}
+
+/// With no build of the tag before the run, or a build of another tag, the run pulls the tag
+/// from its registry, so the tag is looked up. A build after the run doesn't count.
+#[test]
+fn a_tag_no_earlier_build_makes_comes_from_its_registry() {
+    for command in [
+        "docker run --rm app sh /run.sh",
+        "docker build -t other app && docker run --rm app sh /run.sh",
+        "docker build -t app:v1 app && docker run --rm app sh /run.sh",
+        "docker run --rm app sh /run.sh && docker build -t app app",
+    ] {
+        let dir = repo_for(command, "github");
+        assert_eq!(when_moves(&dir, "app"), Moved::Reruns, "{command}");
+    }
+}
+
+/// A build in another job doesn't count: the job that needs it runs on its own machine, so
+/// `docker run app` there pulls `app` from the registry.
+#[test]
+fn a_build_in_a_needed_job_doesnt_count() {
+    let dir = repo_with(
+        "      build:\n        image: rust:latest\n        inputs: ['app/**']\n        steps:\n          \
+         - run: docker build -t app app\n      test:\n        image: rust:latest\n        needs: [build]\n        \
+         inputs: ['src/**']\n        steps:\n          - run: docker run --rm app sh /run.sh\n",
+    );
+    assert_eq!(when_moves(&dir, "app"), Moved::Reruns);
 }

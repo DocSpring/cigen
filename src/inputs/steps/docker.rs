@@ -36,7 +36,7 @@ impl Walk<'_> {
                 Build::Unreadable(why) => {
                     self.unplaced.insert(why);
                 }
-                Build::Context { context, file } => {
+                Build::Context { context, file, .. } => {
                     self.docker_context(&context, file.as_deref(), dirs, dirs)
                 }
             }

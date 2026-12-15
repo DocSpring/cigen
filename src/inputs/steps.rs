@@ -87,6 +87,10 @@ pub(super) struct Walk<'a> {
     /// The images the steps start containers from, each a reference cigen sees whole: the job's
     /// hash resolves each to the digest its registry gives now (`docker::runs`, #807).
     pub images: BTreeSet<String>,
+    /// The images an earlier `docker build` in the job tags, as `ImageRef` reads them: a
+    /// container started from one runs the build's output, which the build's inputs cover, so
+    /// it isn't looked up (`docker::runs`).
+    pub built_images: BTreeSet<String>,
     /// Every trusted step or key the walk read, refused or not.
     pub trusted: BTreeSet<Origin>,
     /// The job's `strict_inputs` and the keys it trusts.
@@ -147,6 +151,7 @@ impl<'a> Walk<'a> {
             unplaced: BTreeSet::new(),
             refusals: Vec::new(),
             images: BTreeSet::new(),
+            built_images: BTreeSet::new(),
             trusted: BTreeSet::new(),
             policy: Policy::default(),
             origin: None,

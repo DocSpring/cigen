@@ -4,5 +4,6 @@
   hashes its image by the digest its registry gives, as the job's own image does. Before, a step running
   `docker run ci:latest make test` had the same hash after `ci:latest` moved to a new image, so the job could skip on a
   pass from the old one (#807). A reference with a variable, or a run option cigen doesn't know, is refused under
-  `strict_inputs`, and runs the job every time without it. A Dockerfile's `FROM` and a compose file's `image:` entries
+  `strict_inputs`, and runs the job every time without it. An image a `docker build` earlier in the same job tags
+  isn't looked up, since the build's inputs cover it. A Dockerfile's `FROM` and a compose file's `image:` entries
   aren't resolved yet: pin those by digest (#808).

@@ -13,7 +13,8 @@
 //! an image a script the step runs starts (STATUS.md).
 
 use super::super::Walk;
-use super::parse::without_redirections;
+use super::parse::{Build, build_in, without_redirections};
+use crate::hashing::floating::ImageRef;
 use crate::inputs::paths::{SEPARATORS, UNREADABLE};
 
 /// One container a script starts.
@@ -142,11 +143,20 @@ const RUN_VALUES: &[&str] = &[
 const SHORT_VALUES: &str = "acehlmpuvw";
 
 /// The image of every container `tokens` start, in order.
-pub(in crate::inputs::steps) fn run_images(tokens: &[String]) -> Vec<RunImage> {
+#[cfg(test)]
+fn run_images(tokens: &[String]) -> Vec<RunImage> {
     tokens
         .split(|token| SEPARATORS.contains(&token.as_str()))
         .filter_map(|command| image_in(&without_redirections(command)))
         .collect()
+}
+
+/// `reference` as one name for the image whatever way it's written (`app` is
+/// `registry-1.docker.io/library/app:latest`), or `None` for a digest or a name Docker wouldn't
+/// read.
+fn same_image(reference: &str) -> Option<String> {
+    let image = ImageRef::parse(reference).ok()??;
+    Some(format!("{}/{}:{}", image.registry, image.name, image.tag))
 }
 
 /// Whether cigen sees all of `reference`: no expansion, command substitution or word it
@@ -237,10 +247,29 @@ fn short(letters: &str, index: &mut usize) -> bool {
 impl Walk<'_> {
     /// The image of each container the script's words start: a whole reference goes in `images`
     /// for the hash; one cigen can't see, or a run it can't read, makes the job always run.
+    ///
+    /// A container started from an image a `docker build` earlier in the job tags runs the
+    /// build's output, whose context and Dockerfile the job's hash covers already: it isn't
+    /// looked up, as the registry has another image by that name or none.
     pub(in crate::inputs::steps) fn docker_runs(&mut self, tokens: &[String]) {
         let tokens = self.with_substitutions(tokens);
-        for found in run_images(&tokens) {
+        for command in tokens.split(|token| SEPARATORS.contains(&token.as_str())) {
+            let words = without_redirections(command);
+            if let Some(Build::Context { tags, .. }) = build_in(&words) {
+                let built = tags
+                    .iter()
+                    .filter(|tag| is_literal(tag))
+                    .filter_map(|tag| same_image(tag));
+                self.built_images.extend(built);
+            }
+            let Some(found) = image_in(&words) else {
+                continue;
+            };
             match found {
+                RunImage::Reference(reference)
+                    if is_literal(&reference)
+                        && same_image(&reference)
+                            .is_some_and(|image| self.built_images.contains(&image)) => {}
                 RunImage::Reference(reference) if is_literal(&reference) => {
                     self.images.insert(reference);
                 }

@@ -877,6 +877,9 @@ block's `container` and `services`, a `circleci:` block's `docker` images, and t
 `docker create` (`container run|create`, and `podman` or `nerdctl`), in its script, a `$( )` or a shell's `-c` text
 (unreleased, on main). `docker run` pulls a tag it doesn't have, so the hash covers the image whether or not a
 `docker pull` comes first. Pulling, tagging and pushing alone start no container, so their tags aren't looked up.
+An image that a `docker build` earlier in the same job tags (`docker build -t app . && docker run app make test`)
+isn't looked up either: the container runs the build's output, and the build's context and Dockerfile are in the
+hash already. A build in another job doesn't count, as the job's own machine pulls the tag.
 
 - A step's image must be a whole reference cigen can see, and each of the run's options one it knows: an option it
   doesn't know may take the next word as its value or not, so cigen can't tell which word is the image. A variable in

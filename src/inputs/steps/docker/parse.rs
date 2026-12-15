@@ -11,6 +11,8 @@ pub(in crate::inputs::steps) enum Build {
     Context {
         context: String,
         file: Option<String>,
+        /// The names it tags the image with (`-t`, `--tag`), as written.
+        tags: Vec<String>,
     },
     /// A build cigen can't read, and why.
     Unreadable(String),
@@ -68,7 +70,7 @@ pub(super) fn without_redirections(command: &[String]) -> Vec<&str> {
 
 /// The build a command runs, wherever `docker`, `podman` or `nerdctl` stands in it (after `sudo`, `env`,
 /// `timeout 9` and the like).
-fn build_in(words: &[&str]) -> Option<Build> {
+pub(super) fn build_in(words: &[&str]) -> Option<Build> {
     for (index, word) in words.iter().enumerate() {
         let program = word.rsplit('/').next().unwrap_or(word);
         let args = &words[index + 1..];
@@ -132,6 +134,7 @@ fn bake(program: &str) -> Build {
 /// A build's options and its one context.
 fn build(program: &str, args: &[&str]) -> Build {
     let mut file = None;
+    let mut tags = Vec::new();
     let mut positional = Vec::new();
     let mut options = true;
     let mut index = 0;
@@ -153,6 +156,16 @@ fn build(program: &str, args: &[&str]) -> Build {
             };
             file = Some(value.to_string());
             index += 1;
+        } else if arg == "-t" || arg == "--tag" {
+            tags.extend(args.get(index).map(|tag| tag.to_string()));
+            index += 1;
+        } else if let Some(value) = arg.strip_prefix("--tag=") {
+            tags.push(value.to_string());
+        } else if let Some(value) = arg
+            .strip_prefix("-t")
+            .filter(|value| !value.is_empty() && !arg.starts_with("--"))
+        {
+            tags.push(value.strip_prefix('=').unwrap_or(value).to_string());
         } else if let Some(value) = arg.strip_prefix("--file=") {
             file = Some(value.to_string());
         } else if let Some(value) = arg.strip_prefix("-f").filter(|_| !arg.starts_with("--")) {
@@ -170,6 +183,7 @@ fn build(program: &str, args: &[&str]) -> Build {
         [context] => Build::Context {
             context: context.to_string(),
             file,
+            tags,
         },
         _ => Build::Unreadable(format!(
             "`{program} build` with {} words where one build context belongs",
