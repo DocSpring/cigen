@@ -17,6 +17,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 mod compose;
+pub(in crate::inputs::steps) mod dockerfile;
 mod globals;
 mod mounts;
 mod parse;
@@ -36,9 +37,12 @@ impl Walk<'_> {
                 Build::Unreadable(why) => {
                     self.unplaced.insert(why);
                 }
-                Build::Context { context, file, .. } => {
-                    self.docker_context(&context, file.as_deref(), dirs, dirs)
-                }
+                Build::Context {
+                    context,
+                    file,
+                    build_args,
+                    ..
+                } => self.docker_context(&context, file.as_deref(), &build_args, dirs, dirs),
             }
         }
     }
@@ -91,10 +95,29 @@ impl Walk<'_> {
             Some(other) => Some(other.to_string()),
         };
         // A Git context reads `file` inside it, a path context from the workspace: both count.
+        // `build-args`: one `NAME=value` a line.
+        let mut build_args = dockerfile::BuildArgs::new();
+        if let Some(Value::String(lines)) = input("build-args") {
+            for line in lines.lines().map(str::trim).filter(|line| !line.is_empty()) {
+                let (name, value) = match line.split_once('=') {
+                    Some((name, value)) => (name, Some(value.to_string())),
+                    None => (line, None),
+                };
+                build_args.insert(name.trim().to_string(), value);
+            }
+        } else if input("build-args").is_some() {
+            build_args.insert(String::new(), None);
+        }
         let from_root = BTreeSet::from([String::new()]);
         let mut file_dirs = from_root.clone();
         file_dirs.extend(resolve_dir_each("", &context));
-        self.docker_context(&context, file.as_deref(), &from_root, &file_dirs);
+        self.docker_context(
+            &context,
+            file.as_deref(),
+            &build_args,
+            &from_root,
+            &file_dirs,
+        );
     }
 
     /// Every file under `context` and the Dockerfile `file`, each from any of its directories.
@@ -102,12 +125,20 @@ impl Walk<'_> {
         &mut self,
         context: &str,
         file: Option<&str>,
+        build_args: &dockerfile::BuildArgs,
         dirs: &BTreeSet<String>,
         file_dirs: &BTreeSet<String>,
     ) {
         // `-` reads the context (or the Dockerfile) from standard input: what feeds it is the
         // script's own text, or a file it names.
         let mut contexts = Vec::new();
+        // A Dockerfile from standard input is the script's own text or a file it pipes in:
+        // cigen can't read its `FROM` (#808).
+        if file == Some("-") || (context == "-" && file.is_none()) {
+            self.unplaced.insert(
+                "a Dockerfile from standard input, whose `FROM` image cigen can't read".to_string(),
+            );
+        }
         if context != "-" {
             if unreadable(context) {
                 self.unplaced.insert(format!(
@@ -150,7 +181,9 @@ impl Walk<'_> {
         // to hash there; one that exists from none of them is one cigen can't see (a Git context
         // docker reads as a URL, a directory an earlier step made), so the job always runs.
         let mut found = contexts.is_empty();
-        for context in contexts {
+        // With no `-f`, each context's own `Dockerfile` (or `dockerfile`) is the one built.
+        let mut dockerfiles = files.clone();
+        for context in contexts.clone() {
             let listed = crate::tree::is_dir(root, Path::new(&context)).and_then(|is_dir| {
                 found |= is_dir;
                 if is_dir {
@@ -177,6 +210,22 @@ impl Walk<'_> {
                 "`{context}`, a Docker build context that isn't in the project"
             ));
             return;
+        }
+        if file.is_none() {
+            for context in &contexts {
+                let named = |name: &str| match context.as_str() {
+                    "" | "." => name.to_string(),
+                    context => format!("{context}/{name}"),
+                };
+                let first = ["Dockerfile", "dockerfile"]
+                    .into_iter()
+                    .map(named)
+                    .find(|path| crate::tree::is_file(root, Path::new(path)).unwrap_or(false));
+                dockerfiles.extend(first);
+            }
+        }
+        for dockerfile in &dockerfiles {
+            self.dockerfile_images(root, dockerfile, build_args);
         }
         // BuildKit reads `<Dockerfile>.dockerignore` beside a Dockerfile in place of the
         // context's `.dockerignore` (one beside the context's own `Dockerfile` is in the context).
@@ -213,3 +262,38 @@ fn unreadable(word: &str) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+impl Walk<'_> {
+    /// The images the Dockerfile at `path` pulls, each looked up as a `docker run`'s is, unless
+    /// a build earlier in the job tagged it.
+    pub(super) fn dockerfile_images(
+        &mut self,
+        root: &Path,
+        path: &str,
+        build_args: &dockerfile::BuildArgs,
+    ) {
+        let text = match crate::tree::read_to_string(root, Path::new(path)) {
+            Ok(Some(text)) => text,
+            Ok(None) => return,
+            Err(error) => {
+                self.unplaced.insert(format!("`{path}`: {error}"));
+                return;
+            }
+        };
+        if build_args.contains_key("") {
+            self.unplaced.insert(format!(
+                "`{path}`'s build arguments, which cigen can't read"
+            ));
+            return;
+        }
+        for found in dockerfile::images(&text, path, build_args) {
+            if let runs::RunImage::Reference(reference) = &found
+                && runs::same_image(reference)
+                    .is_some_and(|image| self.built_images.contains(&image))
+            {
+                continue;
+            }
+            self.run_image(found);
+        }
+    }
+}

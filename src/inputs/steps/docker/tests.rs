@@ -38,6 +38,7 @@ fn context(context: &str, file: Option<&str>) -> Build {
         context: context.to_string(),
         file: file.map(str::to_string),
         tags: Vec::new(),
+        build_args: Default::default(),
     }
 }
 
@@ -63,7 +64,13 @@ fn each_way_to_build_gives_its_context() {
         "docker build --progress=plain --no-cache .",
         "docker build -- .",
     ] {
-        assert_eq!(read(script), [context(".", None)], "{script}");
+        let mut expected = context(".", None);
+        if let Build::Context { build_args, .. } = &mut expected
+            && script.contains("--build-arg")
+        {
+            build_args.insert("A".to_string(), Some("1".to_string()));
+        }
+        assert_eq!(read(script), [expected], "{script}");
     }
 }
 

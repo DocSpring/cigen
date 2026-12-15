@@ -7,10 +7,12 @@
 //! (`mounts`). The job always runs when cigen can't tell which file compose reads (`-f` that isn't
 //! a literal, `--project-directory`, `COMPOSE_FILE` set where cigen can't read its value), can't
 //! find or parse it, or can't place a path it names (a variable, `extends`, `include`, a remote
-//! build context). Named volumes, tmpfs and images hold nothing of the commit's.
+//! build context). Named volumes and tmpfs hold nothing of the commit's. The images its services
+//! pull, and those their builds' Dockerfiles pull, are looked up by digest (#808).
 
 use super::super::Walk;
 use super::mounts::Mount;
+use super::runs::RunImage;
 use crate::inputs::paths::resolve_each;
 use command::{Compose, composes};
 use serde_yaml::Value;
@@ -200,6 +202,29 @@ impl Walk<'_> {
         let from = BTreeSet::from([project.to_string()]);
         for source in sources {
             self.mount_source(&source, &from);
+        }
+        let images = match services::images(&document) {
+            Ok(images) => images,
+            Err(why) => {
+                self.unplaced.insert(format!("`{file}`: {why}"));
+                return;
+            }
+        };
+        for image in images {
+            match image {
+                services::Image::Pulled(reference) => {
+                    self.run_image(RunImage::Reference(reference))
+                }
+                services::Image::Built { dockerfile, args } => {
+                    // A path with a variable is refused with the build's other paths.
+                    if dockerfile.contains('$') {
+                        continue;
+                    }
+                    for path in resolve_each(project, &dockerfile) {
+                        self.dockerfile_images(root, &path, &args);
+                    }
+                }
+            }
         }
     }
 }

@@ -2,8 +2,8 @@
 //! long form's `type: bind` with `source`), build contexts and their Dockerfiles, `env_file`s,
 //! the `file` of top-level `configs` and `secrets`, and the `device` of a top-level volume the
 //! local driver binds. Each as written, relative to the project directory; one from `/` or `~`
-//! is outside the project. Named volumes, tmpfs and images hold nothing of the commit's, so
-//! they're left out.
+//! is outside the project. Named volumes and tmpfs hold nothing of the commit's, so they're left
+//! out. The images a service pulls or builds on are read by [`images`] (#808).
 
 use super::super::mounts::{Mount, volume as short_volume};
 use serde_yaml::Value;
@@ -51,6 +51,120 @@ pub(super) fn sources(document: &Value) -> Result<Vec<String>, Why> {
         return Err(format!(
             "`{variable}`, a path with a variable cigen can't fill in"
         ));
+    }
+    Ok(found)
+}
+
+/// An image a compose file's service runs from.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Image {
+    /// `image:`, which compose pulls when it doesn't have it.
+    Pulled(String),
+    /// `build:`'s Dockerfile (relative to the project), with the build's `args`.
+    Built {
+        dockerfile: String,
+        args: crate::inputs::steps::docker::dockerfile::BuildArgs,
+    },
+}
+
+/// The images `document`'s services run from. Compose pulls a service's `image:` unless its
+/// `pull_policy` is `build` or `never`, even beside a `build:` (it builds only when the pull
+/// fails), and a build pulls its Dockerfile's `FROM`.
+pub(super) fn images(document: &Value) -> Result<Vec<Image>, Why> {
+    let mut document = document.clone();
+    document
+        .apply_merge()
+        .map_err(|error| format!("a merge key (`<<`) cigen can't apply: {error}"))?;
+    let mut found = Vec::new();
+    let Some(services) = document.get("services").and_then(Value::as_mapping) else {
+        return Ok(found);
+    };
+    for (name, service) in services {
+        let name = name.as_str().unwrap_or_default();
+        let policy = service.get("pull_policy").and_then(Value::as_str);
+        if let Some(image) = service.get("image") {
+            let Some(image) = image.as_str() else {
+                return Err(format!("service `{name}`'s `image`, which isn't text"));
+            };
+            if !matches!(policy, Some("build" | "never")) {
+                found.push(Image::Pulled(image.trim().to_string()));
+            }
+        }
+        let (context, dockerfile, args) = match service.get("build") {
+            None => continue,
+            Some(Value::String(context)) => (context.as_str(), None, None),
+            Some(build) => (
+                build.get("context").and_then(Value::as_str).unwrap_or("."),
+                build.get("dockerfile").and_then(Value::as_str),
+                build.get("args"),
+            ),
+        };
+        if build_inline(service) {
+            return Err(format!(
+                "service `{name}`'s `dockerfile_inline`, a Dockerfile whose `FROM` cigen doesn't read"
+            ));
+        }
+        let context = context.trim_end_matches('/');
+        let dockerfile = dockerfile.unwrap_or("Dockerfile");
+        let dockerfile = match context {
+            "." | "" => dockerfile.to_string(),
+            context => format!("{context}/{dockerfile}"),
+        };
+        found.push(Image::Built {
+            dockerfile,
+            args: build_args(name, args)?,
+        });
+    }
+    Ok(found)
+}
+
+fn build_inline(service: &Value) -> bool {
+    (service.get("build")).is_some_and(|build| build.get("dockerfile_inline").is_some())
+}
+
+/// A build's `args`: a mapping, or a list of `NAME=value` (a bare `NAME` takes the environment's).
+fn build_args(
+    service: &str,
+    args: Option<&Value>,
+) -> Result<crate::inputs::steps::docker::dockerfile::BuildArgs, Why> {
+    let mut found = crate::inputs::steps::docker::dockerfile::BuildArgs::new();
+    match args {
+        None => {}
+        Some(Value::Mapping(args)) => {
+            for (name, value) in args {
+                let name = name.as_str().unwrap_or_default().to_string();
+                let value = match value {
+                    Value::Null => None,
+                    Value::String(text) => Some(text.clone()),
+                    Value::Number(number) => Some(number.to_string()),
+                    Value::Bool(flag) => Some(flag.to_string()),
+                    _ => {
+                        return Err(format!(
+                            "service `{service}`'s build arg `{name}`, which cigen can't read"
+                        ));
+                    }
+                };
+                found.insert(name, value);
+            }
+        }
+        Some(Value::Sequence(args)) => {
+            for arg in args {
+                let Some(arg) = arg.as_str() else {
+                    return Err(format!(
+                        "service `{service}`'s build `args`, which cigen can't read"
+                    ));
+                };
+                match arg.split_once('=') {
+                    Some((name, value)) => found.insert(name.to_string(), Some(value.to_string())),
+                    None => found.insert(arg.to_string(), None),
+                };
+            }
+        }
+        Some(_) => {
+            return Err(format!(
+                "service `{service}`'s build `args`, which cigen can't read"
+            ));
+        }
     }
     Ok(found)
 }
