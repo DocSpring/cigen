@@ -234,6 +234,14 @@ fn substitute(
                 Rules::CircleCi => text.replace("\\<<", KEPT),
                 Rules::GitHub => text.clone(),
             };
+            // CircleCI's section tags (#812), rendered with the call's booleans first: in the
+            // job, a tag left in would read the job's own parameter.
+            let kept = match rules {
+                Rules::CircleCi => templates::sections::render(&kept, |name| {
+                    values.get(name).and_then(Value::as_bool)
+                })?,
+                Rules::GitHub => kept,
+            };
             let filled = templates::fill(&kept, rules, |inner| {
                 match inner.strip_prefix("parameters.") {
                     Some(name) => values
