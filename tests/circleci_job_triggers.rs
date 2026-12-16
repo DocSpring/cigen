@@ -342,3 +342,71 @@ fn a_job_in_a_limited_jobs_image_is_limited_too() {
     .write("docker/Dockerfile", "FROM scratch\n");
     repo.try_generate().unwrap();
 }
+
+/// Approvals on branches only: `build` has `hold` in its `after`, and `smoke` has `deploy_proxy`,
+/// which waits for `approve_proxy` and never skips on a pass (no inputs).
+const HELD: &str = "provider: circleci
+workflows:
+  ci:
+    triggers: { pushes: ['**'] }
+    jobs:
+      hold:
+        circleci: { type: approval }
+        triggers: { pushes: ['**', '!main'] }
+      build:
+        image: cimg/base:current
+        inputs: ['src/**']
+        after: [hold]
+        steps:
+          - run: { name: Build, command: sh src/build.sh }
+      approve_proxy:
+        circleci: { type: approval }
+        triggers: { pushes: ['**', '!main'] }
+      deploy_proxy:
+        image: cimg/base:current
+        needs: [approve_proxy]
+        triggers: { pushes: ['**', '!main'] }
+        steps:
+          - run: echo deploy
+      smoke:
+        image: cimg/base:current
+        after: [deploy_proxy]
+        steps:
+          - run: echo smoke
+";
+
+/// On `main`, whose pipeline leaves the approvals out, `build` and `smoke` run without them, and
+/// the plan holds: a second push skips `build` on its pass (#839). The plan used to count the
+/// left-out approval as holding `build` back, fail, and run every job.
+#[test]
+fn jobs_after_left_out_approvals_run_without_them() {
+    let repo = fixture(HELD);
+    let mut sim = simulator(&repo);
+    sim.hold_approval("hold").hold_approval("approve_proxy");
+    let first = green(&mut sim, &push("main", &repo.commit("initial")));
+    assert!(first.ran("build") && first.ran("smoke"), "{first}");
+    assert!(!setup_log(&first).contains("can't plan"), "{first}");
+    let again = green(&mut sim, &push("main", &repo.commit("nothing changed")));
+    assert!(!again.ran("build"), "{again}");
+}
+
+/// On a branch the approvals are in the pipeline and hold: held, `build` waits for `hold`, and
+/// `smoke` for `deploy_proxy` and so for `approve_proxy`. Approved, all of them run.
+#[test]
+fn approvals_in_the_pipeline_still_hold() {
+    let repo = fixture(HELD);
+    let mut sim = simulator(&repo);
+    repo.commit("initial");
+    repo.switch("feature", true);
+    let sha = repo.commit("A change");
+    let approved = green(&mut sim, &push("feature", &sha));
+    for job in ["hold", "build", "approve_proxy", "deploy_proxy", "smoke"] {
+        assert!(approved.ran(job), "{job}\n{approved}");
+    }
+    sim.hold_approval("hold").hold_approval("approve_proxy");
+    let held = sim.run_circleci(&push("feature", &sha)).unwrap();
+    assert_eq!(held.job("setup").result, Outcome::Success, "{held}");
+    for job in ["build", "deploy_proxy", "smoke"] {
+        assert!(!held.ran(job), "{job}\n{held}");
+    }
+}

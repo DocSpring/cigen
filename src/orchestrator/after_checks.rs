@@ -38,7 +38,11 @@ pub fn check(config: &CigenConfig, provider: &str) -> Result<()> {
                 continue;
             };
             let producers = producers(config, provider, dependent_id, after_id, &[after_id]);
-            if provider == "circleci" {
+            // An `after` job that never skips on a pass is left out only with its approvals, when
+            // the pipeline leaves them out (`triggers:`, `changed_from_main`), and when it runs the
+            // dependent waits for it and so for them (#839).
+            let can_skip = crate::skip_flow::skip_flow(config, after_id, provider).is_ok();
+            if provider == "circleci" && can_skip {
                 for (approval, label) in producers.iter().skip(1) {
                     if crate::skip_flow::is_approval(&config.jobs[approval]) {
                         let error = approval_error(

@@ -232,9 +232,9 @@ fn an_approval_upstream_of_the_after_job_is_refused() {
     let workflow = |migrate_needs: &str, deploy: &str| {
         format!(
             "provider: circleci\nworkflows:\n  ci:\n    jobs:\n      hold:\n        circleci: {{ type: approval }}\n      \
-             gate:\n        needs: [hold]\n        steps:\n          - run: ./gate\n      \
+             gate:\n        needs: [hold]\n        inputs: ['gate/**']\n        steps:\n          - run: ./gate\n      \
              smoke:\n        needs: [hold]\n        steps:\n          - run: ./smoke\n      \
-             migrate:\n        needs: [{migrate_needs}]\n        steps:\n          - run: ./migrate\n      \
+             migrate:\n        needs: [{migrate_needs}]\n        inputs: ['db/**']\n        steps:\n          - run: ./migrate\n      \
              deploy:\n{deploy}        after: [migrate]\n        steps:\n          - run: ./deploy\n"
         )
     };
@@ -261,6 +261,12 @@ fn an_approval_upstream_of_the_after_job_is_refused() {
     for migrate_needs in ["hold", "gate"] {
         let needed = workflow(migrate_needs, "        needs: [hold]\n");
         assert_eq!(refusals_in(&needed, "circleci"), Vec::<String>::new());
+    }
+    // A `migrate` with no inputs never skips on a pass: it's left out only with `hold`, when the
+    // pipeline leaves both out, and when it runs `deploy` waits for it and so for `hold` (#839).
+    for migrate_needs in ["hold", "gate"] {
+        let always = workflow(migrate_needs, "").replace("        inputs: ['db/**']\n", "");
+        assert_eq!(refusals_in(&always, "circleci"), Vec::<String>::new());
     }
     // The #226 r3 review's a11: `deploy` needs `build`, which has `hold` in its `after`, so
     // `hold` stays while `deploy` runs.

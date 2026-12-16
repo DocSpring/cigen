@@ -359,7 +359,10 @@ empty, and the throwaway-project check (sc-8527) settles which.
   `build: terminal`; plain `build` means `success`). A job whose requirements aren't met is blocked, reported as
   skipped, and counts as `not_run` for the jobs that require it. A required job the branch filters leave out is ignored,
   as on CircleCI, unless they leave out every job it requires: then it doesn't run either, and neither do the jobs that
-  lose all their requirements that way. Branch `only` and `ignore` filters take exact names. Steps: `checkout`, `run`
+  lose all their requirements that way. Branch `only` and `ignore` filters take exact names. An approval
+  (`type: approval`) is approved as the workflow reaches it, unless a test holds it (`hold_approval`, #841): a held
+  approval and every job behind it stay unrun, whatever statuses their `requires` name, and a job behind one that ran
+  anyway fails the run. Steps: `checkout`, `run`
   (`/bin/bash -eo pipefail` by default, a `BASH_ENV` file every step sources, `environment`, `working_directory`),
   `persist_to_workspace` and `attach_workspace` (a job attaches the layers of every job upstream of it, in the order
   they ran), step

@@ -75,6 +75,9 @@ pub struct Simulator {
     /// How CircleCI pipelines connect to the repository, which decides their trigger values.
     pub(crate) circleci_integration: crate::circleci::CircleciIntegration,
     pub(crate) circleci_schedule_name: String,
+    /// The CircleCI approvals tests hold: they and every job behind them stay unrun. Every other
+    /// approval is approved as the workflow reaches it.
+    pub(crate) circleci_held: std::collections::BTreeSet<String>,
     /// The `oidc.circleci.com/ssh-rerun` claim of the named CircleCI jobs' tokens (`None`: left
     /// out). Every other job's says `false`.
     pub(crate) circleci_ssh_rerun: BTreeMap<String, Option<serde_json::Value>>,
@@ -136,6 +139,7 @@ impl Simulator {
             keep,
             circleci_integration: Default::default(),
             circleci_schedule_name: crate::circleci::SCHEDULE_NAME.into(),
+            circleci_held: Default::default(),
             circleci_ssh_rerun: BTreeMap::new(),
             shared_home: None,
             api,
