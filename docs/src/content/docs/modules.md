@@ -669,7 +669,7 @@ workflows:
 | `path`            | `.`                                                                                                                             | the directory holding `pyproject.toml` or the requirements files                                       |
 | `save_branch`     | the repository's default branch                                                                                                 | the only branch that saves the download cache; other branches restore it. `"*"`: every branch saves    |
 
-`install: false` installs Python alone, for a job that runs its own installs (unreleased, on main). It needs no
+`install: false` installs Python alone, for a job that runs its own installs. It needs no
 `uv.lock` or `requirements.txt` and caches nothing.
 
 It uses `actions/setup-python` and, with uv, `astral-sh/setup-uv`, both pinned to commits. A loose version (`3.12`,

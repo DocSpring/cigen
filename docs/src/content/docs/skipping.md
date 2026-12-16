@@ -1382,7 +1382,7 @@ or empty parts, `.git`, a leading `:` (git's pathspec magic) and a step's own up
 which a container without zstd wouldn't.
 
 A job that takes the outputs runs outside a container, on a Linux runner or a GitHub-hosted Windows or macOS one
-(`windows-latest`, `macos-15` and the like) (unreleased, on main). A Windows job restores the Linux entry with
+(`windows-latest`, `macos-15` and the like). A Windows job restores the Linux entry with
 `enableCrossOsArchive`. There the tar lands three folders above the workspace (`D:\.cache`), and the job reads it from
 that folder. A macOS job unpacks with `gtar`, because its `tar` is bsdtar. Both read the entry only from a producer on
 a GitHub-hosted Linux runner (`ubuntu-latest`, `ubuntu-24.04`, `ubuntu-24.04-arm`). A producer anywhere else
@@ -1586,7 +1586,7 @@ workflows:
 What to know:
 
 - **Forcing a rerun:** trigger a pipeline with the `skip_cache` parameter set to `true`. The continued config declares
-  it too (unreleased, on main), so a job reads it as `<< pipeline.parameters.skip_cache >>`, and a job that starts the
+  it too, so a job reads it as `<< pipeline.parameters.skip_cache >>`, and a job that starts the
   pipeline again can pass it on. `circleci: { parameters }` mustn't declare it.
 - **Which passes count:** a pipeline reuses passes recorded on its own branch and on `main`, as GitHub's cache scopes
   allow, and never another branch's. A job can behave differently on another branch (`$CIRCLE_BRANCH`,

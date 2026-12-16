@@ -67,8 +67,8 @@ workflows:
 | `runner_platform`   | GitHub only: the platform of a `runs-on` cigen can't resolve. See [`image`](#image).                                                                                                                                             |
 | `github`            | Job keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`.                                                                                                                              |
 | `circleci`          | Job keys passed to CircleCI untouched: `resource_class`, `parallelism`, `parameters`.                                                                                                                                            |
-| `placements`        | CircleCI only: the job's other forms, by placement name, each with its own `needs`, `after`, `steps` or `circleci` (unreleased, on main). See [placements](/docs/configuration/#placements).                                     |
-| `when_placed`       | CircleCI only: run the job only when the setup job placed a job under one of these placements (unreleased, on main). See [placements](/docs/configuration/#placements).                                                          |
+| `placements`        | CircleCI only: the job's other forms, by placement name, each with its own `needs`, `after`, `steps` or `circleci`. See [placements](/docs/configuration/#placements).                                                           |
+| `when_placed`       | CircleCI only: run the job only when the setup job placed a job under one of these placements. See [placements](/docs/configuration/#placements).                                                                                |
 | `extends`           | [Templates](#templates) whose settings the job starts from: one name or a list.                                                                                                                                                  |
 
 Any other key is an error that says what to write instead.
@@ -364,7 +364,7 @@ same script the parent's tag comes from), or from a build argument its steps pas
 Two build jobs that would push one reference (the same `name` and a tag without `{hash}` that comes out the same) are
 an error. `cigen generate` warns when a job runs on one architecture in an image built on the other.
 
-The exception is the same build in two workflows (unreleased, on main). `built_by` stays inside a workflow, so a
+The exception is the same build in two workflows. `built_by` stays inside a workflow, so a
 second workflow whose jobs run in the same image needs its own build jobs. They may push the same reference when each
 is the same job as the other workflow's: the whole definition as expanded, with only the id and the workflow
 different. The jobs each one needs and the build of its own image must be the same in turn. Write them with one
@@ -543,8 +543,7 @@ Here `hold` and `deploy` each wait for `lint` and `test`. `after_all` leaves out
 - jobs with `gates: false`, which only report on the run (`notify`). It covers only the job that sets it: a job that
   needs `notify` is still waited for, unless it sets `gates: false` too;
 - CircleCI approval jobs, and other `after_all` jobs (`deploy` waits for `hold` only because it needs it);
-- [`when_placed`](/docs/configuration/#placements) jobs, which pipelines that place nothing leave out (unreleased, on
-  main);
+- [`when_placed`](/docs/configuration/#placements) jobs, which pipelines that place nothing leave out;
 - jobs that wait for this one, directly or through others (`smoke`), which would make a cycle;
 - jobs the job already has in `needs` or `after`.
 
