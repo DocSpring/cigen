@@ -108,6 +108,21 @@ fn a_link_in_a_copied_path_hashes_the_whole_context() {
     assert_ne!(before, hash(root));
 }
 
+/// A copied path under a link (`lib/crates` itself is one) hashes the whole folder too.
+#[cfg(unix)]
+#[test]
+fn a_link_above_a_copied_path_hashes_the_whole_context() {
+    let dockerfile = "FROM rust:1\nCOPY --from=lib crates/a/ /lib/crates/a/\n";
+    let dir = repo(BUILD, dockerfile);
+    let root = dir.path();
+    std::fs::rename(root.join("lib/crates"), root.join("lib/real")).unwrap();
+    std::os::unix::fs::symlink("real", root.join("lib/crates")).unwrap();
+    let before = hash(root);
+    assert_eq!(before, hash(root), "the job is hashable");
+    write(root, "lib/fixtures/big.json", "changed\n");
+    assert_ne!(before, hash(root));
+}
+
 /// The main context isn't narrowed: every file under it counts.
 #[test]
 fn the_main_context_is_not_narrowed() {
