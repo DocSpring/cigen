@@ -13,6 +13,13 @@
 //!   `record/`: everywhere else the save finds nothing to save. A lookup that finds a baseline
 //!   restores `record/<job>`, which `cigen flags --baselines` reads as a match.
 //! - `main`, when the pipeline builds `main` itself, where every marked job is left out.
+//!
+//! With `--store-url` (a config's HTTP `pass_store`, #837), the store holds the baselines in place
+//! of CircleCI's cache, and this command talks to it with the job's V3 OIDC token: a push to `main`
+//! records each job's baseline, and a branch looks up its merge base's and writes `record/<job>`
+//! for each one found. No token (a fork build), a refusal or any broken answer finds nothing, so
+//! every job runs. The store itself refuses a baseline from any run but a push to the default
+//! branch.
 
 use anyhow::{Context, Result};
 use cigen::commit_flags::baseline::Baselines;
@@ -47,6 +54,14 @@ pub struct BaselineArgs {
     /// The pipeline is scheduled, so it isn't a push and records no baseline
     #[arg(long = "scheduled")]
     pub scheduled: bool,
+
+    /// The HTTP pass store that holds the baselines, in place of CircleCI's cache
+    #[arg(long = "store-url", value_name = "URL")]
+    pub store_url: Option<String>,
+
+    /// The key generation (`pass_store.generation`), for `--store-url`
+    #[arg(long = "generation", default_value_t = 0)]
+    pub generation: u32,
 
     /// The `changed_from_main:` jobs with inputs, by generated name
     #[arg(value_name = "JOB")]
@@ -104,7 +119,98 @@ pub fn baseline_command(args: BaselineArgs) -> Result<()> {
     if on_main {
         write(&marker, "")?;
     }
+    if let Some(url) = &args.store_url {
+        // The cache's `record/` files mean nothing here: only what the store says counts.
+        for job in &args.jobs {
+            let _ = std::fs::remove_file(args.out.join("record").join(job));
+        }
+        let hashes: Vec<(&String, String)> = (args.jobs.iter())
+            .filter_map(|job| {
+                let hash = std::fs::read_to_string(args.hash_dir.join(job)).ok()?;
+                Some((job, hash.trim().to_string()))
+            })
+            .collect();
+        let commit = match push_to_main {
+            true => head.as_ref(),
+            false => base.as_ref(),
+        };
+        if let Some(commit) = commit.filter(|_| push_to_main || !on_main) {
+            in_store(
+                url,
+                args.generation,
+                push_to_main,
+                commit,
+                &hashes,
+                &args.out,
+            );
+        }
+    }
     Ok(())
+}
+
+/// Records each job's baseline at `commit` (a push to `main`), or looks each up and writes
+/// `record/<job>` for those found. Every failure only warns: a missing baseline runs the job.
+fn in_store(
+    url: &str,
+    generation: u32,
+    record: bool,
+    commit: &str,
+    hashes: &[(&String, String)],
+    out: &Path,
+) {
+    use cigen::store::{Auth, BaselineKey, CALL_TIMEOUT, HttpStore, Recorded, circleci_oidc_token};
+    let keys: Vec<(&String, BaselineKey)> = (hashes.iter())
+        .filter_map(|(job, hash)| {
+            let key = BaselineKey::new(super::store_env::SCHEME, generation, job, commit, hash);
+            Some((*job, key.ok()?))
+        })
+        .collect();
+    if keys.is_empty() {
+        return;
+    }
+    let token = match circleci_oidc_token(CALL_TIMEOUT) {
+        Ok(token) => token,
+        Err(error) => {
+            println!(
+                "cigen baseline: no OIDC token for the pass store ({error:#}), so every `changed_from_main` job runs"
+            );
+            return;
+        }
+    };
+    let store = HttpStore::new(url, Auth::Token(token));
+    if record {
+        for (job, key) in &keys {
+            match store.record_baseline(key, job) {
+                Ok(Recorded::Yes) => println!("cigen baseline: recorded {job}'s baseline"),
+                Ok(Recorded::No(why)) => {
+                    println!("cigen baseline: {job}'s baseline wasn't recorded: {why}")
+                }
+                Err(error) => {
+                    println!(
+                        "WARNING: cigen baseline: recording {job}'s baseline failed: {error:#}"
+                    )
+                }
+            }
+        }
+        return;
+    }
+    let asked: Vec<BaselineKey> = keys.iter().map(|(_, key)| key.clone()).collect();
+    let found = match store.lookup_baselines(&asked) {
+        Ok(found) => found,
+        Err(error) => {
+            println!(
+                "WARNING: cigen baseline: the store's lookup failed ({error:#}), so every `changed_from_main` job runs"
+            );
+            return;
+        }
+    };
+    for (job, key) in &keys {
+        if found.contains(key)
+            && let Err(error) = write(&out.join("record").join(job), "baseline\n")
+        {
+            println!("WARNING: cigen baseline: {error:#}");
+        }
+    }
 }
 
 /// What `--out` holds for `cigen flags --baselines`: whether the pipeline builds `main`, and the

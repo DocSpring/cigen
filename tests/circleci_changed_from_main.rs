@@ -283,18 +283,12 @@ fn a_marked_job_needs_inputs_or_a_marked_need() {
 }
 
 #[test]
-fn github_a_pass_store_and_always_run_are_refused() {
+fn github_and_always_run_are_refused() {
     let github = CONFIG.replace("provider: circleci", "provider: github");
     assert!(
         error(&github).contains("which GitHub Actions doesn't support yet, only CircleCI does"),
         "{}",
         error(&github)
-    );
-    let store = format!("pass_store: {{ url: 'https://passes.example.com' }}\n{CONFIG}");
-    assert!(
-        error(&store).contains("whose baselines are read from CircleCI's cache"),
-        "{}",
-        error(&store)
     );
     let always = CONFIG.replace(
         "        inputs: ['gateway/**']\n",

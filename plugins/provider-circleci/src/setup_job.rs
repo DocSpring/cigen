@@ -97,6 +97,7 @@ pub(crate) fn build_setup_job(
             steps.extend(crate::baseline_steps::steps(
                 &marked,
                 context.scheduled_signal,
+                context.store.as_ref(),
             ));
         }
         steps.push(flag_steps::flags_step(

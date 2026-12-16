@@ -205,6 +205,19 @@ the hash is the 64-character lowercase hex SHA-256 `cigen hash` prints. A server
 - `generation` comes from the config (`skip.generation`, default 0). Bumping it purges every pass.
 - The job's hash covers its runner (`image`, `runs-on`), so the key needs no OS part.
 
+**Baselines (#837).** A `changed_from_main:` baseline says "at this commit of the default branch, this job's hash was
+this". It goes over the same two endpoints under a key of its own kind,
+`cigen-baseline/<scheme>/<generation>/<job id>/<commit>/<hash>`, where the commit is 40 or 64 lowercase hex digits.
+No key is both kinds, so a pass lookup never reads a baseline. A server that doesn't know the kind refuses it with a
+400, and the client reads that as no baseline, so the job runs. A server that knows it:
+
+- records one only from a push to the default branch itself: not a listed trusted ref, another event, or (on
+  CircleCI) a job rerun with SSH or one whose checkout and config aren't both the default branch. Any other caller
+  gets a 403, whatever the body says. A baseline goes to the trusted scope;
+- reads baselines from the trusted scope only, never the caller's own, and answers none to a lookup without a token.
+
+The conformance tool checks both (`crates/passstore-conformance/src/cases/baselines.rs`).
+
 Over HTTP, JSON both ways. The client is configured with a base URL and no host is hard-coded: paths are relative to
 it (VisualCI will serve something like `https://api.visualci.com/cigen/`).
 

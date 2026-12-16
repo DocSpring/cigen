@@ -32,6 +32,9 @@ pub(super) struct Caller {
     pub(super) git_ref: String,
     /// Why the caller may not record, if it may not.
     pub(super) refuse_record: Option<&'static str>,
+    /// A push to the default branch itself (not a listed trusted ref): what may record a
+    /// `changed_from_main:` baseline.
+    pub(super) default_branch: bool,
 }
 
 impl State {
@@ -44,8 +47,10 @@ impl State {
                     return Err(not_a_ref());
                 }
                 let repository = Repository::Github(claims.repository_id);
-                let trusted = claims.event_name == "push" && self.trusts(&repository, git_ref);
+                let push = claims.event_name == "push";
+                let trusted = push && self.trusts(&repository, git_ref);
                 Ok(Caller {
+                    default_branch: push && self.is_default_branch(&repository, git_ref),
                     scope: own_scope(trusted, git_ref),
                     repository,
                     sha: claims.sha.clone(),
@@ -91,25 +96,33 @@ impl State {
         let repository = Repository::Circleci(claims.project_id.clone());
         // The config decides what runs, so a checkout of `main` under a branch's config is that
         // branch's run, not `main`'s.
-        let trusted = claims.config_ref == *git_ref && self.trusts(&repository, git_ref);
+        let own_config = claims.config_ref == *git_ref;
+        let trusted = own_config && self.trusts(&repository, git_ref);
+        let not_ssh_rerun = claims.not_ssh_rerun();
         Ok(Caller {
+            default_branch: own_config
+                && not_ssh_rerun
+                && self.is_default_branch(&repository, git_ref),
             scope: own_scope(trusted, git_ref),
             repository,
             sha: String::new(),
             git_ref: git_ref.clone(),
             // Whoever reruns a job with SSH can type anything into it. A token without the claim,
             // or with anything but `false`, counts as such a rerun.
-            refuse_record: (!claims.not_ssh_rerun())
-                .then_some("a job rerun with SSH may not record passes"),
+            refuse_record: (!not_ssh_rerun).then_some("a job rerun with SSH may not record passes"),
         })
+    }
+
+    /// Whether `git_ref` is the repository's default branch.
+    fn is_default_branch(&self, repository: &Repository, git_ref: &str) -> bool {
+        self.default_branches
+            .get(repository)
+            .is_some_and(|branch| git_ref == format!("refs/heads/{branch}"))
     }
 
     /// Whether `git_ref` is the repository's default branch or a ref it lists as trusted.
     fn trusts(&self, repository: &Repository, git_ref: &str) -> bool {
-        let default = self
-            .default_branches
-            .get(repository)
-            .is_some_and(|branch| git_ref == format!("refs/heads/{branch}"));
+        let default = self.is_default_branch(repository, git_ref);
         let listed = self
             .trusted_refs
             .get(repository)

@@ -27,7 +27,9 @@ use serde_yaml::{Mapping, Value};
 /// After the "Mark pass" checks in store mode: the container's hash, where the gate reads it.
 pub(crate) fn pass_steps(job: &JobDefinition) -> (String, Vec<Value>) {
     let write = format!(
-        r#"# Only a job whose own token says it's no rerun with SSH leaves its hash to record.
+        r#"# The folder is persisted even when it stays empty: a job without a token records nothing.
+mkdir -p "${{MOCKCI_TMP:-/tmp}}/cigen/gate/{0}/pass"
+# Only a job whose own token says it's no rerun with SSH leaves its hash to record.
 token=$(circleci run oidc get --v3 --aud cigen 2>/dev/null) || token=""
 payload=$(printf '%s' "$token" | cut -d. -f2 | tr '_-' '/+')
 case $(( ${{#payload}} % 4 )) in
