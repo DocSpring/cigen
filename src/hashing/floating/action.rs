@@ -184,6 +184,21 @@ fn live(key: &str, repository: &str, reference: &str, name: &str) -> Resolution 
     }
 }
 
+/// The commits the job's plan resolved refs to.
+pub(super) fn planned_refs() -> BTreeMap<String, String> {
+    PLANNED.with(|current| current.borrow().clone())
+}
+
+/// Notes a ref a composite action uses in turn (#859) and its commit, as a top-level ref is
+/// noted: the plan hands it on, and the job checks it again at its start. One its plan didn't
+/// hand on was resolved by this job itself.
+pub(super) fn note_nested(key: &str, commit: &str, planned: &BTreeMap<String, String>) {
+    if planned.get(key).is_none_or(|planned| planned != commit) {
+        SELF_RESOLVED.with(|resolved| resolved.set(true));
+    }
+    note(key, commit);
+}
+
 fn note(key: &str, commit: &str) {
     RESOLVED.with(|resolved| {
         resolved

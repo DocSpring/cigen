@@ -498,8 +498,8 @@ On top of the job's `inputs`, a job's hash covers:
   `RUN --mount=from=` and the `# syntax=` frontend), with the action's files hashed beside it. A Dockerfile cigen can't
   read, or a `FROM` variable with no literal default, makes the job run every time. A Docker action from another
   repository is read at its commit, and its images are looked up the same way (unreleased, on main). See [actions by
-  tag or branch](/docs/skipping/#actions-by-tag-or-branch). The actions a remote composite action uses in turn are hashed
-  by name only: one that moves to new code doesn't rerun the job.
+  tag or branch](/docs/skipping/#actions-by-tag-or-branch). So are the actions a remote composite action uses in turn
+  (unreleased, on main): each is resolved to its commit, so one that moves to new code reruns the job.
 - **Files Rust compiles in**. A `.rs` file the job hashes may compile in another file with
   `include_str!`, `include_bytes!` or `include!`, often from outside its crate (`include_str!("../../docs/schema.md")`).
   cigen reads each such source and adds the files it compiles in that the job doesn't hash already, so a job whose

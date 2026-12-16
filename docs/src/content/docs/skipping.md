@@ -1014,9 +1014,13 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   no image lookup, and neither does an image pinned by digest. If a file can't be fetched or read, the job runs every
   time, with a warning: this applies to every action from another repository, pinned by commit or not, since cigen
   can't tell a Docker action without its `action.yml`.
-- Not covered: the `uses:` inside a remote composite action. cigen hashes the commit the action's own ref points to,
-  and so its `action.yml`, but not the actions that `action.yml` uses by tag in turn, which can move by themselves. A
-  job that calls a reusable workflow (`jobs.<id>.uses`) always runs, so its refs don't matter. The actions cigen's
+- A composite action from another repository may use other actions in turn, by tags that move by themselves
+  (unreleased, on main). cigen reads the `uses:` in its `action.yml` at the commit it hashed and resolves each ref the
+  same way, down to 10 levels, so a nested tag that moves reruns the job. The plan hands the nested commits on, and
+  the job checks them again when it starts. A nested `./path` runs from the calling workflow's workspace, not the
+  action's repository, so cigen can't tie it to the action's commit: such a job runs every time, as it does for a
+  nested `uses:` with an expression, a cycle, or anything cigen can't fetch or resolve.
+- A job that calls a reusable workflow (`jobs.<id>.uses`) always runs, so its refs don't matter. The actions cigen's
   own steps and its modules' steps use are [pinned to commits](#the-actions-cigen-writes), so
   they need no lookup.
 - `cigen explain` shows the commit each ref resolved to, under the inputs it hashed.
