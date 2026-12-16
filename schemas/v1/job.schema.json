@@ -543,7 +543,7 @@
       ]
     },
     "JobTriggers": {
-      "description": "A job's `triggers:`: the pipelines of its workflow it runs in, in the workflow's own terms\n(#827). A kind of pipeline it doesn't name (pushes, tags, pull requests, schedules, manual\nruns) leaves the job out of every pipeline of that kind; one it names runs it where both the\nworkflow's triggers and these take the pipeline. A left-out job isn't skipped: it isn't in\nthe pipeline at all, records no pass and has no stand-in, and the gate doesn't wait for it.",
+      "description": "A job's `triggers:`: the pipelines of its workflow it runs in, in the workflow's own terms\n(#827). A kind of pipeline it doesn't name (pushes, tags, pull requests, schedules, manual\nruns) leaves the job out of every pipeline of that kind; one it names runs it where both the\nworkflow's triggers and these take the pipeline. On CircleCI a left-out job isn't in the\npipeline at all. On GitHub Actions (#833) the triggers start the job's `if:`, so it skips,\nand the jobs after it and the gate count the skip as explained.",
       "type": "object",
       "properties": {
         "manual": {

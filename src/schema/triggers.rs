@@ -48,8 +48,9 @@ pub struct Schedule {
 /// A job's `triggers:`: the pipelines of its workflow it runs in, in the workflow's own terms
 /// (#827). A kind of pipeline it doesn't name (pushes, tags, pull requests, schedules, manual
 /// runs) leaves the job out of every pipeline of that kind; one it names runs it where both the
-/// workflow's triggers and these take the pipeline. A left-out job isn't skipped: it isn't in
-/// the pipeline at all, records no pass and has no stand-in, and the gate doesn't wait for it.
+/// workflow's triggers and these take the pipeline. On CircleCI a left-out job isn't in the
+/// pipeline at all. On GitHub Actions (#833) the triggers start the job's `if:`, so it skips,
+/// and the jobs after it and the gate count the skip as explained.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Default)]
 #[serde(deny_unknown_fields)]
 pub struct JobTriggers {

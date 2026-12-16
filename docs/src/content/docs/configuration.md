@@ -387,7 +387,7 @@ CircleCI, which runs on a pull request's branch too.
 
 ### A job's triggers
 
-On CircleCI, a job's own `triggers:` keeps it to some of its workflow's pipelines. It takes the
+A job's own `triggers:` limits it to some of its workflow's pipelines. It takes the
 workflow's keys, with `schedules` as a list of the workflow's schedule names. A kind of pipeline the job's `triggers:`
 leaves out (pushes, tags, pull requests, schedules or runs started by hand) doesn't run it:
 
@@ -423,6 +423,8 @@ workflows:
 `build` runs in every pipeline, `deploy_preview` only on a push to a branch other than `main`, and `flaky_report` only
 in the nightly schedule.
 
+On CircleCI:
+
 - **Left out, not skipped:** the setup job leaves the job out of the pipeline, as it does a job whose
   [commit flag](#commit-flags) isn't set. It records no pass and runs no stand-in, and `cigen_gate` doesn't wait for
   it. When the setup job can't tell which pipeline it's in (`cigen flags` fails), or its plan fails, it continues
@@ -438,7 +440,24 @@ in the nightly schedule.
   pipeline started with `run_<workflow>`.
 - **Hashing:** `triggers:` is part of the job's definition, so adding or changing it runs the job once.
 
-GitHub Actions doesn't support a job's `triggers:` yet: it's an error there.
+On GitHub Actions (unreleased, on main), the `triggers:` become the start of the job's `if:`, read from the run's own
+facts: `github.event_name`, the branch or tag, a pull request's base branch and a schedule's cron. The job's own
+`github: { if }` still applies after them.
+
+- **Skipped, and explained:** a left-out job shows as skipped. A job that runs `after` it, directly or further on,
+  still runs: its `if:` accepts the skip only when the run's facts leave the job out, so a skip for any other reason
+  (a failed need) still holds it back. The gate counts the skip as explained.
+- **Patterns:** an expression has no glob matching, so a job's patterns are limited to those it can test exactly:
+  `**`, a plain name, `<prefix>/**` and, in `pushes` and `tags`, `<stem>*` with no `/` in the stem (`v*`), each
+  perhaps with `!` in front. The last pattern a name matches decides, as in GitHub's own filters. A merge group gives
+  only its full base ref, so `pull_requests` can't use `<stem>*`.
+- **Case:** names match without regard to case, as GitHub compares strings in expressions that way, and exclusions
+  too. `pushes: ['**', '!main']` leaves the job out on a branch named `Main` as well, which the workflow's own filters
+  would treat as a different branch.
+- **Pull requests:** `pull_requests` covers the pull request's runs and its merge group's, as the workflow's does.
+- **Schedules:** GitHub tells a workflow's schedules apart only by their cron, so a job may name a schedule only
+  together with every other schedule that shares its cron.
+- **`needs`** and **narrowing** work as on CircleCI.
 
 ### Jobs for branches that change something
 

@@ -72,6 +72,12 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         ctx.attempt,
         ctx.sim.repository_ids,
         &ctx.sim.default_branch,
+        crate::github_context::schedule_cron(
+            ctx.sim.github_schedule.as_ref(),
+            &workflow.on,
+            ctx.event,
+        )
+        .as_deref(),
     );
     // The job's token works with mockci's API while the job runs (`crate::api`).
     let token = crate::api::token(ctx.run_id, ctx.attempt, ctx.job_row);

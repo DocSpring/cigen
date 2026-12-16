@@ -120,7 +120,9 @@ what GitHub would do with it.
   other trigger is `Event::OnBranch` (`issue_comment`, `schedule`, `workflow_run`, …), run from a branch you name,
   whose ref and cache scope are that branch's; branch filters on those are an error. Every event's payload
   (`github.event`) has `repository` (`default_branch`, `main` unless `Simulator::default_branch` names another, and
-  `id`), and the pull request's fields where there is one; jobs find it as JSON at `GITHUB_EVENT_PATH`
+  `id`), and the pull request's fields where there is one. A merge group's has `merge_group.base_ref` (the full ref),
+  and a `schedule` run's has `schedule`, the cron that started it: the one `Simulator::github_schedule` names (it
+  must be one of the workflow's), or else the workflow's first. Jobs find it as JSON at `GITHUB_EVENT_PATH`
   (`$RUNNER_TEMP/_github_workflow/event.json`), as on GitHub.
 - **`actions/checkout`** clones the repository and checks out the run's commit, or `ref` (a commit or a branch) when
   the step names one; a `ref` that doesn't exist fails the step. As the action does, a run of a branch's ref (a push,

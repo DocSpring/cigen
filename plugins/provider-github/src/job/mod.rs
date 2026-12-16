@@ -46,7 +46,7 @@ pub(crate) fn render_job(
     resolved_runners: &RunsOn,
 ) -> anyhow::Result<Mapping> {
     if job.extra.contains_key("uses") {
-        return reusable_caller(job, planning);
+        return reusable_caller(job, jobs, planning);
     }
     let mut job_map = Mapping::new();
     // A planned job is looked up by the planner and recorded by the gate: it only hashes.
@@ -333,6 +333,8 @@ pub(crate) fn render_job(
         } else {
             planning.guard(job, &mut job_map)?;
         }
+    } else {
+        crate::left_out::guard(jobs, job, &mut job_map)?;
     }
 
     Ok(job_map)

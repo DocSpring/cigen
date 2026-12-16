@@ -17,6 +17,7 @@ pub mod flag_needs;
 pub mod flag_parameters;
 pub mod flags;
 pub mod gate_name;
+pub mod github_job_condition;
 mod github_keys;
 mod inline_commands;
 mod input_matches;
