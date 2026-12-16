@@ -30,6 +30,7 @@ const CIRCLECI: cigen::outputs::Dialect = cigen::outputs::Dialect {
     run_source: "the workspace",
     skipped_fix: "Its entry expired or was deleted after the setup job looked up its pass. Rerun the pipeline with the pipeline parameter skip_cache set to true, or push a commit with a commit flag whose effect is rerun, to run $CIGEN_PRODUCER again and save a fresh entry.",
     ran_fix: ": the workspace holds no tar from it, so its persist step failed or didn't run. Rerun the workflow from the start to run $CIGEN_PRODUCER again.",
+    tar: "tar",
     matched_key: false,
 };
 

@@ -166,17 +166,19 @@ impl Simulator {
             dir = dir.join(format!("entry-{index}"));
         }
         let job_row = self.db.start_job(running.run_id, running.attempt, &name)?;
+        let home = self.shared_home.clone().unwrap_or_else(|| dir.join("home"));
         let ctx = JobContext {
             runner_os: job.runner_os(),
+            hosted_unix: job.hosted_unix(),
             sim: self,
             event: &running.origin.event,
             workflow_path: &running.origin.workflow,
             run_id: running.run_id,
             attempt: running.attempt,
             job_row,
-            workspace: dir.join("workspace"),
+            workspace: workspace(job, &dir),
             temp: dir.join("temp"),
-            home: self.shared_home.clone().unwrap_or_else(|| dir.join("home")),
+            home,
             // The interruption happens once, in the first entry that reaches its step.
             interrupt: running
                 .interrupt
@@ -268,5 +270,17 @@ fn conclusion(cancelled: bool, reports: &BTreeMap<String, JobReport>) -> Outcome
         Outcome::Failure
     } else {
         Outcome::Success
+    }
+}
+
+/// A job's workspace. On Windows it's `D/a/repo/repo` under the job's directory, as on
+/// GitHub's hosted image (`D:\\a\\<repo>\\<repo>`, with the home on `C:`), so a `~/` path a
+/// hosted Linux job saved lands three folders up, in `D/`, and not in the job's home
+/// (`Cache::restore`). Elsewhere it's beside the home.
+fn workspace(job: &crate::workflow::Job, dir: &std::path::Path) -> std::path::PathBuf {
+    if job.runner_os() == "Windows" {
+        dir.join("D").join("a").join("repo").join("repo")
+    } else {
+        dir.join("workspace")
     }
 }
