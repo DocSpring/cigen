@@ -8,6 +8,7 @@ use cigen::plugin::protocol::{
 };
 use std::collections::BTreeMap;
 
+mod baseline_steps;
 mod commands;
 mod conditions;
 mod context;

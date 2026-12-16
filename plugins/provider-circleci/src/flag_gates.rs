@@ -18,7 +18,7 @@ pub(crate) const UNGATED: &str = ".circleci/ungated.yml";
 /// Whether a job runs only when `cigen flags` says so: it waits for a commit flag, or its
 /// `triggers:` name only some of its workflow's pipelines (#827).
 pub(crate) fn gated(job: &cigen::plugin::protocol::JobDefinition) -> bool {
-    !job.run_if_flag.is_empty() || job.limited
+    !job.run_if_flag.is_empty() || job.limited || job.changed_from_main
 }
 
 /// Whether any job waits for a commit flag or a kind of pipeline.

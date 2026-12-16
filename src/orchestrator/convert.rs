@@ -80,7 +80,10 @@ pub fn config_to_proto(
         act_node: config.act.as_ref().is_some_and(|act| act.node),
         // A job with `triggers:` is left out the way a flag-gated one is, by `cigen flags`.
         commit_flags: !config.flags.is_empty()
-            || config.jobs.values().any(|job| job.triggers.is_some()),
+            || config
+                .jobs
+                .values()
+                .any(|job| job.triggers.is_some() || job.changed_from_main),
         planner_reads: crate::config::command_inputs::planner_reads(config),
         flag_parameters: config
             .flags
@@ -219,6 +222,7 @@ fn job_to_proto(
             .collect(),
         run_if_flag: job.run_if_flag.clone(),
         limited: job.triggers.is_some(),
+        changed_from_main: job.changed_from_main,
         artifacts: job
             .artifacts
             .iter()

@@ -148,10 +148,10 @@ Options:
           As `--expect`, for the hash `--unit-output` writes: the planner hashes a matrix job without an entry
       --node-releases <NODE_RELEASES>
           The Node releases the planner resolved this job's loose Node versions to, as JSON (`{"22": "v22.12.0"}`). The job hashes and installs those rather than a release published since. Empty means no plan
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
       --rust-channels <RUST_CHANNELS>
           The checksums the planner resolved this job's Rust channels to, as JSON (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so only the plan needs to reach the dist server. Empty means no plan. Without it, `--job` reads `CIGEN_RUST_CHANNELS`
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
       --export-env <EXPORT_ENV>
           Give the job's later steps each of its command inputs with `name:` as that environment variable, holding the output its hash covers less one trailing newline (empty when the command failed): `github` appends them to `$GITHUB_ENV`, `bash` exports them in `$BASH_ENV` (CircleCI) [possible values: github, bash]
       --toolchains <FILE>
@@ -219,10 +219,10 @@ Options:
           Write `plan_<name>=run|skip` to $GITHUB_OUTPUT for each `--github-job`, from the `--hit`s
       --github-queue-run
           Write `run_id` and `artifact` to $GITHUB_OUTPUT for the merge group run that tested this commit and may stand for it, if there is one (nothing otherwise): its token comes from `CIGEN_GITHUB_TOKEN`
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
       --queue-passes <FILE>
           With `--github-decide` on a push: the merge group's passes file (`<job> <hash>` lines). A job whose line holds the hash given with `--hash` skips; a missing file is no passes
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
       --queue-run <QUEUE_RUN>
           The run the passes file came from, for the plan's reasons [default: ]
       --github-job <NAME[#KEY][:ID][=DIGEST][@DEFINITION]>

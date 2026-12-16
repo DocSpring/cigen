@@ -48,10 +48,15 @@ pub struct FlagsArgs {
     /// A workflow this pipeline was started by hand for (`run_<workflow>` set; repeatable)
     #[arg(long = "manual", value_name = "WORKFLOW")]
     pub manual: Vec<String>,
+
+    /// What `cigen baseline` and the setup job's cache lookups found, for `changed_from_main:`
+    /// jobs. Without it, every such job runs
+    #[arg(long = "baselines", value_name = "DIR")]
+    pub baselines: Option<PathBuf>,
 }
 
 /// CircleCI sets these only for a pull request from a fork.
-const FORK_VARS: &[&str] = &["CIRCLE_PR_REPONAME", "CIRCLE_PR_USERNAME"];
+pub(super) const FORK_VARS: &[&str] = &["CIRCLE_PR_REPONAME", "CIRCLE_PR_USERNAME"];
 
 /// Writes `off` and `gated` into `dir`, and the `wanted` marker when a gated job should run: a
 /// plan that fails then continues without it, so the pipeline must fail rather than pass as if
@@ -101,9 +106,18 @@ pub fn flags_command(args: FlagsArgs) -> Result<()> {
         manual: args.manual.iter().cloned().collect(),
     });
     let limits = cigen::commit_flags::pipeline::decide(&config, pipeline.as_ref());
+    // And the jobs `changed_from_main:` leaves out (#836).
+    let baselines = args
+        .baselines
+        .as_deref()
+        .map(super::baseline::found)
+        .transpose()?;
+    let unchanged = cigen::commit_flags::baseline::decide(&config, baselines.as_ref());
     let limited = |mut decision: Decision| {
         decision.gated.extend(limits.limited.iter().cloned());
         decision.off.extend(limits.off.iter().cloned());
+        decision.gated.extend(unchanged.marked.iter().cloned());
+        decision.off.extend(unchanged.off.iter().cloned());
         decision
     };
     let decision = limited(decide(&config, &subject, fork, &parameters));
@@ -149,11 +163,24 @@ pub fn flags_command(args: FlagsArgs) -> Result<()> {
             "cigen flags: every job runs whatever passed before, except those waiting for a flag that isn't set"
         );
     }
-    let by_flag: BTreeSet<String> = decision.off.difference(&limits.off).cloned().collect();
+    let by_flag: BTreeSet<String> = (decision.off.iter())
+        .filter(|job| !limits.off.contains(*job) && !unchanged.off.contains(*job))
+        .cloned()
+        .collect();
     if !by_flag.is_empty() {
         println!(
             "cigen flags: leaving out {} (waiting for a flag that isn't set)",
             list(&by_flag)
+        );
+    }
+    if !unchanged.off.is_empty() {
+        let why = match baselines.as_ref().is_some_and(|found| found.on_main) {
+            true => "a push to main changes nothing from main",
+            false => "their inputs are as they were at the branch's merge base with main",
+        };
+        println!(
+            "cigen flags: leaving out {} (`changed_from_main`: {why})",
+            list(&unchanged.off)
         );
     }
     if !limits.off.is_empty() {

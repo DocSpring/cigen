@@ -25,6 +25,10 @@
         "$ref": "#/$defs/Artifact"
       }
     },
+    "changed_from_main": {
+      "description": "CircleCI only: run the job only on branches whose state of its inputs differs from the\nstate at the branch's merge base with `main`, as recorded when that commit was pushed to\n`main`. A marked job without inputs follows the marked jobs it needs. It's left out of\nevery other pipeline, `main`'s own included",
+      "type": "boolean"
+    },
     "checkout": {
       "description": "Checkout configuration overrides (applied to the auto checkout step)",
       "type": [
