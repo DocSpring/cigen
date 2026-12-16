@@ -3525,9 +3525,12 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     request time in all, answers capped at 1 MB, with `CIGEN_ACTIONS_TOKEN` for private repositories, sent to the first
     server only; a ref that can't be resolved, or names both a tag and a branch, hashes a value used once, and the job
     runs). A plan hands each job the commits it hashed (`action_refs_<job>`, `CIGEN_ACTION_REFS`), and
-    a step's `uses: docker://image:tag` resolves like an image tag (`tests/action_refs.rs`). What's left: the `uses:` a
-    remote composite action makes in turn are hashed by name only (cigen sees the action's own commit, not what its
-    `action.yml` reaches), so a nested action by tag that moves doesn't rerun the job. A remote Docker action's image
+    a step's `uses: docker://image:tag` resolves like an image tag (`tests/action_refs.rs`). The `uses:` a remote
+    composite action makes in turn were hashed by name only, so a nested action by tag that moved didn't rerun the job.
+    Resolved (unreleased, on main, #859): `action_images.rs` reads each nested `uses:` at the outer action's commit
+    and resolves its ref like a top-level one, recursively (a cycle, more than 10 deep, a nested `./path` or an
+    expression makes the job unhashable); the nested commits are noted, so the plan hands them on and `actions_moved`
+    checks them again (`tests/nested_remote_actions.rs`). A remote Docker action's image
     is resolved (unreleased, on main, #851): `src/hashing/floating/action_images.rs` reads its `action.yml` and
     Dockerfile at the commit (`action/files.rs`, cached by commit, `CIGEN_ACTION_FILES` in tests) and looks up each
     tag; a file it can't fetch makes the job unhashable. The refs, then the files, are fetched up to 8 at once before

@@ -8,29 +8,107 @@
 //! - A file that can't be fetched or read, or an image that can't be looked up, makes the job
 //!   run every time.
 //! - When the ref itself can't be resolved, the action's own pin already makes the job run.
+//!
+//! A composite action from another repository may use other actions in turn (#859): each one's
+//! ref is resolved like a top-level one, and what it runs is read at its commit, recursively,
+//! so a nested tag that moves reruns the job. The plan hands the nested commits on, and the
+//! job-start check (`actions_moved`) asks again for them too. A nested `./path` runs from the
+//! caller's workspace, so cigen can't tie it to the action's commit: the job is unhashable, as
+//! it is for a cycle, nesting deeper than 10, or anything it can't fetch, read or resolve.
 
-use super::action::{commit_of, files, in_parallel};
+use super::action::{commit_of, files, in_parallel, is_commit};
 use super::{Resolution, Source, fixed, image, unresolved};
+use std::collections::BTreeMap;
 
-/// The `toolchain` of the pin for a remote action's images.
+/// The `toolchain` of the pin for what a remote action runs beyond its own commit: its images,
+/// and the actions a composite one uses in turn (#859).
 pub const ACTION_IMAGES: &str = "action-images";
 
-/// What the images of the action `uses` (`owner/repo[/path]@ref`) resolve to, from `source`.
-pub(super) fn resolve(uses: &str, source: &Source) -> Resolution {
-    let name = format!("the image of action `{uses}`");
-    let Some((path, reference)) = uses.split_once('@') else {
-        return unresolved(&name, "it isn't `owner/repo@ref`");
-    };
+/// How deep composite actions may call each other before cigen gives up: past it, the job is
+/// unhashable. GitHub's own runner stops a little before.
+const MOST_NESTED: usize = 10;
+
+/// Something an action runs beyond its own commit, found in its files at that commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Part {
+    /// An image looked up by digest (one pinned by digest is left out).
+    Image(String),
+    /// An action a composite action uses in turn (`uses` as written), and the commit its ref
+    /// points to: `None` in a replay that takes refs as fixed.
+    Action {
+        uses: String,
+        commit: Option<String>,
+    },
+}
+
+/// Where nested refs' commits come from.
+struct Lookup {
+    /// The commits the job's plan resolved refs to.
+    planned: BTreeMap<String, String>,
+    /// Whether refs resolve now (`Source::Live`); otherwise a nested ref by tag or branch is
+    /// taken as fixed when `assume_fixed`, and can't be resolved when not.
+    live: bool,
+    assume_fixed: bool,
+}
+
+impl Lookup {
+    fn new(source: &Source) -> Self {
+        Self {
+            planned: super::action::planned_refs(),
+            live: matches!(source, Source::Live),
+            assume_fixed: match source {
+                Source::Live => false,
+                Source::AsOf { channels, .. } => channels.assume_fixed_images(),
+                Source::Fixed { .. } => true,
+            },
+        }
+    }
+
+    /// The commit `reference` of `repository` points to, `None` when refs are taken as fixed.
+    fn commit(&self, repository: &str, reference: &str) -> Result<Option<String>, String> {
+        if is_commit(reference) {
+            return Ok(Some(reference.to_string()));
+        }
+        let key = format!("{repository}@{reference}");
+        if let Some(commit) = self.planned.get(&key).filter(|commit| is_commit(commit)) {
+            return Ok(Some(commit.clone()));
+        }
+        if self.live {
+            return super::action::commit_now(&key).map(Some);
+        }
+        if self.assume_fixed {
+            return Ok(None);
+        }
+        Err(format!(
+            "replay can't know where `{key}` pointed at a past commit"
+        ))
+    }
+}
+
+/// `uses` (`owner/repo[/path]@ref`) as its repository, directory and ref.
+fn parse(uses: &str) -> Option<(String, String, &str)> {
+    let (path, reference) = uses.split_once('@')?;
     let mut parts = path.splitn(3, '/');
-    let (Some(owner), Some(repo)) = (parts.next(), parts.next()) else {
+    let (owner, repo) = (parts.next()?, parts.next()?);
+    if owner.is_empty() || repo.is_empty() || reference.is_empty() {
+        return None;
+    }
+    let directory = parts.next().unwrap_or("").trim_end_matches('/').to_string();
+    Some((format!("{owner}/{repo}"), directory, reference))
+}
+
+/// What the action `uses` (`owner/repo[/path]@ref`) runs beyond its own commit, from `source`:
+/// its images' digests, and each action it uses in turn with that action's commit and what it
+/// runs in turn (#859).
+pub(super) fn resolve(uses: &str, source: &Source) -> Resolution {
+    let name = format!("what action `{uses}` runs");
+    let Some((repository, directory, reference)) = parse(uses) else {
         return unresolved(&name, "it isn't `owner/repo@ref`");
     };
-    let repository = format!("{owner}/{repo}");
-    let directory = parts.next().unwrap_or("").trim_end_matches('/').to_string();
     let key = format!("{repository}@{reference}");
     // A tag or branch's commit is known only now; replay can't know it at a past commit, and
     // the action's own pin already counts that.
-    let commit = match (source, super::action::is_commit(reference)) {
+    let commit = match (source, is_commit(reference)) {
         (_, true) => reference.to_string(),
         (Source::Live, false) => match commit_of(&key) {
             Some(commit) => commit,
@@ -38,15 +116,38 @@ pub(super) fn resolve(uses: &str, source: &Source) -> Resolution {
         },
         (_, false) => return fixed(&name),
     };
-    match images(&repository, &commit, &directory) {
-        Ok(images) if images.is_empty() => Resolution {
-            value: "no image to look up".to_string(),
-            described: format!("{name} at {commit}: not a Docker action, or pinned by digest"),
+    let lookup = Lookup::new(source);
+    match walk(&lookup, &repository, &commit, &directory, &mut Vec::new()) {
+        Ok(parts) if parts.is_empty() => Resolution {
+            value: "nothing to look up".to_string(),
+            described: format!(
+                "{name} at {commit}: no image or action from another repository, or all pinned by digest"
+            ),
             release: None,
         },
-        Ok(images) => {
-            let resolved: Vec<Resolution> = (images.iter())
-                .map(|reference| image::resolve(reference, source))
+        Ok(parts) => {
+            let resolved: Vec<Resolution> = (parts.iter())
+                .map(|part| match part {
+                    Part::Image(reference) => image::resolve(reference, source),
+                    Part::Action { uses, commit } => {
+                        if let (Some(commit), Some((repository, _, reference))) =
+                            (commit, parse(uses))
+                            && !is_commit(reference)
+                        {
+                            super::action::note_nested(
+                                &format!("{repository}@{reference}"),
+                                commit,
+                                &lookup.planned,
+                            );
+                        }
+                        let commit = commit.as_deref().unwrap_or("not resolved");
+                        Resolution {
+                            value: format!("{uses} {commit}"),
+                            described: format!("action `{uses}` (commit {commit})"),
+                            release: None,
+                        }
+                    }
+                })
                 .collect();
             Resolution {
                 value: (resolved.iter().map(|one| one.value.as_str()))
@@ -75,35 +176,37 @@ pub(super) fn resolve(uses: &str, source: &Source) -> Resolution {
     }
 }
 
-/// Reads the files of every action in `uses` (`owner/repo[/path]@ref`) at its commit, in
-/// parallel (#853), so resolving their pins afterwards sends no request. Run after the refs are
-/// looked up: a ref that can't be resolved is left to its pin.
+/// Reads the files of every action in `uses` (`owner/repo[/path]@ref`) at its commit, and of
+/// every action those use in turn, in parallel (#853), so resolving their pins afterwards sends
+/// no request. Run after the refs are looked up: a ref that can't be resolved is left to its pin.
 pub(super) fn prefetch(uses: &[&str]) {
     let mut targets = std::collections::BTreeSet::new();
     for uses in uses {
-        let Some((path, reference)) = uses.split_once('@') else {
+        let Some((repository, directory, reference)) = parse(uses) else {
             continue;
         };
-        let mut parts = path.splitn(3, '/');
-        let (Some(owner), Some(repo)) = (parts.next(), parts.next()) else {
-            continue;
-        };
-        let repository = format!("{owner}/{repo}");
-        let directory = parts.next().unwrap_or("").trim_end_matches('/').to_string();
         if let Some(commit) = commit_of(&format!("{repository}@{reference}")) {
             targets.insert((repository, commit, directory));
         }
     }
     let targets: Vec<_> = targets.into_iter().collect();
+    let lookup = Lookup::new(&Source::Live);
     in_parallel(&targets, |(repository, commit, directory)| {
-        let _ = images(repository, commit, directory);
+        let _ = walk(&lookup, repository, commit, directory, &mut Vec::new());
     });
 }
 
-/// The image references a tag lookup applies to (digest-pinned ones left out) that the action
-/// in `directory` of `repository` runs at `commit`: none for an action that isn't a Docker
-/// action.
-fn images(repository: &str, commit: &str, directory: &str) -> Result<Vec<String>, String> {
+/// What the action in `directory` of `repository` runs at `commit` beyond its own files, in the
+/// order its steps run: a Docker action's images, and for a composite action each action from
+/// another repository it uses, followed by what that one runs, and each `docker://` image.
+/// `within` holds the actions being read, for a cycle.
+fn walk(
+    lookup: &Lookup,
+    repository: &str,
+    commit: &str,
+    directory: &str,
+    within: &mut Vec<String>,
+) -> Result<Vec<Part>, String> {
     let at = |file: &str| -> String {
         if directory.is_empty() {
             file.to_string()
@@ -111,6 +214,19 @@ fn images(repository: &str, commit: &str, directory: &str) -> Result<Vec<String>
             format!("{directory}/{file}")
         }
     };
+    let this = format!("{repository}/{directory}@{commit}");
+    if within.contains(&this) {
+        return Err(format!(
+            "actions use each other in a cycle: {} → {this}",
+            within.join(" → ")
+        ));
+    }
+    if within.len() >= MOST_NESTED {
+        return Err(format!(
+            "actions use each other more than {MOST_NESTED} deep: {} → {this}",
+            within.join(" → ")
+        ));
+    }
     let fetch = |file: &str| files::at_commit(repository, commit, file);
     let mut metadata = None;
     for file in ["action.yml", "action.yaml"] {
@@ -124,19 +240,29 @@ fn images(repository: &str, commit: &str, directory: &str) -> Result<Vec<String>
         None => at("Dockerfile"),
         Some((file, text)) => {
             let metadata: serde_yaml::Value = serde_yaml::from_str(&text)
-                .map_err(|error| format!("`{file}` isn't valid YAML: {error}"))?;
+                .map_err(|error| format!("`{repository}/{file}` isn't valid YAML: {error}"))?;
             let runs = &metadata["runs"];
-            if runs["using"].as_str() != Some("docker") {
-                return Ok(Vec::new());
+            match runs["using"].as_str() {
+                Some("docker") => {}
+                Some("composite") => {
+                    within.push(this);
+                    let steps = composite(lookup, repository, &file, runs, within);
+                    within.pop();
+                    return steps;
+                }
+                _ => return Ok(Vec::new()),
             }
             let Some(image) = runs["image"].as_str() else {
-                return Err(format!("`{file}` names a Docker action with no image"));
+                return Err(format!(
+                    "`{repository}/{file}` names a Docker action with no image"
+                ));
             };
             if let Some(reference) = image.strip_prefix("docker://") {
-                return Ok(looked_up(vec![reference.to_string()]));
+                return Ok(images(vec![reference.to_string()]));
             }
-            inside(directory, image)
-                .ok_or_else(|| format!("`{file}` names `{image}`, outside the action"))?
+            inside(directory, image).ok_or_else(|| {
+                format!("`{repository}/{file}` names `{image}`, outside the action")
+            })?
         }
     };
     let Some(text) = fetch(&dockerfile)? else {
@@ -146,13 +272,69 @@ fn images(repository: &str, commit: &str, directory: &str) -> Result<Vec<String>
     let references = crate::inputs::dockerfile_references(&text, &shown)
         .into_iter()
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(looked_up(references))
+    Ok(images(references))
 }
 
-/// `references` but for those pinned by digest, which are exact.
-fn looked_up(references: Vec<String>) -> Vec<String> {
+/// What the steps of the composite action whose metadata is `file` in `repository` use: each
+/// action from another repository, with its commit and what it runs, and each `docker://` image.
+fn composite(
+    lookup: &Lookup,
+    repository: &str,
+    file: &str,
+    runs: &serde_yaml::Value,
+    within: &mut Vec<String>,
+) -> Result<Vec<Part>, String> {
+    let Some(steps) = runs["steps"].as_sequence() else {
+        return Err(format!(
+            "`{repository}/{file}` is a composite action with no steps"
+        ));
+    };
+    let mut parts = Vec::new();
+    for step in steps {
+        let Some(uses) = step["uses"].as_str() else {
+            continue;
+        };
+        let uses = uses.trim();
+        if uses.contains("${{") {
+            return Err(format!(
+                "`{repository}/{file}` uses `{uses}`, an expression cigen can't resolve"
+            ));
+        }
+        if let Some(reference) = uses.strip_prefix("docker://") {
+            parts.extend(images(vec![reference.to_string()]));
+            continue;
+        }
+        // The runner reads a composite action's `./path` from the caller's workspace, not the
+        // action's repository, so no file of this commit says what it runs.
+        if uses.starts_with('.') || uses.starts_with('/') {
+            return Err(format!(
+                "`{repository}/{file}` uses `{uses}`, which the runner reads from the calling workflow's workspace"
+            ));
+        }
+        let Some((nested, directory, reference)) = parse(uses) else {
+            return Err(format!(
+                "`{repository}/{file}` uses `{uses}`, a form cigen doesn't know"
+            ));
+        };
+        let commit = lookup
+            .commit(&nested, reference)
+            .map_err(|why| format!("`{repository}/{file}` uses `{uses}`: {why}"))?;
+        parts.push(Part::Action {
+            uses: uses.to_string(),
+            commit: commit.clone(),
+        });
+        if let Some(commit) = commit {
+            parts.extend(walk(lookup, &nested, &commit, &directory, within)?);
+        }
+    }
+    Ok(parts)
+}
+
+/// `references` as parts to look up, but for those pinned by digest, which are exact.
+fn images(references: Vec<String>) -> Vec<Part> {
     (references.into_iter())
         .filter(|reference| !matches!(image::ImageRef::parse(reference), Ok(None)))
+        .map(Part::Image)
         .collect()
 }
 

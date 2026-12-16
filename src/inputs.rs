@@ -300,7 +300,8 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
 }
 
 /// Whether hashing `job_id` resolves an action's tag or branch (`uses: owner/repo@v1`, in its
-/// steps or a local action's), so a plan hands the job the commits it resolved. When cigen
+/// steps or a local action's), or may resolve one that an action from another repository uses in
+/// turn (#859), so a plan hands the job the commits it resolved. When cigen
 /// can't tell (the job or a local action can't be read), it says yes: the plan's output is then
 /// only empty.
 pub fn resolves_action_refs(config: &CigenConfig, job_id: &str, project_root: &Path) -> bool {
@@ -317,7 +318,7 @@ pub fn resolves_action_refs(config: &CigenConfig, job_id: &str, project_root: &P
             named::in_steps(config, job_id, job, &commands, project_root, submodules?)
         })
         .ok()
-        .is_none_or(|(named, _)| !named.actions.is_empty())
+        .is_none_or(|(named, _)| !named.actions.is_empty() || !named.remote.is_empty())
 }
 
 #[cfg(test)]
