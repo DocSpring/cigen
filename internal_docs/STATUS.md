@@ -649,7 +649,7 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
 build`, `docker builder build` or `podman` anywhere in a script's command, from each directory the step may be in,
   and `docker/build-push-action`'s `context` and `file` from the workspace, none meaning the whole project;
   `.dockerignore` isn't read, a Dockerfile's own `<Dockerfile>.dockerignore` is hashed; `docker buildx bake`,
-  `--build-context` and `build-contexts`, a context or Dockerfile cigen can't place or that isn't in the
+  a named context that isn't a project folder, a context or Dockerfile cigen can't place or that isn't in the
   project, and a build it can't parse make the job unhashable: `src/inputs/steps/docker.rs`, #546; a quoted variable
   in a tag, build argument and the like is allowed by the strict reader, `strict/programs.rs`, #552), every file under
   a project folder or file a container is given (`docker|podman run|create` or `container run|create` with `-v` or
@@ -678,7 +678,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   build's literal `--build-arg` or the `ARG`'s literal default, and anything else is unhashable, as is a Dockerfile
   from standard input; the `# syntax=` frontend counts, a `BUILDKIT_SYNTAX` build arg is unhashable; a named context
   (`--build-context`, `build-contexts`, `additional_contexts`, in `dockerfile::BuildArgs`) replaces its name, a
-  `docker-image://` one looked up and any other kind unhashable, and `writers/unlisted.rs` doesn't read an image
+  `docker-image://` one looked up, a project folder from `--build-context` or `build-contexts` hashed by
+  `docker/named_contexts.rs` (#835: only the paths a `COPY`/`ADD --from=<name>` copies, with the folder's
+  `.dockerignore`, when `dockerfile::copied_from` places every raw-text mention of the name and no copied path is or
+  holds a link; otherwise the whole folder) and any other kind unhashable, and `writers/unlisted.rs` doesn't read an image
   context as a download) and each compose service's `image:` (unless `pull_policy`, the last of every file the
   command merges, is `build` or `never`, since compose pulls before it builds) and its `build:`'s Dockerfile
   (`compose/services.rs::images`, over all the command's files at once) are pinned the same way (#808,
@@ -2463,7 +2466,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
 - `tests/docker_build_inputs.rs`: editing the Dockerfile or a file in the context of a `docker build` after a `cd`,
   a `docker buildx build .` (the whole project), a `--file=` Dockerfile, or `docker/build-push-action`'s `context`
   (given, missing, or `{{defaultContext}}:img`) makes the job run in mockci, and a file outside the context doesn't;
-  `docker buildx bake` and the action's `build-contexts` run every time.
+  `docker buildx bake` and a named context that isn't a project folder run every time.
+- `tests/named_build_contexts.rs`: a change under a named context's folder that the Dockerfile doesn't copy keeps the
+  hash and one it copies changes it; each use cigen can't place (`RUN --mount=from=`, `FROM <name>`, an `ARG`, a
+  comment, `--parents`, `--exclude`, a glob, a variable, `.`, `..`, a heredoc, another frontend, a build argument
+  naming it, a link) hashes the whole folder; one outside the project is unhashable.
 - `tests/docker_run_mounts.rs`: editing a script inside a project folder a container is given (`-v`, `--volume=`,
   `-itv`, `$GITHUB_WORKSPACE`, `${{ github.workspace }}`, `./app`, `.` after a `cd`, a mounted file, `podman`,
   `container create`, a `docker run` or `docker build` inside `$( )` or backticks, and on CircleCI `~/project` and

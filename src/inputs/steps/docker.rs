@@ -6,8 +6,9 @@
 //! `.dockerignore` isn't read: every file under the context counts, so a change to one the
 //! build ignores still reruns the job. A build cigen can't read makes the job unhashable, so it
 //! always runs: a context or Dockerfile it can't see (a variable, a URL, a path out of the
-//! project), `docker buildx bake` (its contexts are in files cigen doesn't read), the action's
-//! `build-contexts`, and options it can't tell apart from the context. A compose build's contexts
+//! project), `docker buildx bake` (its contexts are in files cigen doesn't read), a named context
+//! that isn't a project folder (one that is: `named_contexts.rs`), and options it can't tell
+//! apart from the context. A compose build's contexts
 //! are read with its compose file (`compose.rs`).
 
 use super::Walk;
@@ -23,6 +24,7 @@ mod globals;
 mod later_use;
 mod mounts;
 mod moving;
+mod named_contexts;
 mod parse;
 mod routes;
 mod runs;
@@ -250,8 +252,16 @@ impl Walk<'_> {
                 dockerfiles.extend(first);
             }
         }
+        // A named context that is a project folder is hashed here (#835).
+        let mut build_args = build_args.clone();
+        build_args.folders_hashed = true;
         for dockerfile in &dockerfiles {
-            self.dockerfile_images(root, dockerfile, build_args);
+            self.dockerfile_images(root, dockerfile, &build_args);
+        }
+        for (name, value) in &build_args.contexts {
+            if dockerfile::is_folder(value) {
+                self.named_context(root, name, value, dirs, &dockerfiles, &build_args);
+            }
         }
         // BuildKit reads `<Dockerfile>.dockerignore` beside a Dockerfile in place of the
         // context's `.dockerignore` (one beside the context's own `Dockerfile` is in the context).

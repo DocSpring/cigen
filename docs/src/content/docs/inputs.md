@@ -387,8 +387,14 @@ On top of the job's `inputs`, a job's hash covers:
   in its place) is hashed too. cigen refuses the step when it can't read the build: a context or Dockerfile that is a variable, an
   expression, a glob, a URL or Git remote (`github.com/…`, `git@…`, a `#ref`), out of the project, or a context that
   isn't in the project from any directory the step may be in (one an earlier step makes), `docker buildx bake` (its
-  contexts are in a file cigen doesn't read), `--build-context` and the action's
-  `build-contexts`, a build with no context or more than one, and short options run together (`-qt`). A base image is
+  contexts are in a file cigen doesn't read), a named context (`--build-context`, the action's `build-contexts`) that
+  isn't a folder in the project, a build with no context or more than one, and short options run together (`-qt`).
+  A named context that is a project folder (`--build-context lib=lib`) is hashed like the main context
+  (unreleased, on main). When the Dockerfile uses its name only in `COPY --from=lib` or `ADD --from=lib` with literal paths, only
+  those paths and the folder's `.dockerignore` count. Any other use of the name keeps the whole folder. That includes a
+  `FROM lib`, a `RUN --mount=from=lib`, an `ARG` or comment that names it, a glob, a variable, `.` or `..` in a
+  source, a flag other than `--chown`, `--chmod` and `--link`, a copied path that is or holds a link, and a
+  `# syntax=` frontend other than `docker/dockerfile`. A base image is
   hashed by the name its `FROM` gives: pin a digest. Remote content a Dockerfile fetches (`ADD` with a URL or a Git address)
   isn't hashed either. A build cigen doesn't see isn't followed: one in a local action (beyond the action's directory),
   in a script a step runs (beyond the script itself), and `buildah bud`. A compose build's contexts and Dockerfiles
