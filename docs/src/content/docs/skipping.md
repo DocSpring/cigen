@@ -891,14 +891,14 @@ run first leaves the container running either image, so both are looked up.
   doesn't know may take the next word as its value or not, so cigen can't tell which word is the image. A variable in
   the reference (`ci:$TAG`) or an option it doesn't know is refused under `strict_inputs`, and runs the job every time
   without it. A variable that is one of the job's [command inputs](/docs/inputs/#command-inputs) with `name:` is the
-  exception (unreleased, on main): `docker run "example/ci:base-${BASE_TAG}"` is filled in with what the command
+  exception: `docker run "example/ci:base-${BASE_TAG}"` is filled in with what the command
   printed, and that image is looked up. The same goes for a build's `--build-arg "PARENT=${BASE_TAG}"`, which a
   Dockerfile's `FROM example/ci:base-${PARENT}` reads. The variable must be `$NAME` or `${NAME}`, and nothing in the job may set it
   again. That rules out a step's `env:`, an assignment in the step and an earlier step that writes `$GITHUB_ENV` or
   `$BASH_ENV`. A step that may set it without naming it rules it out too: `.`, `source`, `eval`, a shell function,
   `set -a`, or a builtin such as `export` given a computed name.
 - `docker pull`, `docker push`, `docker tag` and `docker manifest inspect` accept a reference with a variable, as in
-  `docker pull "example/ci:$TAG"` (unreleased, on main), since a registry names no file or script. The variable must
+  `docker pull "example/ci:$TAG"`, since a registry names no file or script. The variable must
   stand in double quotes. A variable in any of their options (`--config "$DIR"`, `--platform "$P"`) is still refused,
   and so is an option cigen doesn't know. A pull or tag by a reference cigen can't see puts an image in the engine that
   the hash doesn't cover, and a test suite can run it through a library without naming any container tool. So after
@@ -909,7 +909,7 @@ run first leaves the container running either image, so both are looked up.
   and an earlier action with a post step (`actions/checkout` and `actions/cache` aside), which runs at the end of
   the job. A reference made of command inputs, as above, is one cigen sees. A `run:` step after the pull with
   `trust_inputs` (an image it builds or runs is covered by the job's inputs) keeps the job's hash; the trust covers
-  that step alone (unreleased, on main).
+  that step alone.
 - A Docker build a step runs pulls each image its Dockerfile names in `FROM`, `COPY --from` and
   `RUN --mount=…,from=`, and those are looked up too. A name of an earlier stage (`FROM build AS test`) and `scratch`
   aren't images. A variable in the reference reads a global `ARG` (one before the first `FROM`): the literal value the
@@ -919,7 +919,7 @@ run first leaves the container running either image, so both are looked up.
 - A named build context (`--build-context`, the action's `build-contexts`, compose's `additional_contexts`) replaces
   the `FROM` or `--from` of its name. A `docker-image://` context is looked up by digest. A folder in the project is
   hashed, and a Dockerfile that only copies literal paths from it narrows the hash to those paths, as
-  [inputs](/docs/inputs/#derived-inputs) describes (unreleased, on main). A compose `additional_contexts` folder and any other kind (a
+  [inputs](/docs/inputs/#derived-inputs) describes. A compose `additional_contexts` folder and any other kind (a
   Git URL, `target:`, `oci-layout://`) run the job every time, and so does `docker buildx bake`, whose targets are in
   bake files cigen doesn't read.
 - A compose file's `image:` entries are looked up as well, and so are the `FROM` of each
@@ -990,7 +990,7 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
 - Each request has 2 seconds, and all of them together 10 seconds of request time (hashing files doesn't count): a
   slow or hung server makes the jobs that use its actions run, and never stalls the plan or fails the hash step. An
   answer over 1 MB is refused. cigen sends up to 8 requests at once, so a workflow with dozens of actions still
-  resolves them all within the time (unreleased, on main). The order the answers arrive in never changes a hash.
+  resolves them all within the time. The order the answers arrive in never changes a hash.
 - If the ref can't be resolved (no network, a missing tag or branch, a name that's both a tag and a branch, or a
   private repository), the hash step warns and the job runs every time, with a hash no other run has. A name that's
   both a tag and a branch is never guessed: GitHub doesn't document which one it runs. Pin such an action by commit.
@@ -1007,10 +1007,10 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   leaves a tag that moves away and back within the seconds between the job's start and its hash step, and, without the
   planner, one that moves within those seconds. Pin the action by commit SHA to close it.
 - `uses: docker://alpine:3` in a step is an image: its tag is resolved like [an image tag](#moving-image-tags). So
-  are a local Docker action's images (unreleased, on main): its `image: docker://`, and each image its Dockerfile
+  are a local Docker action's images: its `image: docker://`, and each image its Dockerfile
   builds on.
 - A Docker action from another repository runs an image that can move while the action's commit stays: its
-  `action.yml` may say `image: docker://alpine:3`, or name a Dockerfile that builds `FROM alpine:3` (unreleased, on main).
+  `action.yml` may say `image: docker://alpine:3`, or name a Dockerfile that builds `FROM alpine:3`.
   So cigen reads the action's `action.yml` at the commit it hashed, and its Dockerfile if it names one, and resolves
   each image's tag the same way. A commit's files never change, so each is fetched once per run. The fetch goes to the
   run's own server first (`<server>/<owner>/<repo>/raw/<commit>/<path>`, with `CIGEN_ACTIONS_TOKEN`), then to
@@ -1018,8 +1018,7 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   no image lookup, and neither does an image pinned by digest. If a file can't be fetched or read, the job runs every
   time, with a warning: this applies to every action from another repository, pinned by commit or not, since cigen
   can't tell a Docker action without its `action.yml`.
-- A composite action from another repository may use other actions in turn, by tags that move by themselves
-  (unreleased, on main). cigen reads the `uses:` in its `action.yml` at the commit it hashed and resolves each ref the
+- A composite action from another repository may use other actions in turn, by tags that move by themselves. cigen reads the `uses:` in its `action.yml` at the commit it hashed and resolves each ref the
   same way, down to 10 levels, so a nested tag that moves reruns the job. The plan hands the nested commits on, and
   the job checks them again when it starts. A nested `./path` runs from the calling workflow's workspace, not the
   action's repository, so cigen can't tie it to the action's commit: such a job runs every time, as it does for a

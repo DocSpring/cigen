@@ -440,7 +440,7 @@ On CircleCI:
   pipeline started with `run_<workflow>`.
 - **Hashing:** `triggers:` is part of the job's definition, so adding or changing it runs the job once.
 
-On GitHub Actions (unreleased, on main), the `triggers:` become the start of the job's `if:`, read from the run's own
+On GitHub Actions, the `triggers:` become the start of the job's `if:`, read from the run's own
 facts: `github.event_name`, the branch or tag, a pull request's base branch and a schedule's cron. The job's own
 `github: { if }` still applies after them.
 
@@ -500,7 +500,7 @@ A branch that changes `gateway/` runs both jobs on each of its commits. Other br
   out. If the setup job can't continue as planned, it fails rather than pass without a job that should have run.
 - **Left out, not skipped,** as with a [job's `triggers:`](#a-jobs-triggers): the gate doesn't wait for it.
 
-Baselines live in CircleCI's cache. With an [HTTP `pass_store`](/docs/skipping/#an-http-pass-store-on-circleci), they live in the store (unreleased, on main),
+Baselines live in CircleCI's cache. With an [HTTP `pass_store`](/docs/skipping/#an-http-pass-store-on-circleci), they live in the store,
 which keeps a baseline only from a push to its default branch, whatever the job sends. A pipeline without a token, a
 fork build's included, looks none up and runs the jobs. GitHub Actions refuses `changed_from_main`.
 

@@ -281,7 +281,7 @@ workflows:
   named output may be at most 64 KiB, since it travels to the job through the plan's job outputs, which GitHub caps
   (1 MB each, and in total per job); an unnamed one hands on only its digest, so it may print up to 1 MiB.
 - A step that starts or pulls an image by the variable (`docker run "example/ci:base-${BASE_TAG}"`) has that image
-  looked up as the command's output fills it in (unreleased, on main). See
+  looked up as the command's output fills it in. See
   [moving image tags](/docs/skipping/#moving-image-tags).
 - `timeout` is whole seconds from 1 to 60 (default 5). When it runs out, the command's process group is killed (a child
   that left the group, with `setsid`, survives). The same command with two timeouts is two inputs: each runs on its own,
@@ -389,8 +389,7 @@ On top of the job's `inputs`, a job's hash covers:
   isn't in the project from any directory the step may be in (one an earlier step makes), `docker buildx bake` (its
   contexts are in a file cigen doesn't read), a named context (`--build-context`, the action's `build-contexts`) that
   isn't a folder in the project, a build with no context or more than one, and short options run together (`-qt`).
-  A named context that is a project folder (`--build-context lib=lib`) is hashed like the main context
-  (unreleased, on main). When the Dockerfile uses its name only in `COPY --from=lib` or `ADD --from=lib` with literal paths, only
+  A named context that is a project folder (`--build-context lib=lib`) is hashed like the main context. When the Dockerfile uses its name only in `COPY --from=lib` or `ADD --from=lib` with literal paths, only
   those paths and the folder's `.dockerignore` count. Any other use of the name keeps the whole folder. That includes a
   `FROM lib`, a `RUN --mount=from=lib`, an `ARG` or comment that names it, a glob, a variable, `.` or `..` in a
   source, a flag other than `--chown`, `--chmod` and `--link`, a copied path that is or holds a link, and a
@@ -499,13 +498,12 @@ On top of the job's `inputs`, a job's hash covers:
   Docker action), aren't followed: the job is hashed without what they reach. An action from another repository
   (`owner/repo@ref`) is hashed by the commit its tag or branch points to, and a step's `uses: docker://alpine:3` by the
   digest its tag points to, so a ref or tag that moves to new code reruns the job (see [actions by tag or
-  branch](/docs/skipping/#actions-by-tag-or-branch)). So is the image a local Docker action runs (unreleased, on main):
+  branch](/docs/skipping/#actions-by-tag-or-branch)). So is the image a local Docker action runs:
   `image: docker://` in its `action.yml`, or each image its Dockerfile builds on (`FROM`, `COPY --from`,
   `RUN --mount=from=` and the `# syntax=` frontend), with the action's files hashed beside it. A Dockerfile cigen can't
   read, or a `FROM` variable with no literal default, makes the job run every time. A Docker action from another
-  repository is read at its commit, and its images are looked up the same way (unreleased, on main). See [actions by
-  tag or branch](/docs/skipping/#actions-by-tag-or-branch). So are the actions a remote composite action uses in turn
-  (unreleased, on main): each is resolved to its commit, so one that moves to new code reruns the job.
+  repository is read at its commit, and its images are looked up the same way. See [actions by
+  tag or branch](/docs/skipping/#actions-by-tag-or-branch). So are the actions a remote composite action uses in turn: each is resolved to its commit, so one that moves to new code reruns the job.
 - **Files Rust compiles in**. A `.rs` file the job hashes may compile in another file with
   `include_str!`, `include_bytes!` or `include!`, often from outside its crate (`include_str!("../../docs/schema.md")`).
   cigen reads each such source and adds the files it compiles in that the job doesn't hash already, so a job whose
@@ -1526,7 +1524,7 @@ added after you generate) makes the job's hash a value used once, so the job run
 ### A step blamed for what it left behind
 
 Steps are read in the order they run, a command's steps where the job calls it, so a command the job uses last is read
-last. That holds inside a CircleCI `when:` or `unless:` too (unreleased, on main). A command named elsewhere than as a
+last. That holds inside a CircleCI `when:` or `unless:` too. A command named elsewhere than as a
 step (in a parameter's value) is read both before and after every step. When a step is refused only because an earlier one left something cigen can't
 follow, the refusal is blamed on that earlier step, where `trust_inputs` goes: a write to a file cigen can't name
 (`cp a.json a-${{ job.check_run_id }}.json`), a script that writes `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, or git

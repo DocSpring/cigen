@@ -2,6 +2,64 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.7.0
+
+### Skipping
+
+- A local Docker action's image is looked up by digest, so the job reruns when its tag moves: `image: docker://…` in
+  its `action.yml`, or each image its Dockerfile builds on. Before, a moved `FROM` tag changed nothing in the hash. A
+  Dockerfile cigen can't read runs the job every time.
+- A named build context that is a folder in the project (`--build-context lib=lib`, the action's `build-contexts`)
+  is hashed instead of making the job run every time (#835). When the Dockerfile only copies literal paths from it
+  (`COPY --from=lib crates/ /lib/crates/`), only those paths count, so a change to `lib/fixtures/` keeps the hash.
+  Any other use of the name hashes the whole folder.
+- The actions a composite action from another repository uses in turn are resolved to their commits, so the job
+  reruns when a nested tag moves. Before, only the outer action's commit was hashed. The plan hands the nested commits
+  to each job, and the job checks them again when it starts. A nested `./path`, which the runner reads from the
+  calling workflow's workspace, makes the job run every time.
+- cigen looks up the refs and files of actions from other repositories up to 8 at a time. A workflow with dozens of
+  actions now resolves them all within the 10 seconds cigen gives these requests. Before, they ran one at a time, and
+  past about 20 actions some jobs ran when they could have skipped.
+- A Docker action from another repository has its image looked up by digest, so the job reruns when the image's tag
+  moves, even when the action is pinned by commit. cigen reads the action's `action.yml` and Dockerfile at that commit.
+  If cigen can't fetch them, the job runs every time.
+- `trust_inputs` on a step that uses an image pulled by a reference cigen can't see covers that use, so the job keeps
+  its hash (#857). Before, the job ran every time, though the step's own refusals were excused. The trust covers that
+  step alone: an untrusted step or an action after the pull still makes the job run every time.
+- `docker pull`, `push`, `tag` and `manifest inspect` accept an image reference with a variable in double quotes
+  (#806). Before, strict reading refused it as another command's directory option. A pull or tag by such a reference
+  makes the job run every time unless everything after it is another pull, push, tag or inspect, or a literal `echo`,
+  `printf`, `true` or `:`.
+- A step's image reference made of the job's named command inputs (`docker run "example/ci:base-${BASE_TAG}"`) is
+  filled in with the command's output when the job is hashed. The job reruns when that image moves (#806). So is a
+  `FROM` that reads one through `--build-arg`.
+- A command called inside a CircleCI `when:` or `unless:` is read where it runs (#855). Before, it was read before and
+  after every step, so a command that ran before a `docker pull` by an unseen reference was refused as if it ran after
+  the pull.
+- `changed_from_main:` works with an HTTP `pass_store` on CircleCI (#837). The store holds the baselines under keys of
+  their own kind, which no pass lookup reads. It keeps one only from a push to its default branch, whatever the job
+  sends. A pipeline without a token, a fork build's included, looks none up and runs the jobs.
+- On CircleCI, a job in store mode with commit flags no longer fails when it has no OIDC token.
+
+### Config
+
+- `after_all: finished` and `after: { jobs, when: finished }` make a job wait for others whatever their result, for a
+  job that reports on the run. CircleCI requires each one `terminal`, and GitHub Actions runs the job unless the run
+  was cancelled. The job always runs and never gates, and nothing may depend on it. A failure it follows still fails
+  the workflow and the gate (#846).
+- A job's `triggers:` works on GitHub Actions. It becomes the start of the job's `if:`, read from the run's event,
+  branch or tag, a pull request's base branch and a schedule's cron. A job that runs `after` a left-out job still
+  runs, and the gate counts the skip as explained. Branch and tag patterns are those an expression can test: `**`, a
+  plain name, `<prefix>/**` and `<stem>*`, each perhaps with `!` (#833).
+
+### CircleCI
+
+- A job with an approval in its `after` no longer breaks the plan in pipelines whose `triggers:` leave the approval out.
+  The plan used to stop there and run every job. Now the job runs without the approval, and the other jobs skip on
+  their passes as usual (#839).
+- `after_approval` no longer refuses an approval upstream of an `after` job that never skips on a pass, such as one with
+  no inputs. The pipeline leaves that job out only together with its approval (#839).
+
 ## 0.6.0
 
 ### Skipping
