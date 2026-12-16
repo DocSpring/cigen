@@ -138,7 +138,10 @@ fn place(
         root.apply_merge().context("applying `<<` merge keys")?;
         super::placements::apply(&mut root, &chosen, &placing.forms)?;
         let left_out = super::placements::when_placed(&mut root, &placing.when_placed, &chosen);
-        Ok((serde_yaml::to_string(&root)?, left_out))
+        // serde_yaml writes YAML 1.2, which leaves `no` or `on` unquoted: quote each string that
+        // CircleCI's YAML 1.1 would read as something else, as `generate` wrote it.
+        let text = cigen::yaml11::quote_for_yaml11(&serde_yaml::to_string(&root)?)?;
+        Ok((text, left_out))
     };
     match placed() {
         Ok((text, left_out)) => (text, chosen.into_keys().collect(), left_out),

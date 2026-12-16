@@ -8,6 +8,9 @@ use serde_yaml::{Mapping, Value};
 
 pub(crate) fn build_commands_map(context: &CircleciContext) -> Result<Mapping> {
     let mut commands = default_commands()?;
+    if crate::local_clone::any(context) {
+        commands.extend(crate::local_clone::commands()?);
+    }
 
     for (name, command) in &context.schema.commands {
         let command_value = convert_command_definition(command)?;

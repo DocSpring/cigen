@@ -1,0 +1,21 @@
+# A job with a `home` form on a self-hosted runner, whose checkout borrows objects from a mirror in
+# the runner's shared folder. The job as written runs on CircleCI's machines and clones as usual.
+provider: circleci
+placements:
+  command: scripts/place-jobs
+  force_default: force_cloud
+workflows:
+  ci:
+    jobs:
+      test:
+        image: cimg/base:current
+        inputs: ["src/**"]
+        circleci: { resource_class: large, parallelism: 4 }
+        steps:
+          - run: { name: Test, command: cat src/app.txt }
+        placements:
+          home:
+            circleci: { resource_class: example/home-runner }
+            local_clone: /cache/git
+            steps:
+              - run: { name: Test, command: cat src/app.txt }

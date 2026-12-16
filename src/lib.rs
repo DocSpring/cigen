@@ -12,6 +12,7 @@ pub mod github_events;
 pub mod github_expr;
 pub mod hashing;
 pub mod inputs;
+pub mod local_clone_scripts;
 pub mod modules;
 pub mod orchestrator;
 pub mod outputs;

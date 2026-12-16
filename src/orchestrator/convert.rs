@@ -299,9 +299,7 @@ fn job_to_proto(
         command_inputs: !commands.is_empty(),
         command_env: commands.iter().any(|command| command.name.is_some()),
         runner_speedups: (provider == "github").then(|| runner_speedups(config, job)),
-        local_clone: (provider == "github")
-            .then(|| local_clone(config, job))
-            .flatten(),
+        local_clone: local_clone(config, job),
     }
 }
 

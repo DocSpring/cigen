@@ -238,3 +238,31 @@ fn what_a_placed_form_cant_do_is_refused() {
         "{refused}"
     );
 }
+
+/// An `after_all` job doesn't wait for a `when_placed` job: it's left out of pipelines that place
+/// nothing, so the wait would refuse the config (Ruby-style watchdogs sit beside approvals).
+#[test]
+fn after_all_leaves_out_when_placed_jobs() {
+    let config = CONFIG.to_string()
+        + "      watch:
+        image: cimg/base:current
+        when_placed: [home]
+        needs: [compile]
+        steps:
+          - run: { name: Watch, command: echo watching }
+      deploy:
+        image: cimg/base:current
+        after_all: true
+        steps:
+          - run: { name: Deploy, command: echo deploying }
+";
+    let main = main_config(&repo(&config));
+    let entries = main["workflows"]["ci"]["jobs"].as_sequence().unwrap();
+    let requires = entries
+        .iter()
+        .find_map(|entry| entry.get("deploy"))
+        .map(|entry| serde_yaml::to_string(&entry["requires"]).unwrap())
+        .unwrap_or_default();
+    assert!(requires.contains("test"), "{requires}");
+    assert!(!requires.contains("watch"), "{requires}");
+}

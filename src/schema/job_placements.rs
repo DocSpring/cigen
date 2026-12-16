@@ -46,4 +46,10 @@ pub struct PlacedForm {
         with = "Option<std::collections::BTreeMap<String, super::passed_on::PassedOnValue>>"
     )]
     pub circleci: Option<Mapping>,
+
+    /// The mirrors this form's checkout borrows objects from (`local_clone:`), or `false`, in place
+    /// of the job's own: a form on a self-hosted runner can use a folder there that the job's other
+    /// forms' machines don't have
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_clone: Option<super::LocalCloneSetting>,
 }
