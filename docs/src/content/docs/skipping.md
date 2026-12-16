@@ -1005,7 +1005,7 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   are a local Docker action's images (unreleased, on main): its `image: docker://`, and each image its Dockerfile
   builds on.
 - A Docker action from another repository runs an image that can move while the action's commit stays: its
-  `action.yml` may say `image: docker://x:tag`, or name a Dockerfile that builds `FROM x:latest` (unreleased, on main).
+  `action.yml` may say `image: docker://alpine:3`, or name a Dockerfile that builds `FROM alpine:3` (unreleased, on main).
   So cigen reads the action's `action.yml` at the commit it hashed, and its Dockerfile if it names one, and resolves
   each image's tag the same way. A commit's files never change, so each is fetched once per run. The fetch goes to the
   run's own server first (`<server>/<owner>/<repo>/raw/<commit>/<path>`, with `CIGEN_ACTIONS_TOKEN`), then to
