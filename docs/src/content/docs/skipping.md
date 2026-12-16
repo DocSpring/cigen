@@ -1585,7 +1585,9 @@ workflows:
 
 What to know:
 
-- **Forcing a rerun:** trigger a pipeline with the `skip_cache` parameter set to `true`.
+- **Forcing a rerun:** trigger a pipeline with the `skip_cache` parameter set to `true`. The continued config declares
+  it too (unreleased, on main), so a job reads it as `<< pipeline.parameters.skip_cache >>`, and a job that starts the
+  pipeline again can pass it on. `circleci: { parameters }` mustn't declare it.
 - **Which passes count:** a pipeline reuses passes recorded on its own branch and on `main`, as GitHub's cache scopes
   allow, and never another branch's. A job can behave differently on another branch (`$CIRCLE_BRANCH`,
   `<< pipeline.git.branch >>`, a context only `main` may use), so a pass there says nothing about this one. The default
