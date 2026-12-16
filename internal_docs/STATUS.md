@@ -681,9 +681,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   hash resolves the job's command inputs before deriving and fills it in (`ImageContext::commands`,
   `images::fill_in_commands`); `pull`, `push`, `tag` and `manifest inspect` accept any double-quoted reference
   (`docker/moving.rs`: known options only, the reference count checked), and a pull or tag by a reference cigen can't
-  see makes the job unhashable when anything later may run an image (`docker/later_use.rs`, `Walk::unseen_pull`: a
-  later command in the step naming a container tool that isn't a moving one, a later step's raw text naming one, or a
-  file the step runs reaching one, searched by `env_files::scan` with `Target::Containers`)
+  see makes the job unhashable unless everything after it is harmless (`docker/later_use.rs`, `Walk::unseen_pull`, an
+  allowlist: a moving command by its own name or a literal `echo`, `printf`, `true` or `:`, in the rest of the step,
+  its `$( )` and `sh -c` text, and every later step, which must be a bash or sh run step whose raw text has no
+  substitution, here-document or `&`; a `uses:`, module, command or `background:` step is a use, and so is a
+  background process, or an earlier action with a post step other than checkout's and cache's,
+  `Walk::left_running`); a step that may set variables unseen (`.`, `source`, `eval`, `exec`, a function, `set -a`,
+  a builtin given a computed name: `command_values::may_set_variables`) leaves no command input seen
   (`tests/unseen_image_pulls.rs`), the same for a compose command's services (`docker compose
   run|up|create|watch|build`, `docker-compose`, `podman compose`, `podman-compose`, `nerdctl compose`, inside `sh -c`
   and `$( )` too: the compose file and its override, which become inputs, and every bind-mount source (short syntax

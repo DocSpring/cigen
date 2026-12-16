@@ -13,24 +13,9 @@ mod runners;
 mod scan;
 
 use super::Walk;
-pub(super) use scan::names_containers;
-use scan::{Scan, Target};
+use scan::Scan;
 use std::collections::BTreeSet;
 use std::path::Path;
-
-/// Whether a file `script`, run from `start` in `dirs`, names or runs reaches one that names a
-/// container tool (#806), or one cigen can't read.
-pub(super) fn runs_containers(
-    root: &Path,
-    start: &str,
-    dirs: &BTreeSet<String>,
-    script: &str,
-) -> bool {
-    let dirs = dirs.iter().map(String::as_str).chain([start]);
-    let mut scan = Scan::new(root, dirs).looking_for(Target::Containers);
-    let found = scan.text(start, script, false);
-    scan.finish(found)
-}
 
 /// The project files `script` names only for reading (#775), as paths from each of `dirs`, and
 /// as the files they lead to through links inside the project: the same set for the search

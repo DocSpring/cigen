@@ -145,7 +145,9 @@ fn a_later_script_that_runs_a_container_always_runs() {
     assert_always_runs(cases);
 }
 
-/// Each job of `cases` (its steps and files) always runs, and strict reading refuses it.
+/// Each job of `cases` (its steps and files) always runs, and strict reading refuses it. A
+/// refusal a `uses:` step's origin carries is a warning (`trust_inputs` may set it aside): the
+/// job still always runs.
 fn assert_always_runs(cases: &[Case]) {
     for (steps, files) in cases {
         let dir = job(steps, files);
@@ -155,7 +157,8 @@ fn assert_always_runs(cases: &[Case]) {
             "{steps:?}"
         );
         let (passed, printed) = validate(&dir);
-        assert!(!passed, "{steps:?}: {printed}");
+        let uses = steps.iter().any(|step| step.contains("uses:"));
+        assert!(uses || !passed, "{steps:?}: {printed}");
         assert!(
             printed.contains("an image pulled by a reference cigen can't see"),
             "{printed}"
@@ -163,14 +166,49 @@ fn assert_always_runs(cases: &[Case]) {
     }
 }
 
-/// A pull that only pushes, or that nothing later may run, leaves the hash as it was. In its own
-/// step, commands are read; a later step that names a container tool counts by its raw text,
-/// even one that only pushes.
+/// What may run an image can't be listed, so after an unseen pull anything but another pull,
+/// push, tag or inspection, or a literal `echo`, `printf`, `true` or `:`, makes the job always
+/// run: a test suite that reaches the engine through a library names no container tool.
+#[test]
+fn anything_after_an_unseen_pull_but_a_harmless_command_always_runs() {
+    let cases: &[Case] = &[
+        // testcontainers or the Docker SDK, from a test suite.
+        (&[r#"docker pull "$TEST_IMAGE""#, "pytest"], &[]),
+        (&[r#"docker pull "$TEST_IMAGE"; pytest"#], &[]),
+        (&[r#"docker pull "$TEST_IMAGE""#, "sh ci/test.sh"], &[]),
+        (&[r#"docker pull "$TEST_IMAGE"; echo "$(pytest)""#], &[]),
+        (
+            &[
+                r#"docker pull "$TEST_IMAGE""#,
+                "- {uses: actions/setup-python@v5}",
+            ],
+            &[],
+        ),
+        // An earlier action's post step runs at the end of the job.
+        (
+            &[
+                "- {uses: example/service-action@v1}",
+                r#"docker pull "$TEST_IMAGE""#,
+            ],
+            &[],
+        ),
+        // A process started before the pull may still be running.
+        (&[r#"./ci/watch.sh & docker pull "$TEST_IMAGE""#], &[]),
+    ];
+    assert_always_runs(cases);
+}
+
+/// A pull followed only by pulls, pushes, tags, inspections and literal prints, in its step or
+/// later ones, or by nothing, leaves the hash as it was.
 #[test]
 fn an_unseen_pull_nothing_runs_keeps_the_hash() {
     for steps in [
         &[r#"docker pull "ci:${X}" && docker push "ci:${X}""#][..],
-        &[r#"docker pull "ci:${X}""#, "sh ci/test.sh"],
+        &[
+            r#"docker pull "ci:${X}""#,
+            r#"docker push "ci:${X}"; echo pushed"#,
+        ],
+        &[r#"docker pull "ci:${X}"; echo done"#, "true"],
         // A use before the pull runs the registry's image, which the hash covers.
         &[
             r#"docker run --rm example/ci:latest make test"#,
@@ -285,6 +323,11 @@ fn a_command_inputs_variable_the_step_may_change_is_unseen() {
         ],
         &[r#"docker run --rm -v "$BASE_TAG:/x" example/ci:1 make test"#],
         &[r#"docker run --rm "example/ci:${BASE_TAG:-v1}" make test"#],
+        // The step may set it where its text doesn't show.
+        &[r#". ./ci/env.sh; docker run --rm "example/ci:$BASE_TAG" make test"#],
+        &[r#"eval "$SETUP"; docker run --rm "example/ci:$BASE_TAG" make test"#],
+        &[r#"set -a; docker run --rm "example/ci:$BASE_TAG" make test"#],
+        &[r#"setup() { :; }; setup; docker run --rm "example/ci:$BASE_TAG" make test"#],
         // Only a build arg's value counts: `-f` names a file.
         &[r#"docker build -f "$BASE_TAG" app"#],
     ] {

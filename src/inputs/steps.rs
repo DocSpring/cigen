@@ -146,6 +146,8 @@ pub(super) struct Walk<'a> {
     /// An earlier step's raw text mentions an environment file (`$GITHUB_ENV`, `$BASH_ENV`),
     /// which may give a command input's variable another value (`docker::command_values`).
     env_file_mentioned: bool,
+    /// An earlier step may leave something running (`docker::later_use`).
+    left_running: bool,
     /// How many of the mappings being read are a step that may not run, or may fail with the job
     /// going on (`if:`, `continue-on-error`, a CircleCI `when:`): a build in one doesn't count
     /// for `built_images`.
@@ -216,6 +218,7 @@ impl<'a> Walk<'a> {
             unseen_pull: None,
             step_text: String::new(),
             env_file_mentioned: false,
+            left_running: false,
             conditional: 0,
             trusted: BTreeSet::new(),
             policy: Policy::default(),

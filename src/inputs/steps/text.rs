@@ -261,10 +261,6 @@ impl Walk<'_> {
             self.docker_mounts(&tokens, &dirs);
             self.docker_runs(&tokens, errexit);
             self.docker_composes(&tokens, &dirs);
-            if self.unseen_pull.is_some() {
-                let found = super::env_files::runs_containers(root, &starts.start, &dirs, text);
-                self.later_files(found);
-            }
         }
         if let Some(why) = self.node_packages(root, &starts.start, &here, &dirs, &packages.borrow())
         {

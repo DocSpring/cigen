@@ -194,7 +194,7 @@ fn filled(step: &Value, inputs: &BTreeMap<String, String>, relative: &str) -> Va
 }
 
 /// A step as a refusal names it: its `name`, its `uses`, or its `run`'s first line.
-fn step_label(step: &Value) -> String {
+pub(in crate::inputs::steps) fn step_label(step: &Value) -> String {
     let text = |key: &str| step.get(key).and_then(Value::as_str);
     match (text("name"), text("uses"), text("run")) {
         (Some(name), _, _) => format!("`{name}`"),

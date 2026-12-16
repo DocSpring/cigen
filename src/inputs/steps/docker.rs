@@ -60,7 +60,8 @@ impl Walk<'_> {
                     ..
                 } => {
                     // A value made of the job's command inputs is one the hash fills in (#806).
-                    for value in build_args.args.values_mut().flatten() {
+                    let hold = self.command_values_hold(&tokens);
+                    for value in build_args.args.values_mut().flatten().filter(|_| hold) {
                         if let Some(marked) = self.marked(value) {
                             *value = marked;
                         }
