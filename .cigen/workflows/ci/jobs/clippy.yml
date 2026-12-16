@@ -1,4 +1,4 @@
-image: rust:latest
+image: mirror.gcr.io/library/rust:latest
 # `--all-targets` lints the tests too, under .clippy.toml's settings.
 inputs:
   - "@rust"

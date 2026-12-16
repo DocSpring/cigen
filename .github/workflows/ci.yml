@@ -72,13 +72,13 @@ jobs:
       run: |
         set -euo pipefail
         cigen plan --github-hashes \
-          --github-job 'clippy#0:clippy=2a399793a7cdb1e4@8bb4b466d36b551f' \
+          --github-job 'clippy#0:clippy=2a399793a7cdb1e4@57519ae2e0c6d16a' \
           --github-job 'lint#1:lint=c863aa3223e6989c@6099d556fd7cb5da' \
-          --github-job 'test-1#2:test=2a399793a7cdb1e4@af43298376d1afb8' \
+          --github-job 'test-1#2:test=2a399793a7cdb1e4@e67d88fbf0b30c05' \
           --github-matrix 'test-1={"shard":"1"}' \
-          --github-job 'test-2#3:test=2a399793a7cdb1e4@af43298376d1afb8' \
+          --github-job 'test-2#3:test=2a399793a7cdb1e4@e67d88fbf0b30c05' \
           --github-matrix 'test-2={"shard":"2"}' \
-          --github-job 'test-3#4:test=2a399793a7cdb1e4@af43298376d1afb8' \
+          --github-job 'test-3#4:test=2a399793a7cdb1e4@e67d88fbf0b30c05' \
           --github-matrix 'test-3={"shard":"3"}'
       shell: bash
     - name: Look up clippy
@@ -189,7 +189,7 @@ jobs:
   build_cigen:
     runs-on: ubuntu-latest
     container:
-      image: rust:latest
+      image: mirror.gcr.io/library/rust:latest
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -293,7 +293,7 @@ jobs:
   clippy:
     runs-on: ubuntu-latest
     container:
-      image: rust:latest
+      image: mirror.gcr.io/library/rust:latest
     needs:
     - build_cigen
     - cigen_plan
@@ -325,7 +325,7 @@ jobs:
           --job clippy \
           --base-dir . \
           --modules-digest 2a399793a7cdb1e4 \
-          --definition-digest 8bb4b466d36b551f \
+          --definition-digest 57519ae2e0c6d16a \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
@@ -514,7 +514,7 @@ jobs:
   self_check:
     runs-on: ubuntu-latest
     container:
-      image: rust:latest
+      image: mirror.gcr.io/library/rust:latest
     needs:
     - build_cigen
     steps:
@@ -557,7 +557,7 @@ jobs:
   test-1:
     runs-on: ubuntu-latest
     container:
-      image: rust:latest
+      image: mirror.gcr.io/library/rust:latest
     needs:
     - build_cigen
     - cigen_plan
@@ -589,7 +589,7 @@ jobs:
           --job test \
           --base-dir . \
           --modules-digest 2a399793a7cdb1e4 \
-          --definition-digest af43298376d1afb8 \
+          --definition-digest e67d88fbf0b30c05 \
           --matrix "$CIGEN_MATRIX" \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
@@ -673,7 +673,7 @@ jobs:
   test-2:
     runs-on: ubuntu-latest
     container:
-      image: rust:latest
+      image: mirror.gcr.io/library/rust:latest
     needs:
     - build_cigen
     - cigen_plan
@@ -705,7 +705,7 @@ jobs:
           --job test \
           --base-dir . \
           --modules-digest 2a399793a7cdb1e4 \
-          --definition-digest af43298376d1afb8 \
+          --definition-digest e67d88fbf0b30c05 \
           --matrix "$CIGEN_MATRIX" \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
@@ -789,7 +789,7 @@ jobs:
   test-3:
     runs-on: ubuntu-latest
     container:
-      image: rust:latest
+      image: mirror.gcr.io/library/rust:latest
     needs:
     - build_cigen
     - cigen_plan
@@ -821,7 +821,7 @@ jobs:
           --job test \
           --base-dir . \
           --modules-digest 2a399793a7cdb1e4 \
-          --definition-digest af43298376d1afb8 \
+          --definition-digest e67d88fbf0b30c05 \
           --matrix "$CIGEN_MATRIX" \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \

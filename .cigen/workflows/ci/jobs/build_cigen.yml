@@ -1,4 +1,4 @@
-image: rust:latest
+image: mirror.gcr.io/library/rust:latest
 # The toolchain the file pins, and cargo's cache (registry, git dependencies and target/).
 modules:
   - rust
