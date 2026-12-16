@@ -900,7 +900,7 @@ run first leaves the container running either image, so both are looked up.
 - A named build context (`--build-context`, the action's `build-contexts`, compose's `additional_contexts`) replaces
   the `FROM` or `--from` of its name. A `docker-image://` context is looked up by digest. A folder in the project is
   hashed, and a Dockerfile that only copies literal paths from it narrows the hash to those paths, as
-  [inputs](/docs/inputs/) describes (unreleased, on main). A compose `additional_contexts` folder and any other kind (a
+  [inputs](/docs/inputs/#derived-inputs) describes (unreleased, on main). A compose `additional_contexts` folder and any other kind (a
   Git URL, `target:`, `oci-layout://`) run the job every time, and so does `docker buildx bake`, whose targets are in
   bake files cigen doesn't read.
 - A compose file's `image:` entries are looked up as well, and so are the `FROM` of each
