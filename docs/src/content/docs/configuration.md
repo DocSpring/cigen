@@ -450,8 +450,10 @@ facts: `github.event_name`, the branch or tag, a pull request's base branch and 
 - **Patterns:** an expression has no glob matching, so a job's patterns are limited to those it can test exactly:
   `**`, a plain name, `<prefix>/**` and, in `pushes` and `tags`, `<stem>*` with no `/` in the stem (`v*`), each
   perhaps with `!` in front. The last pattern a name matches decides, as in GitHub's own filters. A merge group gives
-  only its full base ref, so `pull_requests` can't use `<stem>*`. GitHub compares names in expressions without regard
-  to case.
+  only its full base ref, so `pull_requests` can't use `<stem>*`.
+- **Case:** names match without regard to case, as GitHub compares strings in expressions that way, and exclusions
+  too. `pushes: ['**', '!main']` leaves the job out on a branch named `Main` as well, which the workflow's own filters
+  would treat as a different branch.
 - **Pull requests:** `pull_requests` covers the pull request's runs and its merge group's, as the workflow's does.
 - **Schedules:** GitHub tells a workflow's schedules apart only by their cron, so a job may name a schedule only
   together with every other schedule that shares its cron.

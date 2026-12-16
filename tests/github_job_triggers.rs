@@ -312,3 +312,22 @@ fn github_refuses_what_an_expression_cant_test() {
     repo.try_generate()
         .unwrap_or_else(|error| panic!("{error}"));
 }
+
+/// GitHub compares strings in an expression without regard to case, unlike its `on:` filters
+/// (STATUS, known problems). A push to `Main` starts the workflow, which takes every branch,
+/// but `preview`'s `!main` leaves it out there too, and the gate counts the skip as explained.
+#[test]
+fn names_match_without_regard_to_case() {
+    let (repo, sha) = fixture("    skip: planner\n");
+    let run = run(
+        &repo,
+        &Event::Push {
+            branch: "Main".into(),
+            sha,
+        },
+        None,
+    );
+    assert_eq!(run.job("preview").result, Outcome::Skipped, "{run}");
+    assert_eq!(run.job("notify").result, Outcome::Success, "{run}");
+    assert_eq!(run.job("cigen_gate").result, Outcome::Success, "{run}");
+}

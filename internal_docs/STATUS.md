@@ -3734,6 +3734,12 @@ create-vite@5.5.2` and `uvx ruff@0.6.9` read as pinned (#715), but the runner re
     changed an image's settings after a pass was recorded, the plan would still find that pass and skip the job without
     starting it, so the change goes unseen until an input changes: the same as any other change to a hosted runner
     image, which cigen doesn't hash.
+71. **A job's `triggers:` on GitHub Actions match names without regard to case.** GitHub's branch and tag filters in
+    `on:` are case-sensitive, but `==` and `startsWith` in an expression aren't, and nothing in an expression compares
+    with case (`src/config/github_job_condition.rs`, #833). So a job with `pushes: ['**', '!main']` is also left out on
+    a push to a branch named `Main`, and the gate counts that skip as explained, like any other left-out job
+    (`tests/github_job_triggers.rs`, `names_match_without_regard_to_case`). A pattern that takes a name takes its other
+    cases too, so the job can also run where the workflow's own filters would differ only in case.
 
 ## Next
 
