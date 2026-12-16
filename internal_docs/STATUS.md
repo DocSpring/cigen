@@ -658,8 +658,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   alone aren't hashed, and an image a `docker build` earlier in the same job tags (`-t`, `--tag`, compared through
   `ImageRef`, in script order: `Walk::built_images`) isn't looked up, as the build's inputs cover it, when the build
   surely ran first (`runs::Order`: top level, first in its list, ending it under errexit or straight before the run
-  with `&&`, in a step with no `if:`, `continue-on-error` or `when:`, counted in `Walk::conditional`)
-  (`tests/step_image_digests.rs`); each image a step's Docker build pulls (`FROM`, `COPY --from`, `RUN --mount`
+  with `&&`, in a step with no `if:`, `continue-on-error` or `when:`, counted in `Walk::conditional`); a run of a
+  name `docker tag` (or `image tag`) gave is hashed as a run of its source, by the same rule (`docker/tags.rs`,
+  `Walk::tags`, #831: a sure tag replaces the name, one that may not have run adds its source beside it, a tag in
+  `$( )` or `sh -c` is one that may not have run, chains follow through, and a later build or tag of the name replaces
+  it) (`tests/step_image_digests.rs`); each image a step's Docker build pulls (`FROM`, `COPY --from`, `RUN --mount`
   `from=`, read by `docker/dockerfile.rs` after joining continued lines and leaving out comments and heredoc bodies;
   an earlier stage's name, a stage number and `scratch` aren't looked up; a variable reads a global `ARG` from the
   build's literal `--build-arg` or the `ARG`'s literal default, and anything else is unhashable, as is a Dockerfile

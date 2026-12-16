@@ -15,7 +15,9 @@
 use std::collections::BTreeSet;
 
 use super::super::Walk;
+use super::Tags;
 use super::parse::{Build, build_in, without_redirections};
+use super::tags;
 use crate::hashing::floating::ImageRef;
 use crate::inputs::paths::{SEPARATORS, UNREADABLE};
 
@@ -257,46 +259,87 @@ impl Walk<'_> {
     pub(in crate::inputs::steps) fn docker_runs(&mut self, tokens: &[String], errexit: bool) {
         let all = self.with_substitutions(tokens);
         // The script's own words, then the text of its `$( )` and `sh -c`, which run somewhere
-        // in it: a build there doesn't count, and a run there counts only earlier steps' builds.
+        // in it: a build or tag there doesn't count, and a run there counts only earlier steps'.
         let (own, inner) = all.split_at(tokens.len());
         let earlier = self.built_images.clone();
+        let earlier_tags = self.tags.clone();
         let mut order = Order::new(errexit && self.conditional == 0);
         let listed = commands(own);
         let last = listed
             .iter()
             .rposition(|(_, words, _)| !words.is_empty())
             .unwrap_or_default();
+        // A tag in `$( )` or `sh -c` may run before any of the script's own runs.
+        for (_, words, _) in commands(inner) {
+            if let Some((src, dst)) = tags::tag_in(&words) {
+                self.tags.record(&src, &dst, false, &mut BTreeSet::new());
+            }
+        }
+        let mut own_tags = Tags::default();
         for (index, (before, words, after)) in listed.into_iter().enumerate() {
             let place = order.place(before, &words);
             let next_only = std::mem::take(&mut order.next_only);
+            let next_tags = std::mem::take(&mut order.next_tags);
+            let counted =
+                place.and_then(|_| order.counts(after, index == last, self.conditional == 0));
             if let Some(Build::Context { tags, .. }) = build_in(&words) {
                 let built =
                     (tags.iter().filter(|tag| is_literal(tag))).filter_map(|tag| same_image(tag));
-                match place.and_then(|_| order.counts(after, index == last, self.conditional == 0))
-                {
-                    Some(Counts::Job) => self.built_images.extend(built),
+                match counted {
+                    Some(Counts::Job) => {
+                        for image in built {
+                            self.tags.sure.remove(&image);
+                            self.built_images.insert(image);
+                        }
+                    }
                     Some(Counts::Next) => order.next_only.extend(built),
                     None => {}
                 }
             }
+            if let Some((src, dst)) = tags::tag_in(&words) {
+                match counted {
+                    Some(Counts::Job) => self.tags.record(&src, &dst, true, &mut self.built_images),
+                    Some(Counts::Next) => {
+                        order
+                            .next_tags
+                            .record(&src, &dst, true, &mut BTreeSet::new())
+                    }
+                    None => self.tags.record(&src, &dst, false, &mut BTreeSet::new()),
+                }
+                own_tags.record(&src, &dst, true, &mut BTreeSet::new());
+            }
             if let Some(found) = image_in(&words) {
                 let built =
-                    |image: &String| self.built_images.contains(image) || next_only.contains(image);
+                    |image: &str| self.built_images.contains(image) || next_only.contains(image);
                 let found = match found {
-                    RunImage::Reference(reference)
-                        if same_image(&reference).is_some_and(|image| built(&image)) =>
-                    {
-                        continue;
+                    RunImage::Reference(reference) => {
+                        let mut tags = self.tags.clone();
+                        tags.sure.extend(next_tags.sure.clone());
+                        tags.resolve(&reference, &built)
                     }
-                    found => found,
+                    found => vec![found],
                 };
-                self.run_image(found);
+                for found in found {
+                    self.run_image(found);
+                }
             }
         }
+        // A run in `$( )` or `sh -c` may come before any of the script's own tags.
+        let mut inner_tags = earlier_tags;
+        for (key, srcs) in own_tags.all_maybe().maybe {
+            inner_tags.maybe.entry(key).or_default().extend(srcs);
+        }
         for (_, words, _) in commands(inner) {
+            if let Some((src, dst)) = tags::tag_in(&words) {
+                inner_tags.record(&src, &dst, false, &mut BTreeSet::new());
+            }
             match image_in(&words) {
-                Some(RunImage::Reference(reference))
-                    if same_image(&reference).is_some_and(|image| earlier.contains(&image)) => {}
+                Some(RunImage::Reference(reference)) => {
+                    let built = |image: &str| earlier.contains(image);
+                    for found in inner_tags.resolve(&reference, &built) {
+                        self.run_image(found);
+                    }
+                }
                 Some(found) => self.run_image(found),
                 None => {}
             }
@@ -323,7 +366,7 @@ impl Walk<'_> {
 
 /// Each command in `tokens`, without its redirections, with the separator before and after it
 /// (`None` at either end).
-fn commands(tokens: &[String]) -> Vec<(Option<&str>, Vec<&str>, Option<&str>)> {
+pub(super) fn commands(tokens: &[String]) -> Vec<(Option<&str>, Vec<&str>, Option<&str>)> {
     let mut found = Vec::new();
     let mut before = None;
     let mut start = 0;
@@ -351,8 +394,11 @@ struct Order {
     lost: bool,
     /// Tags a build just before `&&` made: the next command alone may use them.
     next_only: BTreeSet<String>,
+    /// Names a `docker tag` just before `&&` gave: the next command alone may use them.
+    next_tags: Tags,
 }
 
+#[derive(Clone, Copy)]
 enum Counts {
     /// For every command after it in the job.
     Job,
@@ -374,6 +420,7 @@ impl Order {
             case: 0,
             lost: false,
             next_only: BTreeSet::new(),
+            next_tags: Tags::default(),
         }
     }
 

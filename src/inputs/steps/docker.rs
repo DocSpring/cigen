@@ -24,14 +24,25 @@ mod parse;
 mod routes;
 mod runs;
 mod substitutions;
+mod tags;
 pub(super) use compose::ComposeEnv;
 pub(super) use parse::{Build, builds};
+pub(super) use tags::Tags;
 
 impl Walk<'_> {
     /// The context and Dockerfile of each Docker build in a script's shell words, from each
     /// directory in `dirs` the script may be in when it runs it.
     pub(super) fn docker_builds(&mut self, tokens: &[String], dirs: &BTreeSet<String>) {
         let tokens = self.with_substitutions(tokens);
+        // The script's own tags are read after its builds (`docker_runs`): each counts here as
+        // one that may have run before the build.
+        self.step_tags = Tags::default();
+        for (_, words, _) in runs::commands(&tokens) {
+            if let Some((src, dst)) = tags::tag_in(&words) {
+                self.step_tags
+                    .record(&src, &dst, false, &mut BTreeSet::new());
+            }
+        }
         for build in builds(&tokens) {
             match build {
                 Build::Unreadable(why) => {
@@ -45,6 +56,7 @@ impl Walk<'_> {
                 } => self.docker_context(&context, file.as_deref(), &build_args, dirs, dirs),
             }
         }
+        self.step_tags = Tags::default();
     }
 
     /// `uses: docker/build-push-action`: its `context` and `file`, from the workspace (an action
@@ -265,7 +277,8 @@ mod tests;
 
 impl Walk<'_> {
     /// The images the Dockerfile at `path` pulls, each looked up as a `docker run`'s is, unless
-    /// a build earlier in the job tagged it.
+    /// a build earlier in the job tagged it. A name a `docker tag` gave is followed to its source
+    /// (#831), as a run's is.
     pub(super) fn dockerfile_images(
         &mut self,
         root: &Path,
@@ -284,14 +297,21 @@ impl Walk<'_> {
             self.unplaced.insert(why.clone());
             return;
         }
+        let mut tags = self.tags.clone();
+        for (key, srcs) in self.step_tags.maybe.clone() {
+            tags.maybe.entry(key).or_default().extend(srcs);
+        }
         for found in dockerfile::images(&text, path, build_args) {
-            if let runs::RunImage::Reference(reference) = &found
-                && runs::same_image(reference)
-                    .is_some_and(|image| self.built_images.contains(&image))
-            {
-                continue;
+            let found = match found {
+                runs::RunImage::Reference(reference) => {
+                    let built = |image: &str| self.built_images.contains(image);
+                    tags.resolve(&reference, &built)
+                }
+                found => vec![found],
+            };
+            for found in found {
+                self.run_image(found);
             }
-            self.run_image(found);
         }
     }
 }

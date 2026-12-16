@@ -330,3 +330,38 @@ fn every_compose_file_the_command_merges_is_read_for_images() {
         assert_eq!(when_moves(dir.path(), CI), Moved::Unhashable, "{files:?}");
     }
 }
+
+/// A `FROM` of a name `docker tag` gave builds on the tagged image (#831): the image it names is
+/// looked up. A tag earlier in the same script may or may not have run by the build, so both
+/// images count.
+#[test]
+fn a_from_of_a_retagged_name_follows_the_tag() {
+    let dockerfile = [("app/Dockerfile", "FROM app:test\nRUN make\n")];
+    let dir = repo_for("true", "github");
+    write(
+        dir.path(),
+        "cigen.yml",
+        "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      test:\n        \
+         image: rust:latest\n        inputs: ['src/**']\n        steps:\n          \
+         - run: docker tag example/ci:1.4 app:test\n          - run: docker build app\n",
+    );
+    let earlier = repo("true", &dockerfile);
+    std::fs::copy(
+        dir.path().join("cigen.yml"),
+        earlier.path().join("cigen.yml"),
+    )
+    .unwrap();
+    let status = cigen::git::command(earlier.path())
+        .args(["add", "-A"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(when_moves(earlier.path(), "example/ci:1.4"), Moved::Reruns);
+    assert_eq!(when_moves(earlier.path(), "app:test"), Moved::Same);
+    let same = repo(
+        "docker tag example/ci:1.4 app:test; docker build app",
+        &dockerfile,
+    );
+    assert_eq!(when_moves(same.path(), "example/ci:1.4"), Moved::Reruns);
+    assert_eq!(when_moves(same.path(), "app:test"), Moved::Reruns);
+}

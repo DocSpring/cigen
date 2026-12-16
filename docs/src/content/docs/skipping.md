@@ -881,6 +881,12 @@ runner's `bash -e`) or comes straight before the run with `&&`. Its step has no 
 CircleCI `when:`. A build anywhere else may not run, so the run pulls the tag and cigen looks the tag up. So does a
 build in another job, a build inside `$( )` or a shell's `-c` text, and a build after the run.
 
+A name that `docker tag` gave an image is followed to the image it names (unreleased, on main). After
+`docker tag example/ci:1.4 app:test`, a container started from `app:test` runs `example/ci:1.4`, so the hash covers
+`example/ci:1.4`'s digest and the registry's `app:test` isn't looked up. A chain of tags is followed through, and a
+tag of an image the job built follows the build. The tag counts by the same rule as a build. A tag that may not have
+run first leaves the container running either image, so both are looked up.
+
 - A step's image must be a whole reference cigen can see, and each of the run's options one it knows: an option it
   doesn't know may take the next word as its value or not, so cigen can't tell which word is the image. A variable in
   the reference (`ci:$TAG`) or an option it doesn't know is refused under `strict_inputs`, and runs the job every time
