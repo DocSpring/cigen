@@ -17,6 +17,14 @@ pnpm --dir docs build    # writes docs/dist
   and JSON-LD like the other pages. `bootstrap.md` is the first, and the template for the rest: what the project's CI
   runs, the whole config, the replay estimate with its method and assumptions, what the conversion found, and what
   modules would change.
+- **How a case study words its findings:**
+  - A hole in a project's own CI is "proven" only when it's shown on a real commit, with a link. Otherwise say it's
+    "read from their config", with the commits counted.
+  - Say that a filter can't tell you what it misses, and that `cigen explain` and `cigen unclaimed` can. Never say a
+    project's CI is broken.
+  - Publish our own content only: no issues, pull requests or comments on the project's repositories.
+  - The numbers are ours and reproducible: say what was measured (medians over N runs, a replay of N commits) and show
+    or link the port.
 - **Every page is also served as Markdown** at `/docs/<page>.md`, and `/llms.txt`, `/llms-full.txt` and `/install.md`
   are generated from the same files (`src/pages/`).
 - **`/install.sh`** is the repository's root `install.sh`, copied at build time (`src/lib/install-script.mjs`). Never add
