@@ -41,7 +41,7 @@ impl Walk<'_> {
     /// searching again finds nothing new. What earlier steps left doesn't stop the search, so
     /// each step that leaves it is named where a later step is refused for it (#595), and a
     /// trusted one, whose flag is dropped, doesn't hide the next (#626).
-    fn left_env_file(&self) -> bool {
+    pub(super) fn left_env_file(&self) -> bool {
         self.outside_written.borrow().left.env_file
     }
 

@@ -280,6 +280,9 @@ workflows:
   doesn't get it, and an output an environment variable can't hold (not UTF-8, or a NUL byte) counts as a failure. A
   named output may be at most 64 KiB, since it travels to the job through the plan's job outputs, which GitHub caps
   (1 MB each, and in total per job); an unnamed one hands on only its digest, so it may print up to 1 MiB.
+- A step that starts or pulls an image by the variable (`docker run "example/ci:base-${BASE_TAG}"`) has that image
+  looked up as the command's output fills it in (unreleased, on main). See
+  [moving image tags](/docs/skipping/#moving-image-tags).
 - `timeout` is whole seconds from 1 to 60 (default 5). When it runs out, the command's process group is killed (a child
   that left the group, with `setsid`, survives). The same command with two timeouts is two inputs: each runs on its own,
   so one that times out doesn't change the other.

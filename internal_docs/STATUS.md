@@ -674,7 +674,23 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   context as a download) and each compose service's `image:` (unless `pull_policy`, the last of every file the
   command merges, is `build` or `never`, since compose pulls before it builds) and its `build:`'s Dockerfile
   (`compose/services.rs::images`, over all the command's files at once) are pinned the same way (#808,
-  `tests/build_image_digests.rs`), the same for a compose command's services (`docker compose
+  `tests/build_image_digests.rs`); a build follows `docker tag` names as a run does, a tag in its own script as one that
+  may have run (`Walk::step_tags`); a reference made of the job's named command inputs (`"ci:${BASE_TAG}"`, #806)
+  counts as seen while nothing in the job sets the name again (job env, an earlier step's raw text naming an
+  environment file, the step's raw text holding the name other than expanded): the walk marks it
+  (`docker/command_values.rs`), the strict reader accepts it in a run's image position and as a `--build-arg` value (`strict/proven.rs`; the walk
+  marks build-arg values only, which a `FROM` reads through `dockerfile::expand`), and the
+  hash resolves the job's command inputs before deriving and fills it in (`ImageContext::commands`,
+  `images::fill_in_commands`); `pull`, `push`, `tag` and `manifest inspect` accept any double-quoted reference
+  (`docker/moving.rs`: known options only, the reference count checked), and a pull or tag by a reference cigen can't
+  see makes the job unhashable unless everything after it is harmless (`docker/later_use.rs`, `Walk::unseen_pull`, an
+  allowlist: a moving command by its own name or a literal `echo`, `printf`, `true` or `:`, in the rest of the step,
+  its `$( )` and `sh -c` text, and every later step, which must be a bash or sh run step whose raw text has no
+  substitution, here-document or `&`; a `uses:`, module, command or `background:` step is a use, and so is a
+  background process, or an earlier action with a post step other than checkout's and cache's,
+  `Walk::left_running`); a step that may set variables unseen (`.`, `source`, `eval`, `exec`, a function, `set -a`,
+  a builtin given a computed name: `command_values::may_set_variables`) leaves no command input seen
+  (`tests/unseen_image_pulls.rs`), the same for a compose command's services (`docker compose
   run|up|create|watch|build`, `docker-compose`, `podman compose`, `podman-compose`, `nerdctl compose`, inside `sh -c`
   and `$( )` too: the compose file and its override, which become inputs, and every bind-mount source (short syntax
   split as `-v` is, so a drive's colon stays in the source), build context, Dockerfile, `env_file`, `configs` or

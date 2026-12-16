@@ -48,6 +48,7 @@ impl Walk<'_> {
             if job.module_steps.contains(&index) {
                 // A module's step may restore a cache into the project (#602).
                 self.note_opaque();
+                self.later_opaque_step();
                 continue;
             }
             let value = serde_json::to_value(step)?;
@@ -98,13 +99,30 @@ impl Walk<'_> {
         if crate::inputs::trust::branch(step).is_some() {
             return self.branch(step, &origin, starts);
         }
-        self.as_origin(origin, |walk| walk.value(step, starts))?;
+        self.read_step(step, origin, starts)?;
         match called_command(config, step) {
             Some(name) if !self.reading.iter().any(|reading| reading == name) => {
                 self.command_steps(config, name, calls, starts)
             }
             _ => Ok(()),
         }
+    }
+
+    /// One step, read as data, with what it means after an image pulled by a reference cigen
+    /// can't see (`docker::later_use`, #806) and for a command input's variable in later steps
+    /// (`docker::command_values`).
+    fn read_step(
+        &mut self,
+        step: &Value,
+        origin: crate::inputs::trust::Origin,
+        starts: &Starts,
+    ) -> Result<()> {
+        self.step_text = step.to_string();
+        self.later_step(step);
+        self.as_origin(origin, |walk| walk.value(step, starts))?;
+        self.env_file_mentioned |= crate::inputs::paths::mentions_env_file(&self.step_text);
+        self.note_left_running(step);
+        Ok(())
     }
 
     /// A CircleCI `when:` or `unless:` step (#768): its condition read as the step's, and each
@@ -118,7 +136,7 @@ impl Walk<'_> {
         starts: &Starts,
     ) -> Result<()> {
         let Some((name, steps)) = crate::inputs::trust::branch(step) else {
-            return self.as_origin(origin.clone(), |walk| walk.value(step, starts));
+            return self.read_step(step, origin.clone(), starts);
         };
         let mut rest = step.clone();
         if let Some(body) = rest.get_mut(name).and_then(Value::as_object_mut) {

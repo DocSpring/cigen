@@ -245,7 +245,8 @@ impl Parser<'_> {
             .collect();
         // The workspace root before a path (`"$GITHUB_WORKSPACE"`) is no option.
         // A number as an option's value (`make -j$(nproc)`) is no directory.
-        let known = |index: usize| super::proven::known_place(&words, index, self.readable_logs());
+        let known_here = self.known();
+        let known = |index: usize| super::proven::known_place(&words, index, &known_here);
         let expanding_arg = (words[first + 1..].iter().enumerate()).any(|(index, word)| {
             word.expands
                 && !known(first + 1 + index)
@@ -275,7 +276,7 @@ impl Parser<'_> {
         };
         // A value cigen doesn't see may name a script wherever it stands, except in a command
         // that runs nothing (`expansions`); a proven filter's own arguments are its program text.
-        let unknown = super::proven::unknown(&words, rest, self.readable_logs());
+        let unknown = super::proven::unknown(&words, rest, &self.known());
         if !allowed
             && expansions::names_unseen(&name, &words[first], &unknown, &redirects, filter, &rooted)
         {
