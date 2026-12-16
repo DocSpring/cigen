@@ -56,8 +56,12 @@ workflows:
 const PLACE_JOBS: &str = "#!/bin/sh\ncat placements.txt\n[ ! -e fail ]\n";
 
 fn fixture(placements: &str) -> (FixtureRepo, String) {
+    fixture_with(CONFIG, placements)
+}
+
+fn fixture_with(config: &str, placements: &str) -> (FixtureRepo, String) {
     let repo = FixtureRepo::new();
-    repo.write(".cigen/config.yml", CONFIG)
+    repo.write(".cigen/config.yml", config)
         .write("src/main.txt", "main\n")
         .write("tests/test.txt", "test\n")
         .write("place-jobs", PLACE_JOBS)
@@ -225,4 +229,26 @@ fn every_job_runs_placed_with_skip_cache() {
         log(&report, "watchdog").contains("watching [test]"),
         "{report}"
     );
+}
+
+/// A value YAML 1.1 reads as a boolean (`'no'`, quoted in the generated file) stays quoted in the
+/// config the setup job continues with jobs placed, so CircleCI reads the string, and the plan
+/// that skips passed jobs still works.
+#[test]
+fn a_placed_pipeline_keeps_yaml_11_strings_quoted() {
+    let config = CONFIG.replace(
+        "          - run: { name: Lint, command: echo lint on cloud }",
+        "          - run: { name: Lint, command: 'echo \"lint on cloud, strict=$STRICT\"', environment: { STRICT: 'no' } }",
+    );
+    let (repo, sha) = fixture_with(&config, "test=home\n");
+    let mut sim = simulator(&repo);
+    let report = run(&mut sim, &sha, false);
+    assert!(log(&report, "test").contains("test at home"), "{report}");
+    assert!(
+        log(&report, "lint").contains("lint on cloud, strict=no"),
+        "{report}"
+    );
+    let report = run(&mut sim, &sha, false);
+    assert!(!ran(&report).contains(&"lint".to_string()), "{report}");
+    assert!(!ran(&report).contains(&"test".to_string()), "{report}");
 }
