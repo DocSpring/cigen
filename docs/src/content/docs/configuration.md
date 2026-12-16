@@ -545,13 +545,25 @@ it, its name and `inputs` included.
   name, and a pass under one placement never skips the job under another. Its hash takes in the job's own `needs` as
   well as the form's, so a form that starts sooner and waits for `compile` in a step still reruns after a change only
   `compile` sees.
+- **Choosing:** the setup job runs `command` before it hashes the jobs. Each placed job is hashed as its form and runs
+  in the job's place, under the job's name, so jobs that need it and the gate see no difference. The form's `needs`
+  and `after` decide what it waits for. Every other job runs as written. Pipelines that run every job (`skip_cache`, a
+  schedule, a tag, a commit flag that reruns everything) place jobs too.
+- **Never a failed pipeline:** a command that fails or runs for more than five minutes places nothing. A line that
+  isn't `<job>=<placement>`, names a form the job doesn't have, or places a job twice is ignored. Each case prints a
+  warning in the setup job, and the jobs involved run as written.
+- **`force_default`:** cigen declares this boolean pipeline parameter. A pipeline started with it set to `true` runs
+  every job as written, without running the command.
+- **`when_placed:`** a job with `when_placed: [home]` runs only when some job was placed under `home`, and is left out
+  of the pipeline otherwise (the gate doesn't wait for it). It gets the placed jobs' names, sorted and
+  space-separated, in `CIGEN_PLACED_JOBS`. Use it for a job that watches the placed jobs, or cleans up after them.
 - **What's generated:** each form is a job definition of its own, `<job>__<placement>` (`test__home`), hashed with
-  `cigen hash --job test --placement home`. The setup job doesn't run the command and pick forms yet: that's the next
-  change (#863).
+  `cigen hash --job test --placement home`. It has no workflow entry: the setup job puts it in the job's place.
 - **Refused** (`invalid_placement`): forms without the top-level `placements:`, providers other than CircleCI, a name
   with anything but letters, digits, `_` and `-` (or with `__`), a form whose id is another job's, `steps` on a job
   with modules (their steps would be lost), a `needs` or `after` outside the workflow, a job with `matrix:` or
-  `after_all`, and a `when_placed:` placement no job defines.
+  `after_all`, a form that runs in parallel (its own `parallelism`, or the job's when it doesn't replace `circleci`),
+  a `when_placed:` placement no job defines, and a job that needs or runs after a `when_placed` job.
 
 ## Provider blocks
 

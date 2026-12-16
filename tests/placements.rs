@@ -202,6 +202,16 @@ fn what_a_placed_form_cant_do_is_refused() {
             "        matrix: { x: [a] }\n        placements:\n          home:",
             "which a job with `matrix` can't have yet",
         ),
+        (
+            "resource_class: example/home-runner }",
+            "resource_class: example/home-runner, parallelism: 2 }",
+            "runs in parallel, which a placed form can't do yet",
+        ),
+        (
+            "            circleci: { resource_class: example/home-runner }\n",
+            "",
+            "runs in parallel, which a placed form can't do yet",
+        ),
     ] {
         assert!(CONFIG.contains(from), "{from}");
         let error = error(&CONFIG.replacen(from, to, 1));
@@ -217,5 +227,14 @@ fn what_a_placed_form_cant_do_is_refused() {
     assert!(
         error.contains("waits for placement `away`, but no job has a form under it"),
         "{error}"
+    );
+    let needed = CONFIG.replace(
+        "        needs: [compile]\n",
+        "        needs: [compile, watchdog]\n",
+    ) + "      watchdog:\n        image: cimg/base:current\n        when_placed: [home]\n        steps: [{ run: echo }]\n";
+    let refused = self::error(&needed);
+    assert!(
+        refused.contains("has `watchdog` in its `needs`, which runs only when a job is placed"),
+        "{refused}"
     );
 }

@@ -1,0 +1,228 @@
+//! Placements end to end in mockci (#863): the setup job runs the project's command, and each job
+//! it places runs in its form while the rest run as written. A command that fails or prints
+//! nonsense, or the force parameter, leaves every job in its default form. A `when_placed` job
+//! runs only when a job was placed. Each form skips on its own pass, never on the other's.
+
+mod support;
+
+use cigen_mockci::{CircleciIntegration, Event, Outcome, Simulator};
+use support::fixture_repo::FixtureRepo;
+
+/// `test` and `lint` each have a `home` form (`test` runs on two containers as written, with a
+/// recorder, and on one at home), which the command reads from `placements.txt`.
+/// `watchdog` runs only when a job is placed under `home`.
+const CONFIG: &str = "provider: circleci
+placements:
+  command: ./place-jobs
+  force_default: force_default_form
+workflows:
+  ci:
+    jobs:
+      compile:
+        image: cimg/base:current
+        inputs: ['src/**']
+        steps:
+          - run: { name: Compile, command: cat src/main.txt }
+      test:
+        image: cimg/base:current
+        needs: [compile]
+        inputs: ['tests/**']
+        circleci: { resource_class: large, parallelism: 2 }
+        steps:
+          - run: { name: Test, command: echo test on cloud }
+        placements:
+          home:
+            needs: []
+            circleci: { resource_class: small }
+            steps:
+              - run: { name: Test, command: echo test at home }
+      lint:
+        image: cimg/base:current
+        inputs: ['tests/**']
+        steps:
+          - run: { name: Lint, command: echo lint on cloud }
+        placements:
+          home:
+            steps:
+              - run: { name: Lint, command: echo lint at home }
+      watchdog:
+        image: cimg/base:current
+        when_placed: [home]
+        steps:
+          - run: { name: Watch, command: 'echo \"watching [$CIGEN_PLACED_JOBS]\"' }
+";
+
+/// The command: the lines of `placements.txt`, failing when `fail` exists.
+const PLACE_JOBS: &str = "#!/bin/sh\ncat placements.txt\n[ ! -e fail ]\n";
+
+fn fixture(placements: &str) -> (FixtureRepo, String) {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", CONFIG)
+        .write("src/main.txt", "main\n")
+        .write("tests/test.txt", "test\n")
+        .write("place-jobs", PLACE_JOBS)
+        .write("placements.txt", placements);
+    make_executable(&repo.path().join("place-jobs"));
+    repo.generate();
+    let sha = repo.commit("initial");
+    (repo, sha)
+}
+
+fn make_executable(path: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn simulator(repo: &FixtureRepo) -> Simulator {
+    let mut sim = Simulator::new(repo.path()).expect("start mockci");
+    sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url())
+        .runner_env("CIGEN_RUST_DIST_URL", &support::rust_dist_url())
+        .runner_env("CIGEN_NODE_DIST_URL", &support::node_dist_url())
+        .runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url())
+        .runner_env("CIGEN_ACTION_REFS_FILE", &support::action_refs_url());
+    sim.circleci_integration(CircleciIntegration::GithubApp);
+    sim
+}
+
+fn push(sha: &str) -> Event {
+    Event::Push {
+        branch: "main".into(),
+        sha: sha.into(),
+    }
+}
+
+type Report = cigen_mockci::PipelineReport;
+
+fn run(sim: &mut Simulator, sha: &str, force: bool) -> Report {
+    let mut parameters = serde_json::Map::new();
+    if force {
+        parameters.insert("force_default_form".into(), true.into());
+    }
+    let report = sim
+        .run_circleci_with(&push(sha), parameters)
+        .expect("run the pipeline");
+    assert_eq!(report.job("setup").result, Outcome::Success, "{report}");
+    assert_eq!(
+        report.job("cigen_gate").result,
+        Outcome::Success,
+        "{report}"
+    );
+    report
+}
+
+/// The jobs that ran in the workflow.
+fn ran(report: &Report) -> Vec<String> {
+    report.workflows["ci"].jobs.keys().cloned().collect()
+}
+
+/// Every step log of `job`, joined.
+fn log(report: &Report, job: &str) -> String {
+    (report.job(job).steps.iter())
+        .map(|step| step.log.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// `test` runs in its `home` form and `lint` as written; `watchdog` runs, told `test` was placed.
+#[test]
+fn one_job_runs_at_home_and_one_on_cloud() {
+    let (repo, sha) = fixture("test=home\n");
+    let report = run(&mut simulator(&repo), &sha, false);
+    assert!(log(&report, "test").contains("test at home"), "{report}");
+    assert!(log(&report, "lint").contains("lint on cloud"), "{report}");
+    assert!(
+        log(&report, "watchdog").contains("watching [test]"),
+        "{report}"
+    );
+    // Its recorder ran once per job: the form's pass is recorded under its own hash.
+    assert!(
+        !ran(&report).iter().any(|job| job.contains("__")),
+        "{report}"
+    );
+}
+
+/// Both placed: the watchdog hears both, sorted.
+#[test]
+fn the_watchdog_hears_every_placed_job() {
+    let (repo, sha) = fixture("test=home\nlint=home\n");
+    let report = run(&mut simulator(&repo), &sha, false);
+    assert!(log(&report, "lint").contains("lint at home"), "{report}");
+    assert!(
+        log(&report, "watchdog").contains("watching [lint test]"),
+        "{report}"
+    );
+}
+
+/// The force parameter, a failing command and lines naming no form each leave every job as
+/// written, and the watchdog out, with the gate green.
+#[test]
+fn bad_choices_fall_back_to_the_default_forms() {
+    for (case, placements, fail, force) in [
+        ("forced", "test=home\n", false, true),
+        ("failing command", "test=home\n", true, false),
+        ("nonsense", "test=away\nlint\n=home\n", false, false),
+        ("nothing", "", false, false),
+    ] {
+        let (repo, mut sha) = fixture(placements);
+        if fail {
+            repo.write("fail", "");
+            sha = repo.commit("fail");
+        }
+        let report = run(&mut simulator(&repo), &sha, force);
+        assert!(
+            log(&report, "test").contains("test on cloud"),
+            "{case}: {report}"
+        );
+        assert!(
+            !ran(&report).contains(&"watchdog".to_string()),
+            "{case}: {report}"
+        );
+    }
+}
+
+/// A pass under one placement never skips the job under the other, whichever ran first, and
+/// each form then skips on its own pass.
+#[test]
+fn each_form_skips_only_on_its_own_pass() {
+    for (first, second) in [(false, true), (true, false)] {
+        let (repo, sha) = fixture("test=home\n");
+        let mut sim = simulator(&repo);
+        let wanted = |force: bool| {
+            if force {
+                "test on cloud"
+            } else {
+                "test at home"
+            }
+        };
+        let report = run(&mut sim, &sha, first);
+        assert!(log(&report, "test").contains(wanted(first)), "{report}");
+        // The same inputs under the other placement: the first pass doesn't count.
+        let report = run(&mut sim, &sha, second);
+        assert!(log(&report, "test").contains(wanted(second)), "{report}");
+        for force in [first, second] {
+            let report = run(&mut sim, &sha, force);
+            assert!(!ran(&report).contains(&"test".to_string()), "{report}");
+        }
+    }
+}
+
+/// With `skip_cache`, every job runs, and the placed ones still in their forms.
+#[test]
+fn every_job_runs_placed_with_skip_cache() {
+    let (repo, sha) = fixture("test=home\n");
+    let mut sim = simulator(&repo);
+    run(&mut sim, &sha, false);
+    let mut parameters = serde_json::Map::new();
+    parameters.insert("skip_cache".into(), true.into());
+    let report = sim.run_circleci_with(&push(&sha), parameters).unwrap();
+    assert_eq!(
+        report.job("cigen_gate").result,
+        Outcome::Success,
+        "{report}"
+    );
+    assert!(log(&report, "test").contains("test at home"), "{report}");
+    assert!(
+        log(&report, "watchdog").contains("watching [test]"),
+        "{report}"
+    );
+}
