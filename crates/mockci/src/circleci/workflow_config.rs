@@ -1,5 +1,5 @@
-//! A workflow in a CircleCI config: its `when` and its jobs with `requires`, `name` and branch
-//! and tag filters.
+//! A workflow in a CircleCI config: its `when` and its jobs with `requires`, `name`, branch and
+//! tag filters, and `type: approval`.
 
 use super::config::{Requirement, Workflow, WorkflowJob, as_mapping};
 use super::tag_filter::TagFilter;
@@ -23,6 +23,7 @@ pub fn workflow(body: &Yaml) -> Result<Workflow> {
                 branches_only: Vec::new(),
                 branches_ignore: Vec::new(),
                 tags: None,
+                approval: false,
             }),
             Yaml::Mapping(single) if single.len() == 1 => {
                 let (job, settings) = single.iter().next().unwrap();
@@ -40,7 +41,16 @@ pub fn workflow(body: &Yaml) -> Result<Workflow> {
 
 fn workflow_job(job: String, settings: &Yaml) -> Result<WorkflowJob> {
     let settings = as_mapping(settings, "a workflow job's settings")?;
-    check_keys(settings, &["requires", "name", "filters"], "workflow job")?;
+    check_keys(
+        settings,
+        &["requires", "name", "filters", "type"],
+        "workflow job",
+    )?;
+    let approval = match optional_scalar(settings, "type")?.as_deref() {
+        None => false,
+        Some("approval") => true,
+        Some(other) => bail!("`type` must be `approval`, found `{other}`"),
+    };
     let requires = match settings.get("requires") {
         None => Vec::new(),
         Some(Yaml::Sequence(items)) => items.iter().map(requirement).collect::<Result<_>>()?,
@@ -73,6 +83,7 @@ fn workflow_job(job: String, settings: &Yaml) -> Result<WorkflowJob> {
         branches_only: only,
         branches_ignore: ignore,
         tags,
+        approval,
     })
 }
 

@@ -12,7 +12,7 @@ use support::fixture_repo::FixtureRepo;
 const CONFIG: &str = "provider: circleci\nworkflows:\n  ci:\n    jobs:\n      hold:\n        \
     circleci: { type: approval }\n      smoke:\n        image: cimg/base:current\n        \
     needs: [hold]\n        steps: [{ run: ./smoke }]\n      migrate:\n        \
-    image: cimg/base:current\n        needs: [hold]\n        steps: [{ run: ./migrate }]\n      \
+    image: cimg/base:current\n        needs: [hold]\n        inputs: ['db/**']\n        steps: [{ run: ./migrate }]\n      \
     deploy:\n        image: cimg/base:current\n        after: [migrate]\n        \
     steps: [{ run: ./deploy }]\n";
 
@@ -59,4 +59,15 @@ fn needing_the_approval_itself_is_accepted() {
     );
     let (ok, out) = run(&config, &["validate"]);
     assert!(ok, "{out}");
+}
+
+/// A `migrate` with no inputs never skips on a pass, so the plan never leaves `hold` out while
+/// `deploy` runs: when `migrate` runs, `deploy` waits for it and so for `hold` (#839).
+#[test]
+fn an_after_job_that_never_skips_may_have_an_approval_upstream() {
+    let config = CONFIG.replace("        inputs: ['db/**']\n", "");
+    for args in [&["generate"][..], &["validate"][..]] {
+        let (ok, out) = run(&config, args);
+        assert!(ok, "{args:?} failed: {out}");
+    }
 }

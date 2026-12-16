@@ -226,15 +226,16 @@ fn explain_shows_what_after_all_added() {
 #[test]
 fn an_approval_reached_through_an_added_job_names_after_all_in_the_help() {
     // `passed` waits for `deploy_prod`, which `after_all` added, and `deploy_prod` waits for an
-    // approval: the help can't say to move a job out of an `after` the user never wrote.
+    // approval: the help can't say to move a job out of an `after` the user never wrote. Each has
+    // inputs, so `deploy_prod` can skip on a pass while `passed` runs (#839).
     let repo = FixtureRepo::new();
     repo.write(
         ".cigen/config.yml",
         "provider: circleci\nworkflows:\n  ci:\n    jobs:\n      \
-         lint:\n        image: cimg/base:current\n        steps: [{ run: ./lint }]\n      \
+         lint:\n        image: cimg/base:current\n        inputs: ['src/**']\n        steps: [{ run: ./lint }]\n      \
          passed:\n        image: cimg/base:current\n        after_all: true\n        steps: [{ run: ./notify }]\n      \
          hold_prod:\n        circleci: { type: approval }\n        needs: [lint]\n      \
-         deploy_prod:\n        image: cimg/base:current\n        needs: [hold_prod]\n        steps: [{ run: ./deploy }]\n",
+         deploy_prod:\n        image: cimg/base:current\n        needs: [hold_prod]\n        inputs: ['deploy/**']\n        steps: [{ run: ./deploy }]\n",
     );
     repo.commit("initial");
     let output = support::cigen()

@@ -7,10 +7,15 @@ use std::collections::{BTreeMap, BTreeSet};
 /// hand). An approval upstream of a job that stays, reached through a job that leaves (only an
 /// `after` edge lets a staying job reach one) and then through any jobs, stays too, and that
 /// job comes to require it directly: otherwise the job would run unapproved. Returns the requires each job gains.
+///
+/// A job in `off` leaves because the pipeline leaves it out (`triggers:`, `changed_from_main`), not
+/// because it passed: the walk never goes through one, since what's above it holds back only the
+/// jobs that aren't in this pipeline (#839). A staying job reaches one only through `after`.
 pub fn kept(
     names: &BTreeSet<String>,
     approvals: &BTreeSet<String>,
     requires_of: &BTreeMap<String, Vec<String>>,
+    off: &BTreeSet<String>,
     leaving: &mut BTreeSet<String>,
 ) -> BTreeMap<String, BTreeSet<String>> {
     let mut gained: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -19,11 +24,11 @@ pub fn kept(
             .get(job)
             .into_iter()
             .flatten()
-            .filter(|required| leaving.contains(*required))
+            .filter(|required| leaving.contains(*required) && !off.contains(*required))
             .collect();
         let mut seen = BTreeSet::new();
         while let Some(id) = queue.pop() {
-            if !seen.insert(id) {
+            if off.contains(id) || !seen.insert(id) {
                 continue;
             }
             if approvals.contains(id) {

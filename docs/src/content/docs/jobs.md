@@ -484,6 +484,12 @@ the job doesn't need itself (`after_approval`): when the job runs and the `after
 out with it, and the job would run unapproved. Add the approval to the job's `needs`, or move the `after` job to
 `needs`. An approval in `after` itself still holds the job back: it's never left out while the job runs.
 
+An `after` job that never skips on a pass (it has no inputs, for example) may have an approval upstream (unreleased, on
+main). The plan never leaves that approval out because the `after` job skipped. A pipeline whose `triggers:` leave out
+the `after` job and its approval runs the job without them, and so does one where `changed_from_main` leaves them out.
+In any other pipeline the job waits for the `after` job, and so for the approval. An approval in `after` that the
+pipeline leaves out doesn't hold the job back either.
+
 What cigen can't see stays your responsibility: a reusable workflow's own steps, an action that caches or downloads
 inside itself (`Swatinem/rust-cache` with a shared key, a remote build cache), or a script that fetches another job's
 artifacts through the API. If `build` does take something from a job in its `after`, that job can skip while `build`

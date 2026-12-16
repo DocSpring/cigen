@@ -41,7 +41,7 @@ pub fn upstream_layers(ordered: &[&WorkflowJob], entry: &WorkflowJob, dir: &Path
     let upstream = upstream_of(ordered, entry);
     ordered
         .iter()
-        .filter(|job| upstream.contains(&job.name))
+        .filter(|job| upstream.contains(&job.name) && !job.approval)
         .map(|job| Layer {
             job: job.name.clone(),
             dir: dir.join(&job.name),

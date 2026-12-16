@@ -188,8 +188,10 @@ pub fn plan_with_off(
         }
         // An approval in a job's `after` still holds that job back: it passes nothing on, but
         // leaving it out would run the job unapproved.
+        // One the pipeline leaves out (`off`: its `triggers:` or `changed_from_main`) isn't there to
+        // hold anything back (#839).
         for (job, required) in &order_only {
-            if approvals.contains(required) {
+            if approvals.contains(required) && !off.contains(required) {
                 dependents
                     .entry(required.clone())
                     .or_default()
@@ -232,7 +234,7 @@ pub fn plan_with_off(
             leaving.remove(&job);
         }
     }
-    let gained = approvals::kept(&names, &approvals, &requires_of, &mut leaving);
+    let gained = approvals::kept(&names, &approvals, &requires_of, &off, &mut leaving);
     let (mut dropped_approvals, mut skipped): (BTreeSet<String>, BTreeSet<String>) = leaving
         .iter()
         .cloned()
