@@ -13,6 +13,8 @@ pub(in crate::inputs::steps) enum Build {
         file: Option<String>,
         /// The names it tags the image with (`-t`, `--tag`), as written.
         tags: Vec<String>,
+        /// Its `--build-arg`s, which the Dockerfile's `FROM` can read.
+        build_args: super::dockerfile::BuildArgs,
     },
     /// A build cigen can't read, and why.
     Unreadable(String),
@@ -135,6 +137,7 @@ fn bake(program: &str) -> Build {
 fn build(program: &str, args: &[&str]) -> Build {
     let mut file = None;
     let mut tags = Vec::new();
+    let mut build_args = super::dockerfile::BuildArgs::default();
     let mut positional = Vec::new();
     let mut options = true;
     let mut index = 0;
@@ -146,16 +149,27 @@ fn build(program: &str, args: &[&str]) -> Build {
         }
         if arg == "--" {
             options = false;
-        } else if arg == "--build-context" || arg.starts_with("--build-context=") {
-            return Build::Unreadable(format!(
-                "`{program} build --build-context`, another build context, which cigen doesn't follow"
-            ));
+        } else if arg == "--build-context" {
+            let Some(value) = args.get(index) else {
+                return Build::Unreadable(format!("`{program} build {arg}` with no context"));
+            };
+            build_args.add_context(value);
+            index += 1;
+        } else if let Some(value) = arg.strip_prefix("--build-context=") {
+            build_args.add_context(value);
         } else if arg == "-f" || arg == "--file" {
             let Some(value) = args.get(index) else {
                 return Build::Unreadable(format!("`{program} build {arg}` with no Dockerfile"));
             };
             file = Some(value.to_string());
             index += 1;
+        } else if arg == "--build-arg" {
+            if let Some(value) = args.get(index) {
+                build_args.add_arg(value);
+            }
+            index += 1;
+        } else if let Some(value) = arg.strip_prefix("--build-arg=") {
+            build_args.add_arg(value);
         } else if arg == "-t" || arg == "--tag" {
             tags.extend(args.get(index).map(|tag| tag.to_string()));
             index += 1;
@@ -184,6 +198,7 @@ fn build(program: &str, args: &[&str]) -> Build {
             context: context.to_string(),
             file,
             tags,
+            build_args,
         },
         _ => Build::Unreadable(format!(
             "`{program} build` with {} words where one build context belongs",

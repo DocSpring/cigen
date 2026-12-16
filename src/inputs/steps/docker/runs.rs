@@ -9,8 +9,8 @@
 //! would leave the image out. A run cigen can't read this way, and a reference with a value
 //! cigen can't see (`ci:$TAG`), make the job always run, and strict reading refuses them.
 //!
-//! Not read yet: the `FROM` of a Dockerfile a step builds, a compose file's `image:` entries, and
-//! an image a script the step runs starts (STATUS.md).
+//! The `FROM` of a Dockerfile a step builds is read in `dockerfile.rs`, and a compose file's
+//! `image:` entries in `compose`. Not read: an image a script the step runs starts (STATUS.md).
 
 use std::collections::BTreeSet;
 
@@ -156,7 +156,7 @@ fn run_images(tokens: &[String]) -> Vec<RunImage> {
 /// `reference` as one name for the image whatever way it's written (`app` is
 /// `registry-1.docker.io/library/app:latest`), or `None` for a digest or a name Docker wouldn't
 /// read.
-fn same_image(reference: &str) -> Option<String> {
+pub(super) fn same_image(reference: &str) -> Option<String> {
     let image = ImageRef::parse(reference).ok()??;
     Some(format!("{}/{}:{}", image.registry, image.name, image.tag))
 }
@@ -303,7 +303,7 @@ impl Walk<'_> {
         }
     }
 
-    fn run_image(&mut self, found: RunImage) {
+    pub(super) fn run_image(&mut self, found: RunImage) {
         match found {
             RunImage::Reference(reference) if is_literal(&reference) => {
                 self.images.insert(reference);

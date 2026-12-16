@@ -7,10 +7,12 @@
 //! (`mounts`). The job always runs when cigen can't tell which file compose reads (`-f` that isn't
 //! a literal, `--project-directory`, `COMPOSE_FILE` set where cigen can't read its value), can't
 //! find or parse it, or can't place a path it names (a variable, `extends`, `include`, a remote
-//! build context). Named volumes, tmpfs and images hold nothing of the commit's.
+//! build context). Named volumes and tmpfs hold nothing of the commit's. The images its services
+//! pull, and those their builds' Dockerfiles pull, are looked up by digest (#808).
 
 use super::super::Walk;
 use super::mounts::Mount;
+use super::runs::RunImage;
 use crate::inputs::paths::resolve_each;
 use command::{Compose, composes};
 use serde_yaml::Value;
@@ -112,8 +114,14 @@ impl Walk<'_> {
                     .map_or("", |(dir, _)| dir)
                     .to_string();
                 self.compose_env_files(root, dir, &project, &env_files);
+                // Every file compose merges, read together for images: a `pull_policy` in an
+                // override applies to the `image:` in the file before it.
+                let mut documents = Vec::new();
                 for file in &files {
-                    self.compose_file(root, file, &project);
+                    documents.extend(self.compose_file(root, file, &project));
+                }
+                if documents.len() == files.len() {
+                    self.compose_images(root, &documents, &project);
                 }
                 let from = BTreeSet::from([project.clone()]);
                 for mount in &mounts {
@@ -162,17 +170,18 @@ impl Walk<'_> {
     }
 
     /// Compose file `file`, and every project file it gives a service, from folder `project`.
-    fn compose_file(&mut self, root: &Path, file: &str, project: &str) {
+    /// Gives the parsed file, or none when cigen can't follow it (the job then always runs).
+    fn compose_file(&mut self, root: &Path, file: &str, project: &str) -> Option<Value> {
         let text = match crate::tree::read_to_string(root, Path::new(file)) {
             Ok(Some(text)) => text,
             Ok(None) => {
                 self.unplaced
                     .insert(format!("`{file}`, a compose file cigen can't find"));
-                return;
+                return None;
             }
             Err(error) => {
                 self.unplaced.insert(format!("`{file}`: {error}"));
-                return;
+                return None;
             }
         };
         let counted = self
@@ -185,14 +194,14 @@ impl Walk<'_> {
                 self.unplaced.insert(format!(
                     "`{file}`, a compose file cigen can't parse: {error}"
                 ));
-                return;
+                return None;
             }
         };
         let sources = match services::sources(&document) {
             Ok(sources) => sources,
             Err(why) => {
                 self.unplaced.insert(format!("`{file}`: {why}"));
-                return;
+                return None;
             }
         };
         // Compose reads a relative source from the project directory; an absolute or home one
@@ -200,6 +209,35 @@ impl Walk<'_> {
         let from = BTreeSet::from([project.to_string()]);
         for source in sources {
             self.mount_source(&source, &from);
+        }
+        Some(document)
+    }
+
+    /// The images the services of a compose command's files (`documents`) pull, and those their
+    /// builds' Dockerfiles pull, from folder `project`.
+    fn compose_images(&mut self, root: &Path, documents: &[Value], project: &str) {
+        let images = match services::images(documents) {
+            Ok(images) => images,
+            Err(why) => {
+                self.unplaced.insert(format!("a compose file: {why}"));
+                return;
+            }
+        };
+        for image in images {
+            match image {
+                services::Image::Pulled(reference) => {
+                    self.run_image(RunImage::Reference(reference))
+                }
+                services::Image::Built { dockerfile, args } => {
+                    // A path with a variable is refused with the build's other paths.
+                    if dockerfile.contains('$') {
+                        continue;
+                    }
+                    for path in resolve_each(project, &dockerfile) {
+                        self.dockerfile_images(root, &path, &args);
+                    }
+                }
+            }
         }
     }
 }
