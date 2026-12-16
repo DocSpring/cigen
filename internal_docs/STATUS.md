@@ -871,7 +871,16 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   is pruned (#718). The playwright module's browser cache was measured faster than a download in 29 of 32 GitHub jobs,
   so it stays.
 - **Local clone** (`local_clone:`, `src/schema/local_clone.rs`, `src/config/local_clone.rs`,
-  `plugins/provider-github/src/job/local_clone.rs`): GitHub only. On a self-hosted Linux runner, "Prepare local clone"
+  `src/local_clone_scripts.rs`, `plugins/provider-github/src/job/local_clone.rs`,
+  `plugins/provider-circleci/src/local_clone.rs`): GitHub and CircleCI (#873, unreleased), and a placed form's key,
+  replacing the job's (`placed_job`; `check` reads each form's setting too). The scripts are GitHub's,
+  in `src/local_clone_scripts.rs`; CircleCI's swap the fragments that name the host (`CIRCLECI_PREPARE_SWAPS`: SSH
+  fetches from `$CIRCLE_REPOSITORY_URL` after the checkout's keyscans, `uname` for the Linux check, a fork's pull
+  request (`CIRCLE_PR_REPONAME`) skipping, the working directory, `ERROR:` lines for annotations), each asserted to
+  occur once. On CircleCI they're two commands, `cigen_local_clone_prepare` and `cigen_local_clone_verify`, written
+  only when a job uses them, around the job's checkout; Prepare's command can't fail the step
+  (`tests/local_clone_circleci.rs` runs them with cigen's shallow checkout against real git). On GitHub: on a
+  self-hosted Linux runner, "Prepare local clone"
   updates a bare mirror (`<path>/<owner>/<repository>.git`) under `flock -w`, each fetch under `timeout`, and links the
   workspace's `.git` to its objects through `objects/info/alternates`. It skips `pull_request_target` and every event
   about a fork's pull request, runs git with no hooks or `fsmonitor`, rewrites the mirror's config under the lock,

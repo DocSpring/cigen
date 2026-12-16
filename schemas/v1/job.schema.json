@@ -100,7 +100,7 @@
       "$ref": "#/$defs/InputList"
     },
     "local_clone": {
-      "description": "On a self-hosted GitHub runner, the folder of mirrors the checkout borrows objects from:\nchanges the workflow's and the project's `local_clone` key by key (`false` turns it off)",
+      "description": "On a self-hosted runner, the folder of mirrors the checkout borrows objects from:\nchanges the workflow's and the project's `local_clone` key by key (`false` turns it off)",
       "anyOf": [
         {
           "$ref": "#/$defs/LocalCloneSetting"
@@ -1070,6 +1070,17 @@
           "additionalProperties": {
             "$ref": "#/$defs/PassedOnValue"
           }
+        },
+        "local_clone": {
+          "description": "The mirrors this form's checkout borrows objects from (`local_clone:`), or `false`, in place\nof the job's own: a form on a self-hosted runner can use a folder there that the job's other\nforms' machines don't have",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocalCloneSetting"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "needs": {
           "description": "The jobs this form needs in place of the job's own. Its hash still takes in the job's own\nneeds too, so a change only they see reruns it",

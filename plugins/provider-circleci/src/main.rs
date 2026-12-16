@@ -20,6 +20,7 @@ mod heredoc;
 mod install;
 mod job;
 mod job_keys;
+mod local_clone;
 mod main_config;
 mod options;
 mod outputs;

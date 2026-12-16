@@ -25,10 +25,13 @@ pub(crate) fn convert_job(
     }
 
     let mut map = job_settings(job, context)?;
-    let mut steps = vec![build_checkout_invocation(&job_checkout(
-        job,
-        &context.checkout,
-    )?)];
+    let checkout = job_checkout(job, &context.checkout)?;
+    // The local clone's Prepare and Verify go around the checkout (`local_clone:`)
+    let mut steps: Vec<Value> = crate::local_clone::prepare_step(job, &checkout)
+        .into_iter()
+        .collect();
+    steps.push(build_checkout_invocation(&checkout));
+    steps.extend(crate::local_clone::verify_step(job));
     steps.extend(crate::outputs::receive_steps(job, context)?);
     let planned = records_itself(job, context)?;
     let saves_outputs = crate::outputs::saves_outputs(job, context)?;
