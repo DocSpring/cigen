@@ -67,6 +67,8 @@ workflows:
 | `runner_platform`   | GitHub only: the platform of a `runs-on` cigen can't resolve. See [`image`](#image).                                                                                                                                             |
 | `github`            | Job keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`.                                                                                                                              |
 | `circleci`          | Job keys passed to CircleCI untouched: `resource_class`, `parallelism`, `parameters`.                                                                                                                                            |
+| `placements`        | CircleCI only: the job's other forms, by placement name, each with its own `needs`, `after`, `steps` or `circleci` (unreleased, on main). See [placements](/docs/configuration/#placements).                                     |
+| `when_placed`       | CircleCI only: run the job only when the setup job placed a job under one of these placements (unreleased, on main). See [placements](/docs/configuration/#placements).                                                          |
 | `extends`           | [Templates](#templates) whose settings the job starts from: one name or a list.                                                                                                                                                  |
 
 Any other key is an error that says what to write instead.

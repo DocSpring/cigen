@@ -13,13 +13,17 @@
 //! producer skip). It unpacks them and checks every output before its own steps, failing with
 //! the likely cause and the fix when one is missing: never a silent rebuild.
 //!
-//! An entry's version hashes its paths and the compression method, so the producer and each job
-//! that restores it run where the planner does: on a Linux runner, not in a container (whose tar
-//! may lack zstd). Anything else records through the gate, or keeps the producer running.
+//! An entry's version hashes its paths and the compression method, so the producer runs where the
+//! planner does: on a Linux runner, not in a container (whose tar may lack zstd). A job that
+//! restores it runs there too, or on a GitHub-hosted Windows or macOS runner outside a container
+//! (`cigen::planning::restored::unpacks_on`), whose images all have zstd. A Windows job restores
+//! with `enableCrossOsArchive` and reads the tar where it lands; a macOS job unpacks with `gtar`.
+//! Both inline their steps, so a Linux job's steps are the same as before. Anything else records
+//! through the gate, or the producer runs whenever the job does.
 
 use super::{PASSED, PLAN_JOB, Planning, pass_key};
 use cigen::github_events::recording_event;
-use cigen::planning::restored::Graph;
+use cigen::planning::restored::{Graph, Unpacker, unpacks_on};
 use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
@@ -87,7 +91,12 @@ impl<'a> Planning<'a> {
     /// (`outputs_action.rs`), as the java module runs its actions.
     pub(crate) fn restore_steps(&self, job: &JobDefinition, in_container: bool) -> Vec<Mapping> {
         let restored = self.restored(job);
-        let scripts = crate::scripts::step_scripts(job);
+        let unpacker = unpacks_on(job).unwrap_or(Unpacker::Linux);
+        // The shared files are Linux's: a Windows or macOS job inlines its own dialect.
+        let scripts = match unpacker {
+            Unpacker::Linux => crate::scripts::step_scripts(job),
+            Unpacker::Windows | Unpacker::MacOs => crate::scripts::StepScripts::Inline,
+        };
         let mut steps = Vec::new();
         for producer in self.receives(job) {
             let name = &producer.id;
@@ -143,7 +152,10 @@ impl<'a> Planning<'a> {
             );
             clear.insert("env".into(), Value::Mapping(env));
             // One `rm -f`: shorter inline than a checked shared file.
-            clear.insert("run".into(), super::restore_scripts::clear().into());
+            clear.insert(
+                "run".into(),
+                super::restore_scripts::clear_on(unpacker).into(),
+            );
             clear.insert("shell".into(), "bash".into());
             steps.push(clear);
 
@@ -166,6 +178,11 @@ impl<'a> Planning<'a> {
                 let mut with = Mapping::new();
                 with.insert("path".into(), Value::String(entry_path(name)));
                 with.insert("key".into(), Value::String(matched.clone()));
+                // The entry is a Linux runner's, which a Windows runner's restore finds only
+                // with this (its version adds `windows-only` otherwise).
+                if unpacker == Unpacker::Windows {
+                    with.insert("enableCrossOsArchive".into(), Value::Bool(true));
+                }
                 let mut restore = Mapping::new();
                 restore.insert(
                     "name".into(),
@@ -220,7 +237,7 @@ impl<'a> Planning<'a> {
                 "run".into(),
                 Value::String(super::restore_scripts::run(
                     super::restore_scripts::UNPACK_SCRIPT,
-                    super::restore_scripts::unpack(),
+                    super::restore_scripts::unpack_on(unpacker),
                     scripts,
                 )),
             );

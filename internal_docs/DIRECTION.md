@@ -525,8 +525,8 @@ them, and cigen builds the same design on each provider's own cache, never a cac
   problem 17).
 - **Replay** models it (done: `src/planning/restored.rs`), so a producer whose dependents only take its `artifacts:`
   can skip in the count.
-- **Next: Windows and macOS consumers.** Today only a Linux job restores (`restored::caches_like_planner`), so a
-  Windows job that needs a Linux build makes the build run. A probe settled what blocks the others
+- **Windows and macOS consumers (built, #861).** Before #861 only a Linux job restored, so a Windows job that
+  needed a Linux build made the build run. A probe settled what blocks the others
   ([run](https://github.com/cigen-dev/restore-crossos-probe/actions/runs/48988951458)): the `~/.cache/cigen/outputs`
   entry a Linux producer saves restores on `windows-latest`, `windows-2022` and `macos-latest` with the same version
   (every image has zstd), once a Windows restore sets `enableCrossOsArchive: true`. `actions/cache` stores paths
@@ -537,9 +537,9 @@ them, and cigen builds the same design on each provider's own cache, never a cac
   one restores with `enableCrossOsArchive`, and its unpack reads the tar from that path, through `cygpath -u` (GNU
   tar reads `D:` as a remote host), as it must the run artifact's `$RUNNER_TEMP`. On macOS, whose `tar` is bsdtar
   without `--skip-old-files`, it unpacks with `gtar`. The producer must be on a GitHub-hosted Linux runner, whose
-  workspace is three folders under its home: anywhere else the tar lands elsewhere and the unpack fails with "its
-  cache entry is gone", never a silent rebuild. Tests: a producer that isn't on a hosted Linux runner fails closed, and
-  macOS unpacks with `gtar`.
+  workspace is three folders under its home: anywhere else the tar lands elsewhere. cigen sees both runners when it
+  generates, so for such a pair the producer runs whenever the job does and `cigen generate` warns; the unpack still
+  fails with "its cache entry is gone" as the backstop, never a silent rebuild.
 
 Tests (as for every skip change): evict the producer's entry and assert the producer runs; store an entry without one
 output and assert the dependent fails with the message; change an input and assert the producer runs.
@@ -1639,8 +1639,8 @@ Next, in this order of weight (the pillars in "What cigen is"):
 2. **Other complex projects.** Convert large public projects' CI (monorepos, matrices, several languages) and measure
    the config saved, alongside the minutes. A module that's missing (Python, #310) comes before more skipping work.
 3. **Restoring a skipped producer's outputs**: the largest cap on skipping after Windows. Built on GitHub's cache
-   (STATUS.md known problem 17 has its limits), and counted by `cigen replay` and the local `cigen plan`. Next on
-   CircleCI. See "Restoring a skipped producer's outputs" for the design.
+   (STATUS.md known problem 17 has its limits), with Windows and macOS consumers too (#861), and counted by
+   `cigen replay` and the local `cigen plan`. Next on CircleCI. See "Restoring a skipped producer's outputs" for the design.
 4. **Fast defaults.** Efficient checkouts for every generated job (done: STATUS "Checkouts"); the self-hosted runner
    local clone (done: STATUS "Local clone", and [the guide](../docs/src/content/docs/local-clone.md)); module caches
    reviewed against current best practice (reviewed in [MODULE_CACHES.md](MODULE_CACHES.md): the rust module's CircleCI

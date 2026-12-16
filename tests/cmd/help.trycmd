@@ -134,6 +134,8 @@ Options:
           The job's definition digest when its CI config was generated. When the config now gives another, the workflow is older than the config: the job's hash is a value used once, so it runs and records no pass a later run uses, with a warning to regenerate (#671)
       --matrix <MATRIX>
           The job's matrix entry as JSON, for a job that runs a matrix: GitHub's own (`${{ toJSON(matrix) }}`) or a cigen `matrix:`, whose job is then hashed as that entry's instance runs it. It goes into the hash, so each entry has its own hash and pass marker
+      --placement <PLACEMENT>
+          The placement whose form of the job to hash (its `placements:`, #863). Each form has a hash, and so a pass, of its own
       --pipeline-value <NAME=VALUE>
           A pipeline value, as CircleCI filled it in (`pipeline.parameters.suite=quick`). The first `=` ends the name; the value is the rest, whatever it holds
       --uses-pipeline-value <JOB=NAME>
@@ -148,10 +150,10 @@ Options:
           As `--expect`, for the hash `--unit-output` writes: the planner hashes a matrix job without an entry
       --node-releases <NODE_RELEASES>
           The Node releases the planner resolved this job's loose Node versions to, as JSON (`{"22": "v22.12.0"}`). The job hashes and installs those rather than a release published since. Empty means no plan
-      --rust-channels <RUST_CHANNELS>
-          The checksums the planner resolved this job's Rust channels to, as JSON (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so only the plan needs to reach the dist server. Empty means no plan. Without it, `--job` reads `CIGEN_RUST_CHANNELS`
   -v, --verbose...
           Enable verbose output (use -vv for debug output)
+      --rust-channels <RUST_CHANNELS>
+          The checksums the planner resolved this job's Rust channels to, as JSON (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so only the plan needs to reach the dist server. Empty means no plan. Without it, `--job` reads `CIGEN_RUST_CHANNELS`
       --export-env <EXPORT_ENV>
           Give the job's later steps each of its command inputs with `name:` as that environment variable, holding the output its hash covers less one trailing newline (empty when the command failed): `github` appends them to `$GITHUB_ENV`, `bash` exports them in `$BASH_ENV` (CircleCI) [possible values: github, bash]
       --toolchains <FILE>
@@ -213,6 +215,18 @@ Options:
           The directory `cigen flags` wrote: the jobs its `off` lists are left out
       --output <FILE>
           Where to write the planned config
+      --circleci-place <FILE>
+          Run `--place-command` and write the jobs it places under one of their `--form`s to this file, one `<job>=<placement>` a line (#863). A command that fails places nothing
+      --place-command <COMMAND>
+          The command that prints a `<job>=<placement>` line for each job it places
+      --placements <FILE>
+          The jobs `--circleci-place` placed: each is hashed as, and continues with, its form
+      --form <JOB=PLACEMENT[@DIGEST]:REQUIRES>
+          A job's form under a placement: `<job>=<placement>[@<definition digest>]:<requires>`
+  -v, --verbose...
+          Enable verbose output (use -vv for debug output)
+      --when-placed <JOB=PLACEMENTS>
+          A job that runs only when some job was placed under one of these placements (`<job>=<placement>,...`): left out otherwise
       --github-hashes
           Write each `--github-job`'s hash to $GITHUB_OUTPUT as `hash_<name>`
       --github-decide
@@ -221,8 +235,6 @@ Options:
           Write `run_id` and `artifact` to $GITHUB_OUTPUT for the merge group run that tested this commit and may stand for it, if there is one (nothing otherwise): its token comes from `CIGEN_GITHUB_TOKEN`
       --queue-passes <FILE>
           With `--github-decide` on a push: the merge group's passes file (`<job> <hash>` lines). A job whose line holds the hash given with `--hash` skips; a missing file is no passes
-  -v, --verbose...
-          Enable verbose output (use -vv for debug output)
       --queue-run <QUEUE_RUN>
           The run the passes file came from, for the plan's reasons [default: ]
       --github-job <NAME[#KEY][:ID][=DIGEST][@DEFINITION]>

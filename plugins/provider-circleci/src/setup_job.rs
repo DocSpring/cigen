@@ -41,6 +41,10 @@ pub(crate) fn build_setup_job(
     {
         steps.push(build_self_check_step(self_check));
     }
+    // Before the hashes: a placed job hashes as its form.
+    if crate::placements::any(context) {
+        steps.push(crate::placements::place_step(context));
+    }
     if !planned.is_empty() {
         steps.push(hash_jobs_step(&planned, context));
         // With a pass store, `cigen plan` looks them all up itself.
@@ -81,6 +85,9 @@ pub(crate) fn build_setup_job(
             )
         })
         .unwrap_or_default();
+    // Every plan continues with each placed job's form in its place.
+    after.push(crate::placements::plan_args(context));
+    after.push(crate::placements::when_placed_args(context));
     if context.schema.commit_flags {
         let manual: Vec<String> = (context.triggers.iter())
             .filter(|(_, triggers)| triggers.manual)
@@ -118,6 +125,7 @@ pub(crate) fn build_setup_job(
             context.scheduled_signal,
             &format!("{}{store}", after.concat()),
             crate::tag_pipelines::any(&context.triggers),
+            &every_job(context),
         ));
     }
     // Planned or not, the jobs that run in an image built in the workflow get this commit's tag.
@@ -168,11 +176,12 @@ fn hash_jobs_step(
     let args: Vec<String> = planned.iter().map(|job| plan_job_arg(job)).collect();
     let config_ids: Vec<&str> = planned.iter().map(|job| job.config_id.as_str()).collect();
     let (read, values) = pipeline_value_args(context, &config_ids);
+    let placements = crate::placements::plan_args(context);
     let mut command = format!(
         "set -eu
 {read}dir=\"${{MOCKCI_TMP:-/tmp}}/cigen/hashes\"
 mkdir -p \"$dir\"
-cigen plan --hash-dir \"$dir\" {}{values}{config_flag} || echo \"cigen plan failed, so every job runs\"
+cigen plan --hash-dir \"$dir\" {}{values}{placements}{config_flag} || echo \"cigen plan failed, so every job runs\"
 ",
         args.join(" ")
     );
@@ -200,20 +209,33 @@ fn fill_images_step() -> Value {
     )
 }
 
+/// Continues with every job: main.yml as it is, or with placements, planned with no passes so
+/// each placed job's form takes its place.
+fn every_job(context: &CircleciContext) -> String {
+    let copy = "cp .circleci/main.yml .circleci/planned.yml";
+    if !crate::placements::any(context) {
+        return copy.to_string();
+    }
+    format!(
+        "cigen plan --circleci-continue .circleci/main.yml --passed \"${{MOCKCI_TMP:-/tmp}}/cigen/none\"{}{} --output .circleci/planned.yml || {copy}",
+        crate::placements::plan_args(context),
+        crate::placements::when_placed_args(context),
+    )
+}
+
 /// Writes the config to continue with. `skip_cache`, a scheduled pipeline (which exists to catch
 /// what changed outside the inputs, so it never skips), a tag pipeline (`tag_pipelines.rs`) or a
 /// failed plan continues with every job.
-fn plan_step(scheduled: ScheduledSignal, after: &str, tags: bool) -> Value {
+fn plan_step(scheduled: ScheduledSignal, after: &str, tags: bool, every: &str) -> Value {
     let (read, scheduled) = scheduled.test().unzip();
-    let (read_tag, tag) =
-        crate::tag_pipelines::plan_test(tags, "cp .circleci/main.yml .circleci/planned.yml");
+    let (read_tag, tag) = crate::tag_pipelines::plan_test(tags, every);
     let read = format!("{}{read_tag}", read.unwrap_or_default());
     let scheduled = scheduled
         .map(|test| {
             format!(
                 "elif {test}; then
   echo \"A scheduled pipeline, so every job runs\"
-  cp .circleci/main.yml .circleci/planned.yml
+  {every}
 "
             )
         })
@@ -222,7 +244,7 @@ fn plan_step(scheduled: ScheduledSignal, after: &str, tags: bool) -> Value {
         r#"set -eu
 {read}if [ "<< pipeline.parameters.skip_cache >>" = "true" ]; then
   echo "skip_cache is set, so every job runs"
-  cp .circleci/main.yml .circleci/planned.yml
+  {every}
 {scheduled}{tag}else
   cigen plan --circleci-continue .circleci/main.yml --passed "${{MOCKCI_TMP:-/tmp}}/cigen/passed" --hash-dir "${{MOCKCI_TMP:-/tmp}}/cigen/hashes"{after} --output .circleci/planned.yml \
     || {{ echo "WARNING: cigen plan failed, so skipping is off for this pipeline: every job runs"; cp .circleci/main.yml .circleci/planned.yml; }}

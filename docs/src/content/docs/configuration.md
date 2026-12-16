@@ -165,6 +165,7 @@ steps:
 | `planner`         | The settings of every `skip: planner` workflow's planner and gate: `{ runs_on: <label or labels>, checkout: sparse }`. See [skipping](/docs/skipping/#the-planners-runner).                                                                                      |
 | `act`             | `{ node: true }` gives GitHub jobs that use certain JavaScript actions a step that installs Node, run only under [`act`](#running-locally-with-act). See there for which jobs. Off by default.                                                                   |
 | `flags`           | CircleCI only: commit flags, a text in the built commit's subject that makes more run. See [commit flags](#commit-flags).                                                                                                                                        |
+| `placements`      | CircleCI only: `{ command, force_default }`, how each job's placement is chosen (unreleased, on main). See [placements](#placements).                                                                                                                            |
 | `workflows`       | Workflows by name. Each holds its settings and its `jobs`.                                                                                                                                                                                                       |
 | `github`          | Passed to the GitHub provider untouched.                                                                                                                                                                                                                         |
 | `circleci`        | Passed to the CircleCI provider untouched.                                                                                                                                                                                                                       |
@@ -503,6 +504,66 @@ A branch that changes `gateway/` runs both jobs on each of its commits. Other br
 Baselines live in CircleCI's cache. With an [HTTP `pass_store`](/docs/skipping/#an-http-pass-store-on-circleci), they live in the store,
 which keeps a baseline only from a push to its default branch, whatever the job sends. A pipeline without a token, a
 fork build's included, looks none up and runs the jobs. GitHub Actions refuses `changed_from_main`.
+
+## Placements
+
+A job may have other forms, each under a placement's name: on a self-hosted runner with its own resource class, say,
+when the project's runners have room, and on the provider's machines otherwise (unreleased, on main). The top level's
+`placements: { command }` names a script that prints a `<job>=<placement>` line for each job it places, and each job
+lists its forms under `placements:`:
+
+```yaml
+# cigen.yml
+provider: circleci
+placements:
+  command: scripts/ci/place-jobs
+  force_default: force_cloud
+workflows:
+  ci:
+    jobs:
+      compile:
+        inputs: ['src/**']
+        steps: [{ run: ./compile }]
+      test:
+        needs: [compile]
+        inputs: ['tests/**']
+        circleci: { resource_class: large, parallelism: 12 }
+        steps: [{ run: ./test }]
+        placements:
+          home:
+            needs: []
+            circleci: { resource_class: example/home-runner }
+            steps:
+              - run: ./wait-for compile
+              - run: ./test --processes 12
+```
+
+A form's `needs`, `after`, `steps` and `circleci` each replace the job's own whole. Anything else stays as the job wrote
+it, its name and `inputs` included.
+
+- **A hash of its own:** a form runs other steps, so it hashes as the job with the form's keys and the placement's
+  name, and a pass under one placement never skips the job under another. Its hash takes in the job's own `needs` as
+  well as the form's, so a form that starts sooner and waits for `compile` in a step still reruns after a change only
+  `compile` sees.
+- **Choosing:** the setup job runs `command` before it hashes the jobs. Each placed job is hashed as its form and runs
+  in the job's place, under the job's name, so jobs that need it and the gate see no difference. The form's `needs`
+  and `after` decide what it waits for. Every other job runs as written. Pipelines that run every job (`skip_cache`, a
+  schedule, a tag, a commit flag that reruns everything) place jobs too.
+- **Never a failed pipeline:** a command that fails or runs for more than five minutes places nothing. A line that
+  isn't `<job>=<placement>`, names a form the job doesn't have, or places a job twice is ignored. Each case prints a
+  warning in the setup job, and the jobs involved run as written.
+- **`force_default`:** cigen declares this boolean pipeline parameter. A pipeline started with it set to `true` runs
+  every job as written, without running the command.
+- **`when_placed:`** a job with `when_placed: [home]` runs only when some job was placed under `home`, and is left out
+  of the pipeline otherwise (the gate doesn't wait for it). It gets the placed jobs' names, sorted and
+  space-separated, in `CIGEN_PLACED_JOBS`. Use it for a job that watches the placed jobs, or cleans up after them.
+- **What's generated:** each form is a job definition of its own, `<job>__<placement>` (`test__home`), hashed with
+  `cigen hash --job test --placement home`. It has no workflow entry: the setup job puts it in the job's place.
+- **Refused** (`invalid_placement`): forms without the top-level `placements:`, providers other than CircleCI, a name
+  with anything but letters, digits, `_` and `-` (or with `__`), a form whose id is another job's, `steps` on a job
+  with modules (their steps would be lost), a `needs` or `after` outside the workflow, a job with `matrix:` or
+  `after_all`, a form that runs in parallel (its own `parallelism`, or the job's when it doesn't replace `circleci`),
+  a `when_placed:` placement no job defines, and a job that needs or runs after a `when_placed` job.
 
 ## Provider blocks
 

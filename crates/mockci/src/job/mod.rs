@@ -40,6 +40,9 @@ pub struct JobContext<'a> {
     pub interrupt: Option<(&'a str, Interruption)>,
     /// `runner.os` for the job's runner (`Job::runner_os`): `Windows`, `macOS` or `Linux`.
     pub runner_os: &'static str,
+    /// Whether the job's runner is a GitHub-hosted Linux or macOS one (`Job::hosted_unix`),
+    /// whose workspace is three folders under its home.
+    pub hosted_unix: bool,
     /// The `matrix` context: the entry's values for a job of a GitHub matrix, else empty.
     pub matrix: Value,
     /// The `strategy` context: the entry's place in its matrix, or one entry of one.
@@ -107,10 +110,13 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         defaults,
         env: BTreeMap::new(),
         // Commands the simulator provides come first, like tools in the runner image.
-        path: if ctx.sim.bin_dir.is_dir() {
-            vec![ctx.sim.bin_dir.to_string_lossy().into_owned()]
-        } else {
-            Vec::new()
+        path: {
+            let mut path = Vec::new();
+            if ctx.sim.bin_dir.is_dir() {
+                path.push(ctx.sim.bin_dir.to_string_lossy().into_owned());
+            }
+            path.extend(crate::runner::image_tools(job.runner_os(), &ctx.temp)?);
+            path
         },
         steps: BTreeMap::new(),
         failed: false,
@@ -160,8 +166,12 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
             Outcome::Skipped
         } else {
             match post {
-                PostStep::CacheSave { key, paths } => {
-                    ctx.cache().save(&key, &paths, &ctx.save_scope())?;
+                PostStep::CacheSave {
+                    key,
+                    paths,
+                    cross_os,
+                } => {
+                    (ctx.cache().cross_os(cross_os)).save(&key, &paths, &ctx.save_scope())?;
                     Outcome::Success
                 }
             }

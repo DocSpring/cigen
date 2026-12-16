@@ -121,6 +121,10 @@ fn hash_command(job: &JobDefinition, config_flag: &str, values: &str) -> String 
             shell_quote(&literal(&job.matrix_entry))
         ));
     }
+    // A placed form hashes as its job under the placement, with a hash of its own (#863).
+    if !job.placement.is_empty() {
+        command.push_str(&format!(" --placement {}", shell_word(&job.placement)));
+    }
     if !job.modules_digest.is_empty() {
         command.push_str(&format!(" --toolchains \"{}\"", toolchains_file(job)));
     }
@@ -140,18 +144,18 @@ pub(crate) fn toolchains_file(job: &JobDefinition) -> String {
 /// `value` with each `<<` escaped as `\<<`, which CircleCI turns back into `<<` when it compiles
 /// the config, so a matrix value holding a pipeline tag (`<< pipeline.git.branch >>`) or a bare
 /// `<<` reaches `cigen hash` as written, not filled in.
-fn literal(value: &str) -> String {
+pub(crate) fn literal(value: &str) -> String {
     value.replace("<<", "\\<<")
 }
 
 /// `value` as one single-quoted shell word.
-fn shell_quote(value: &str) -> String {
+pub(crate) fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
 /// `value` as one shell word: as it is when it holds nothing a shell reads specially, as most
 /// job ids do, otherwise single-quoted (a job id with a space, `x y`).
-fn shell_word(value: &str) -> String {
+pub(crate) fn shell_word(value: &str) -> String {
     let plain = !value.is_empty()
         && value.chars().all(|c| {
             c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | ':' | '=' | '@')

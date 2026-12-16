@@ -16,6 +16,7 @@ mod continuation;
 mod entries;
 mod images;
 mod look_up;
+pub mod placements;
 mod restores;
 mod rewrite;
 mod stale;
@@ -118,6 +119,15 @@ pub fn plan(
         &edges,
         &BTreeMap::new(),
     )
+}
+
+/// What `--circleci-continue` places (#863): the choices the place step wrote, each job's forms,
+/// and the jobs that run only when some job is placed under one of their placements.
+#[derive(Debug, Default)]
+pub struct Placing {
+    pub file: Option<std::path::PathBuf>,
+    pub forms: Vec<placements::Form>,
+    pub when_placed: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// The order-only edges a plan may leave a job's need out over, `(job, need)`, each with the

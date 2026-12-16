@@ -482,6 +482,23 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   `src/orchestrator/after_checks.rs`). `generate` and `validate` warn about an `after_all` job that added nothing
   (`after_all_waits_for_nothing`) and `gates: false` in a workflow with no `after_all` job (`gates_false_unseen`).
   `gates: false` leaves out only the job that sets it, not the jobs that need it. Tests: `tests/after_all.rs`.
+- **Placements** (`placements:`, `when_placed:`, #863, unreleased, on main, CircleCI only): a job's other forms, by
+  placement name (`schema/job_placements.rs`). `config/placements.rs` `place` swaps the job for its form: the form's
+  `needs`, `after`, `steps` and `circleci` replace the job's, `needs` takes the job's own in as well for the hash
+  (`Job.placed_needs` holds the form's own, for `requires`), and `Job.placed` puts the placement's name in the
+  definition. `cigen hash --placement` places before hashing. `generate` writes each form's digest
+  (`Job.placement_digests`, from a placed copy of the config) and each form as a job definition of its own,
+  `<job>__<placement>` (`convert.rs` `placed_forms`, `JobDefinition.placement`; the definition keeps the job's id, so
+  its hash file, pass key and gate marker are the job's), with no workflow entry, gate check or recorder. `check`
+  refuses what a form can't do (`invalid_placement`), parallel forms included (no recorder for them yet). The setup
+  job's "Place jobs" step (`provider-circleci/src/placements.rs`) runs `cigen plan --circleci-place`, which runs the
+  command with a five-minute limit and writes the valid choices (`plan_circleci/placements.rs`), unless the
+  `force_default` parameter is set. `--hash-dir` and every `--circleci-continue` (the "every job" ones too) take
+  `--placements` and `--form <job>=<placement>@<digest>:<requires>`. The hash step hashes a placed job as its form.
+  The continuation copies the form's definition under the job's name, sets its entry's requires, drops the job's
+  recorder, sets the gate to one marker and drops the job's order-only edges. Unplaced `when_placed` jobs join the
+  plan's `off`; placed ones get `CIGEN_PLACED_JOBS`. A config it can't place continues in the default forms. Tests:
+  `tests/placements.rs`, `tests/placements_circleci.rs`, the module's unit tests.
 - **Waiting whatever the result** (`after_all: finished`, `after: { jobs, when: finished }`, #846, unreleased, on
   main): `src/config/finished.rs` reads both forms before the job is parsed, writes back the plain `after_all: true` and
   `after` list, and sets `Job.after_finished` and `gates: false`. Its `check` refuses `inputs`, `skip`,
@@ -3368,8 +3385,24 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     output, and failing when tar does, uploads it as
     the run artifact `cigen-outputs-<job>` on every trigger, and saves it as its pass record (one cache entry,
     `<pass key>/<run id>-<attempt>`, looked up by the prefix `<pass key>/`; the gate records it no more). A job that
-    needs it, on a Linux runner and not in a container, with no `if` that decides for itself, unpacks the outputs after
-    its checkout: the artifact when it ran, the exact matched entry when the plan skipped it (only over a restored edge,
+    needs it, not in a container and with no `if` that decides for itself, unpacks the outputs after its checkout. It
+    runs on a Linux runner or a GitHub-hosted Windows or macOS one (`restored::unpacks_on`, #861; `schema::hosted_macos`
+    accepts `macos-latest` and `macos-<n>` with `-large`, `-xlarge` or `-intel`). A Windows job restores with
+    `enableCrossOsArchive: true` and reads the tar at `$(cygpath -u "$GITHUB_WORKSPACE")/../../../.cache/cigen/outputs`,
+    where `actions/cache` puts a hosted Linux producer's `~/.cache` (its paths are relative to the workspace), and the
+    run artifact through `cygpath -u "$RUNNER_TEMP"`. A macOS job unpacks with `gtar`. Both carry the four steps inline
+    with their own dialect (`restore_scripts::unpack_on`), so Linux jobs' steps and the shared files don't change. A
+    producer off a GitHub-hosted Linux runner (`schema::hosted_linux`: `ubuntu-latest` or `ubuntu-<yy.mm>`, with
+    `-arm`) saves from another layout, so on Windows or macOS the tar would land elsewhere. `Graph::restored` leaves
+    that edge out (`restored::unpacks_from`), so the producer runs whenever the job does and the job takes the run
+    artifact; `cigen generate` warns (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`). The unpack still fails closed with "its
+    cache entry is gone" as the backstop (`tests/artifacts_restore_os.rs`, `restore_scripts_os_tests.rs`). mockci models this: a Windows restore of a Linux entry needs `enableCrossOsArchive`
+    (the version adds `windows-only`), a Windows workspace is `D/a/repo/repo`, an entry from a hosted Linux or macOS job
+    lands three folders up, and a macOS job has `gtar` and a `tar` that refuses `--skip-old-files`, as bsdtar does. Proved
+    on real runners in cigen-dev/restore-os-consumers-probe: run 49813554480 ran all three jobs, then run 49815934721,
+    after a change to the tests only, skipped `build`, and `windows-latest` (windows-2025-vs2026) and `macos-latest`
+    (macos-26-arm64) each restored its entry and ran on its outputs. The
+    job unpacks: the artifact when it ran, the exact matched entry when the plan skipped it (only over a restored edge,
     `after_checks::restored_needs`, sent as `JobDefinition.restores` and `--restores`), and fails closed when one is
     missing. It first deletes any tar a self-hosted runner kept, compares the restore's `cache-matched-key` with the
     planned key (a miss only warns), checks the tar's last member, a manifest of every other member and their count written by the pack, against what it holds (#741: tar unpacks a tar cut at a member boundary without an error; corruption inside a member is left to the cache's compression checksums, zstd on GitHub and gzip on CircleCI), checks the tar holds every output, deletes what git doesn't track under each
@@ -3392,7 +3425,7 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     inline. The clear, one `rm -f`, is inline in those jobs, since the check would be
     longer. The job checks each file's SHA-256 after its checkout (`shared_files::insert_check`), so an edited unpack,
     the check that fails closed, fails the job rather than run unchecked (`tests/shared_script_checks.rs`). Any other
-    dependent gets nothing and keeps the producer running; `cigen generate` warns about it and about a producer that
+    dependent gets nothing, and the producer runs whenever that dependent does; `cigen generate` warns about it and about a producer that
     saves no record of its own (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`, `planner/artifact_warnings.rs`). `cigen validate` refuses an artifact's
     `retention`, a path outside the checkout or in `.git` (also empty, a glob, a leading `:`, a `.` or empty part), `artifacts:` beside a `pass_store` or on a matrix job, and a step's own
     upload named `cigen-outputs-...` (`invalid_artifacts`, `src/config/artifacts.rs`). It also refuses two producers

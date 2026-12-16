@@ -35,6 +35,18 @@ pub(crate) fn generate_setup_config(context: &CircleciContext) -> Result<Value> 
         );
         parameters.insert(Value::String("skip_cache".into()), Value::Mapping(def));
     }
+    // `placements: { force_default }` (#863): every job in its default form.
+    let force_default = &context.schema.placement_force_default;
+    if !force_default.is_empty() && !parameters.contains_key(force_default.as_str()) {
+        let mut def = Mapping::new();
+        def.insert("type".into(), "boolean".into());
+        def.insert("default".into(), Value::Bool(false));
+        def.insert(
+            "description".into(),
+            "Run every job in its default form, whatever the placements command says".into(),
+        );
+        parameters.insert(force_default.as_str().into(), Value::Mapping(def));
+    }
     root.insert(
         Value::String("parameters".into()),
         Value::Mapping(parameters),
@@ -112,7 +124,9 @@ pub(crate) fn collect_job_variants_for_workflow<'a>(
         } else {
             &job.workflow
         };
-        if job_workflow != workflow_id {
+        // A placed form (#863) stands in for its job only when the setup job picks it: it's a
+        // job definition, never a workflow entry of its own.
+        if job_workflow != workflow_id || !job.placement.is_empty() {
             continue;
         }
 

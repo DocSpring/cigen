@@ -62,6 +62,7 @@ pub(super) fn hashes(
             definition_digest: definition.clone(),
             matrix_entry: entries.remove(name),
             hosted_windows: args.github_windows_jobs.contains(name),
+            placement: None,
         })
         .collect();
     if let Some(name) = entries.keys().next() {
