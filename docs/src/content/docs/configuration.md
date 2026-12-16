@@ -385,6 +385,61 @@ the provider has several): the check never reports on a pull request, so as a re
 merge. A workflow no push starts (only `schedules` or `manual`) gets none, and neither does `pushes: ['**']` on
 CircleCI, which runs on a pull request's branch too.
 
+### A job's triggers
+
+On CircleCI, a job's own `triggers:` keeps it to some of its workflow's pipelines (unreleased, on main). It takes the
+workflow's keys, with `schedules` as a list of the workflow's schedule names. A kind of pipeline the job's `triggers:`
+leaves out (pushes, tags, pull requests, schedules or runs started by hand) doesn't run it:
+
+```yaml
+# cigen.yml
+provider: circleci
+workflows:
+  ci:
+    triggers:
+      pushes: ['**']
+      schedules:
+        - { name: nightly, cron: '0 3 * * *' }
+    jobs:
+      build:
+        image: cimg/base:current
+        steps:
+          - run: make
+      deploy_preview:
+        image: cimg/base:current
+        needs: [build]
+        triggers:
+          pushes: ['**', '!main']
+        steps:
+          - run: ./deploy-preview
+      flaky_report:
+        image: cimg/base:current
+        triggers:
+          schedules: [nightly]
+        steps:
+          - run: ./report-flaky-tests
+```
+
+`build` runs in every pipeline, `deploy_preview` only on a push to a branch other than `main`, and `flaky_report` only
+in the nightly schedule.
+
+- **Left out, not skipped:** the setup job leaves the job out of the pipeline, as it does a job whose
+  [commit flag](#commit-flags) isn't set. It records no pass and runs no stand-in, and `cigen_gate` doesn't wait for
+  it. When the setup job can't tell which pipeline it's in (`cigen flags` fails), or its plan fails, it continues
+  without every limited job. It fails afterwards, with the gate, when one of them should have run.
+- **Narrowing only:** the workflow needs `triggers:`, and the job may only name what they take. A schedule the
+  workflow doesn't list, a kind of pipeline it doesn't run in, and a plain branch or tag its patterns don't take are
+  errors.
+- **`needs`:** a job that needs a limited job must be left out of the same pipelines or more, or it would wait for a
+  job that isn't there. Its `triggers:` must hold the same patterns, or plain names they take. `after` may name a
+  limited job freely.
+- **Pipelines:** they're read as the workflow's `triggers:` are on CircleCI. `pull_requests` takes every branch, a
+  scheduled pipeline is matched by its schedule's name only with `pipeline.schedule.name`, and `manual` takes a
+  pipeline started with `run_<workflow>`.
+- **Hashing:** `triggers:` is part of the job's definition, so adding or changing it runs the job once.
+
+GitHub Actions doesn't support a job's `triggers:` yet: it's an error there.
+
 ## Provider blocks
 
 Anything only one provider understands goes in a `github:` or `circleci:` block: at the top level, in a workflow, or in

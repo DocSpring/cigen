@@ -44,3 +44,29 @@ pub struct Schedule {
     /// When it runs, as five cron fields in UTC: `"0 3 * * *"`
     pub cron: String,
 }
+
+/// A job's `triggers:`: the pipelines of its workflow it runs in, in the workflow's own terms
+/// (#827). A kind of pipeline it doesn't name (pushes, tags, pull requests, schedules, manual
+/// runs) leaves the job out of every pipeline of that kind; one it names runs it where both the
+/// workflow's triggers and these take the pipeline. A left-out job isn't skipped: it isn't in
+/// the pipeline at all, records no pass and has no stand-in, and the gate doesn't wait for it.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct JobTriggers {
+    /// Pushes to branches these patterns select, in order, as the workflow's `pushes` reads them:
+    /// `['**', '!main']`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pushes: Option<Vec<String>>,
+    /// Pushes of tags these patterns select, in order: `['v*']`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tags: Option<Vec<String>>,
+    /// Pull requests: `true` for any the workflow runs on, or base-branch patterns
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_requests: Option<PullRequests>,
+    /// The workflow's schedules the job runs in, by name: `[nightly]`
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub schedules: Vec<String>,
+    /// Whether the job runs when the workflow is started by hand
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub manual: bool,
+}

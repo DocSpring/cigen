@@ -662,7 +662,17 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   name `docker tag` (or `image tag`) gave is hashed as a run of its source, by the same rule (`docker/tags.rs`,
   `Walk::tags`, #831: a sure tag replaces the name, one that may not have run adds its source beside it, a tag in
   `$( )` or `sh -c` is one that may not have run, chains follow through, and a later build or tag of the name replaces
-  it) (`tests/step_image_digests.rs`), the same for a compose command's services (`docker compose
+  it) (`tests/step_image_digests.rs`); each image a step's Docker build pulls (`FROM`, `COPY --from`, `RUN --mount`
+  `from=`, read by `docker/dockerfile.rs` after joining continued lines and leaving out comments and heredoc bodies;
+  an earlier stage's name, a stage number and `scratch` aren't looked up; a variable reads a global `ARG` from the
+  build's literal `--build-arg` or the `ARG`'s literal default, and anything else is unhashable, as is a Dockerfile
+  from standard input; the `# syntax=` frontend counts, a `BUILDKIT_SYNTAX` build arg is unhashable; a named context
+  (`--build-context`, `build-contexts`, `additional_contexts`, in `dockerfile::BuildArgs`) replaces its name, a
+  `docker-image://` one looked up and any other kind unhashable, and `writers/unlisted.rs` doesn't read an image
+  context as a download) and each compose service's `image:` (unless `pull_policy`, the last of every file the
+  command merges, is `build` or `never`, since compose pulls before it builds) and its `build:`'s Dockerfile
+  (`compose/services.rs::images`, over all the command's files at once) are pinned the same way (#808,
+  `tests/build_image_digests.rs`), the same for a compose command's services (`docker compose
   run|up|create|watch|build`, `docker-compose`, `podman compose`, `podman-compose`, `nerdctl compose`, inside `sh -c`
   and `$( )` too: the compose file and its override, which become inputs, and every bind-mount source (short syntax
   split as `-v` is, so a drive's colon stays in the source), build context, Dockerfile, `env_file`, `configs` or
@@ -1773,6 +1783,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     flag, by generated name), `none/off` (the same with only the parameters' flags set) and `rerun` (a set flag with `effect: rerun`, which
     reruns every job but the gated ones whose flags aren't set). With any gated job, generation also writes
     `.circleci/ungated.yml`, the continued config without the gated jobs (`plugins/provider-circleci/src/flag_gates.rs`).
+    A job's `triggers:` (#827, `JobTriggers`, unreleased, on main) works the same way: the flags step also passes the
+    pipeline (`--branch`, `--tag`, `--schedule`, `--manual`, `flag_steps::pipeline_args`), and `cigen flags` adds every
+    job its `triggers:` leave out to both `off` lists (`src/commit_flags/pipeline.rs`). Without `--branch` or `--tag`
+    the pipeline is unknown and every limited job is off. Limited jobs count as gated (`JobDefinition.limited`), so
+    `ungated.yml` leaves them out and a failed plan where one should run is lost. `src/config/job_triggers.rs` checks
+    that they only narrow the workflow's `triggers:` and that a job's `needs` and `built_by` are within them. GitHub
+    Actions refuses them.
     `cigen flags` also writes `gated` (every gated job), and both lists end with a `# end` line
     (`src/commit_flags/lists.rs`). `cigen plan --circleci-continue --flags-dir` refuses a directory whose `off` or
     `gated` it can't read whole (missing, not a file, not UTF-8, no end line) and an `off` naming a job `gated`
@@ -2015,6 +2032,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   runs the workflow only on branches its patterns select (`!` included), a manual run's parameter runs it on any
   branch, `pull_requests` runs it on every branch, a changed input runs its job, no `when` holds a quoted boolean
   (CircleCI counts `'false'` as true), `tags` are an error, and base branches a warning.
+- `tests/circleci_job_triggers.rs`: a job's `triggers:` in mockci: a feature-branch push runs the preview job and main
+  and the nightly schedule don't, with the gate green in each; a left-out job records no pass; a failing limited job
+  fails only the pipelines that take it; `cigen flags` with no pipeline leaves every limited job out; a failed plan where
+  one should run fails the setup job and the gate; the narrowing, `needs`, `built_by` and GitHub refusals.
 - `tests/workflow_triggers.rs`: `triggers:` rendered as GitHub's `on:`, run in mockci (with its tag push and
   `workflow_dispatch` events): pushes and tags start runs only where the patterns select them, `!` included; a
   scheduled run runs every job; a manual run skips unless `cigen_force` is set; a changed input runs its jobs under
@@ -3669,39 +3690,30 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     workflow (`image: { built_by }`) pulls the tag the build job pushed when its pass was recorded. If the registry
     deletes that image (a retention policy) while the pass stays, the build skips and the job fails to pull. A pipeline
     with `skip_cache` set reruns the build.
-67. **A base image passed as a build argument isn't hashed.** `docker build --build-arg BASE="$BASE" img`, with
-    `FROM ${BASE}` in `img/Dockerfile`, is read, and the hash covers the build context but not the value of `BASE`.
-    A step that changes the base image only through that value (a tag from the environment) leaves the job's hash the
-    same, so it can skip. Name the base image in the Dockerfile, or list what sets the value as an input.
-
-68. **Two configs in one repository share the skip actions, and the last one generated wins.** Every config whose
+67. **Two configs in one repository share the skip actions, and the last one generated wins.** Every config whose
     output is the repository's root writes `.github/cigen/skip-start/action.yml` and `skip-end/action.yml`. When two
     of them are generated by different cigen releases whose action text differs, the second `cigen generate`
     overwrites the first's actions, and every skip job of the first config's workflows fails its digest check (it
     runs no steps and records no pass, so it never skips falsely) until that config is generated again with the same
     release. Generating every config with one cigen release avoids it (#628).
-69. **A remote composite action's steps aren't read.** A local composite action's `run:` steps go through the strict
+68. **A remote composite action's steps aren't read.** A local composite action's `run:` steps go through the strict
     reader like the job's own (#722), but an action from another repository is hashed by its commit alone. A step in
     it that runs whatever a URL serves (`curl … | sh`), or fetches a package at the registry's newest version, can
     change what the job runs while the hash stays the same. Until its steps are read too, give such an action's `uses:`
     step a reason in `trust_inputs`, or vendor it as a local action.
-70. **An exact package pin doesn't fix the package's own dependencies.** `npx prettier@3.3.3`, `pnpm dlx
+69. **An exact package pin doesn't fix the package's own dependencies.** `npx prettier@3.3.3`, `pnpm dlx
 create-vite@5.5.2` and `uvx ruff@0.6.9` read as pinned (#715), but the runner resolves the package's dependencies
     when it fetches it. A dependency's version range (eslint 9.0.0 depends on `espree` by a caret range) can then pick
     a new release at the same hash. Most tools people run this way bundle their dependencies or have none, so it's
     rare. `npx --before=<date>` and `uvx --exclude-newer <date>` freeze the whole resolution, and cigen could count
     either as a full pin.
 
-71. **The planner assumes a hosted Windows image's git settings.** It hashes a job on `windows-latest`,
+70. **The planner assumes a hosted Windows image's git settings.** It hashes a job on `windows-latest`,
     `windows-20xx` or `windows-11-arm` with `core.autocrlf=true` (`HOSTED_WINDOWS_CHECKOUT`, as GitHub's images had on
     12 December 2026). A job whose runner differs hashes to something else in its own run, so it runs. But if GitHub
     changed an image's settings after a pass was recorded, the plan would still find that pass and skip the job without
     starting it, so the change goes unseen until an input changes: the same as any other change to a hosted runner
     image, which cigen doesn't hash.
-72. **An image a step builds on or starts without `docker run` isn't resolved.** The `FROM` of a Dockerfile a step
-    builds is hashed as its text, so `FROM ci:latest` can move with no change to the hash; so can a compose file's
-    `image:` entries, and the image of a container that a script the step runs starts (#807 reads `docker run` and
-    `docker create` in the step's own text only). Pinning by digest closes it. #808 has the shape.
 
 ## Next
 

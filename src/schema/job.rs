@@ -55,6 +55,12 @@ pub struct Job {
     #[schemars(with = "OneOrMany")]
     pub run_if_flag: Vec<String>,
 
+    /// CircleCI only: the pipelines of its workflow the job runs in, in the workflow's
+    /// `triggers:` terms (`pushes: ['**', '!main']`, `schedules: [nightly]`). It's left out of
+    /// every other pipeline: not skipped, and the gate doesn't wait for it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub triggers: Option<super::JobTriggers>,
+
     /// Matrix build configuration
     #[serde(default)]
     pub matrix: Option<JobMatrix>,

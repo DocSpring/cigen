@@ -7,7 +7,8 @@
 //! expression, so nothing in it is evaluated.
 
 use anyhow::{Context, Result};
-use cigen::commit_flags::{decide, head_subject, lists};
+use cigen::commit_flags::pipeline::Pipeline;
+use cigen::commit_flags::{Decision, decide, head_subject, lists};
 use clap::Args;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -29,16 +30,47 @@ pub struct FlagsArgs {
     /// A flag whose pipeline parameter this pipeline was started with set to `true` (repeatable)
     #[arg(long = "parameter", value_name = "FLAG")]
     pub parameters: Vec<String>,
+
+    /// The branch the pipeline builds, for jobs with `triggers:`. Without it (or `--tag`), the
+    /// pipeline isn't known, and every such job is left out
+    #[arg(long = "branch", value_name = "BRANCH")]
+    pub branch: Option<String>,
+
+    /// The tag the pipeline builds (empty for none)
+    #[arg(long = "tag", value_name = "TAG")]
+    pub tag: Option<String>,
+
+    /// The pipeline is scheduled: the schedule's name, or empty when the project's integration
+    /// doesn't give it
+    #[arg(long = "schedule", value_name = "NAME")]
+    pub schedule: Option<String>,
+
+    /// A workflow this pipeline was started by hand for (`run_<workflow>` set; repeatable)
+    #[arg(long = "manual", value_name = "WORKFLOW")]
+    pub manual: Vec<String>,
 }
 
 /// CircleCI sets these only for a pull request from a fork.
 const FORK_VARS: &[&str] = &["CIRCLE_PR_REPONAME", "CIRCLE_PR_USERNAME"];
 
-/// Writes `off` and `gated` into `dir`.
+/// Writes `off` and `gated` into `dir`, and the `wanted` marker when a gated job should run: a
+/// plan that fails then continues without it, so the pipeline must fail rather than pass as if
+/// it had run, whether a commit's subject or a pipeline parameter set its flag.
 fn write_lists(dir: &std::path::Path, decision: &cigen::commit_flags::Decision) -> Result<()> {
     lists::write(dir, "off", &decision.off)?;
-    lists::write(dir, "gated", &decision.gated)
+    lists::write(dir, "gated", &decision.gated)?;
+    let wanted = dir.join(WANTED);
+    if decision.gated.difference(&decision.off).next().is_some() {
+        std::fs::write(&wanted, "").with_context(|| format!("writing {}", wanted.display()))
+    } else if wanted.exists() {
+        std::fs::remove_file(&wanted).with_context(|| format!("removing {}", wanted.display()))
+    } else {
+        Ok(())
+    }
 }
+
+/// The marker [`write_lists`] leaves when a gated job should run.
+const WANTED: &str = "wanted";
 
 pub fn flags_command(args: FlagsArgs) -> Result<()> {
     let config_path = match &args.config {
@@ -61,13 +93,26 @@ pub fn flags_command(args: FlagsArgs) -> Result<()> {
             anyhow::bail!("`--parameter {flag}`: no flag `{flag}` has a `parameter`");
         }
     }
-    let decision = decide(&config, &subject, fork, &parameters);
+    // The jobs this kind of pipeline leaves out (#827) are left out whatever the flags say.
+    let pipeline = (args.branch.is_some() || args.tag.is_some()).then(|| Pipeline {
+        branch: args.branch.clone().unwrap_or_default(),
+        tag: args.tag.clone().unwrap_or_default(),
+        schedule: args.schedule.clone(),
+        manual: args.manual.iter().cloned().collect(),
+    });
+    let limits = cigen::commit_flags::pipeline::decide(&config, pipeline.as_ref());
+    let limited = |mut decision: Decision| {
+        decision.gated.extend(limits.limited.iter().cloned());
+        decision.off.extend(limits.off.iter().cloned());
+        decision
+    };
+    let decision = limited(decide(&config, &subject, fork, &parameters));
 
     write_lists(&args.out, &decision)?;
     // For a scheduled pipeline, which ignores the commit's flags but not its parameters.
     write_lists(
         &args.out.join("none"),
-        &decide(&config, "", false, &parameters),
+        &limited(decide(&config, "", false, &parameters)),
     )?;
     let rerun_path = args.out.join("rerun");
     if decision.rerun {
@@ -104,10 +149,17 @@ pub fn flags_command(args: FlagsArgs) -> Result<()> {
             "cigen flags: every job runs whatever passed before, except those waiting for a flag that isn't set"
         );
     }
-    if !decision.off.is_empty() {
+    let by_flag: BTreeSet<String> = decision.off.difference(&limits.off).cloned().collect();
+    if !by_flag.is_empty() {
         println!(
             "cigen flags: leaving out {} (waiting for a flag that isn't set)",
-            list(&decision.off)
+            list(&by_flag)
+        );
+    }
+    if !limits.off.is_empty() {
+        println!(
+            "cigen flags: leaving out {} (their `triggers:` don't name this pipeline)",
+            list(&limits.off)
         );
     }
     Ok(())

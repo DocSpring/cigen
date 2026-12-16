@@ -82,9 +82,15 @@ pub(crate) fn build_setup_job(
         })
         .unwrap_or_default();
     if context.schema.commit_flags {
+        let manual: Vec<String> = (context.triggers.iter())
+            .filter(|(_, triggers)| triggers.manual)
+            .map(|(workflow, _)| workflow.clone())
+            .collect();
+        let limited = context.schema.jobs.iter().any(|job| job.limited);
         steps.push(flag_steps::flags_step(
             &context.config_flag,
             &context.schema.flag_parameters,
+            limited.then_some((context.scheduled_signal, manual.as_slice())),
         ));
         steps.push(flag_steps::flagged_plan_step(
             context.scheduled_signal,

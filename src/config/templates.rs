@@ -46,6 +46,7 @@ pub const JOB_ONLY_KEYS: &[&str] = &[
     "matrix",
     "steps",
     "run_if_flag",
+    "triggers",
     "extends",
     "image_output",
 ];

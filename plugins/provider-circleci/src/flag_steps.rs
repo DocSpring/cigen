@@ -21,9 +21,16 @@ pub(crate) const FLAGS_DIR: &str = "${MOCKCI_TMP:-/tmp}/cigen/flags";
 /// A flag's pipeline parameter (`flag_parameters`, flag to parameter) passes the flag on as
 /// `--parameter` when the pipeline was started with it `true`. Both names hold only lowercase
 /// letters, digits and `_` (the core checks them), so they're safe in the shell unquoted.
+///
+/// With jobs limited to some of their workflow's pipelines (`pipeline`, #827), it also passes
+/// what started this one: its branch and tag (each read from a quoted heredoc, since either may
+/// hold shell syntax), its schedule when it's scheduled (by name when `scheduled` reads one), and
+/// each workflow started by hand. They go in as positional parameters, so a value with spaces
+/// stays one argument.
 pub(crate) fn flags_step(
     config_flag: &str,
     flag_parameters: &std::collections::BTreeMap<String, String>,
+    pipeline: Option<(ScheduledSignal, &[String])>,
 ) -> Value {
     let end = cigen::commit_flags::lists::END;
     let parameters: String = flag_parameters
@@ -34,11 +41,16 @@ pub(crate) fn flags_step(
             )
         })
         .collect();
+    // Without a limited job, the step is as it was: nothing describes the pipeline.
+    let (pipeline, described) = match pipeline {
+        Some(pipeline) => (pipeline_args(pipeline), " \"$@\""),
+        None => (String::new(), ""),
+    };
     let command = format!(
         "set -eu
 rm -rf \"{FLAGS_DIR}\"
 parameters=\"\"
-{parameters}if ! cigen flags --out \"{FLAGS_DIR}\"{config_flag} $parameters; then
+{parameters}{pipeline}if ! cigen flags --out \"{FLAGS_DIR}\"{config_flag}{described} $parameters; then
   echo \"WARNING: cigen flags failed, so no job waiting for a commit flag runs, and this setup job fails after continuing\"
   rm -rf \"{FLAGS_DIR}\"
   mkdir -p \"{FLAGS_DIR}/none\"
@@ -50,14 +62,39 @@ fi
     run_step("Read commit flags", &command, None)
 }
 
+/// Shell lines that set the positional parameters to `cigen flags`' description of the pipeline
+/// (`--branch`, `--tag`, `--schedule`, `--manual`), for [`flags_step`].
+fn pipeline_args((scheduled, manual): (ScheduledSignal, &[String])) -> String {
+    let mut lines = crate::heredoc::read_value("cigen_branch", "pipeline.git.branch");
+    lines.push_str(&crate::heredoc::read_value("cigen_tag", "pipeline.git.tag"));
+    lines.push_str("set -- --branch \"$cigen_branch\" --tag \"$cigen_tag\"\n");
+    if let Some((read, test)) = scheduled.test() {
+        let name = match scheduled {
+            ScheduledSignal::ScheduleName => "$cigen_schedule",
+            _ => "",
+        };
+        lines.push_str(&format!(
+            "{read}if {test}; then set -- \"$@\" --schedule \"{name}\"; fi\n"
+        ));
+    }
+    for workflow in manual {
+        let parameter = crate::triggers::manual_parameter(workflow);
+        lines.push_str(&format!(
+            "if [ \"<< pipeline.parameters.{parameter} >>\" = \"true\" ]; then set -- \"$@\" --manual '{workflow}'; fi\n"
+        ));
+    }
+    lines
+}
+
 /// The plan step for a config with commit flags. Every plan leaves out the jobs waiting for a
 /// flag that isn't set (`--flags-dir`); with the flags unread, it plans from `fallback`, which has
 /// none of them. `skip_cache`, a scheduled pipeline (which ignores the commit's flags) and a flag
 /// with `effect: rerun` plan with no passes; anything else looks them up. A plan that refused
 /// generated files older than `.cigen/` (a `stale` marker) fails the setup job before continuing,
 /// since `fallback` may be just as old. Any other plan that fails continues with `fallback`, and
-/// marks the pipeline `lost` when the commit had switched gated jobs on (`off` differs from
-/// `none/off`), so the check step fails the setup job.
+/// marks the pipeline `lost` when the flags it planned with switched a gated job on (the `wanted`
+/// marker `cigen flags` leaves, for a flag the subject or a pipeline parameter set), so the check
+/// step fails the setup job.
 pub(crate) fn flagged_plan_step(
     scheduled: ScheduledSignal,
     after: &str,
@@ -106,8 +143,9 @@ cannot_plan() {{
     exit 1
   fi
   cp {fallback} .circleci/planned.yml
-  # Lost only if the flags it planned with switched gated jobs on (a missing list counts).
-  if [ ! -e "{FLAGS_DIR}/unread" ] && ! cmp -s "$used/off" "{FLAGS_DIR}/none/off"; then
+  # Lost if the flags it planned with switched a gated job on, by the commit's subject or a
+  # pipeline parameter (`wanted`), or if their list is missing.
+  if [ ! -e "{FLAGS_DIR}/unread" ] && {{ [ -e "$used/wanted" ] || [ ! -f "$used/off" ]; }}; then
     touch "{FLAGS_DIR}/lost"
   fi
 }}
@@ -140,7 +178,7 @@ if [ ! -f "{FLAGS_DIR}/off" ] || [ ! -f "{FLAGS_DIR}/gated" ]; then
   exit 1
 fi
 if [ -e "{FLAGS_DIR}/lost" ]; then
-  echo "cigen plan failed, so the jobs waiting for the flags this commit set didn't run. The jobs without a flag ran. Rerun this pipeline to run the flagged jobs."
+  echo "cigen plan failed, so the jobs waiting for the flags this pipeline set didn't run. The jobs without a flag ran. Rerun this pipeline to run the flagged jobs."
   exit 1
 fi
 echo "The commit's flags were honoured."

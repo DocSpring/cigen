@@ -15,7 +15,7 @@ use support::fixture_repo::FixtureRepo;
 
 const CONFIG: &str = "provider: circleci
 flags:
-  extra: { subject: '[extra]' }
+  extra: { subject: '[extra]', parameter: extra_tests }
 workflows:
   ci:
     jobs:
@@ -46,6 +46,15 @@ fn then(after: &str) -> String {
 
 /// A pipeline for `event` where every `cigen` call runs `shim` (a bash function's body).
 fn pipeline(shim: &str, event: impl FnOnce(&FixtureRepo) -> Event) -> PipelineReport {
+    pipeline_with(shim, event, serde_json::Map::new())
+}
+
+/// [`pipeline`], started with the pipeline `parameters` given.
+fn pipeline_with(
+    shim: &str,
+    event: impl FnOnce(&FixtureRepo) -> Event,
+    parameters: serde_json::Map<String, serde_json::Value>,
+) -> PipelineReport {
     let repo = FixtureRepo::new();
     repo.write(".cigen/config.yml", CONFIG)
         .write("src/main.sh", "echo main\n")
@@ -56,7 +65,8 @@ fn pipeline(shim: &str, event: impl FnOnce(&FixtureRepo) -> Event) -> PipelineRe
     let mut sim = support::skip::simulator(&repo);
     sim.circleci_integration(CircleciIntegration::GithubApp);
     sim.runner_env("BASH_FUNC_cigen%%", &format!("() {{ {shim}; }}"));
-    sim.run_circleci(&event).expect("run the pipeline")
+    sim.run_circleci_with(&event, parameters)
+        .expect("run the pipeline")
 }
 
 fn push(subject: &str) -> impl FnOnce(&FixtureRepo) -> Event + '_ {
@@ -103,7 +113,7 @@ fn a_failed_plan_after_a_flag_runs_no_gated_job_and_fails() {
     let report = pipeline(&breaks("plan"), push("Check more [extra]"));
     unhonoured(
         &report,
-        "the jobs waiting for the flags this commit set didn't run",
+        "the jobs waiting for the flags this pipeline set didn't run",
     );
 }
 
@@ -208,4 +218,31 @@ fn a_missing_off_list_runs_no_gated_job_and_fails() {
         then("if [ \"$1\" = flags ]; then rm -f \"${MOCKCI_TMP:-/tmp}/cigen/flags/off\"; fi");
     let report = pipeline(&shim, push("Check more [extra]"));
     unhonoured(&report, "job lists are missing");
+}
+
+/// A flag set by the pipeline's parameter, not the commit's subject, switches the gated job on
+/// just the same: when the plan then fails, the job doesn't run and the pipeline doesn't pass as
+/// if it had, on a push and on a schedule alike.
+#[test]
+fn a_failed_plan_after_a_parameter_set_a_flag_runs_no_gated_job_and_fails() {
+    let mut on = serde_json::Map::new();
+    on.insert("extra_tests".into(), serde_json::Value::Bool(true));
+    let pushed = pipeline_with(&breaks("plan"), push("A plain commit"), on.clone());
+    unhonoured(
+        &pushed,
+        "the jobs waiting for the flags this pipeline set didn't run",
+    );
+    let scheduled = pipeline_with(
+        &breaks("plan"),
+        |repo| Event::OnBranch {
+            name: "schedule".into(),
+            branch: "main".into(),
+            sha: repo.commit("A plain commit"),
+        },
+        on,
+    );
+    unhonoured(
+        &scheduled,
+        "the jobs waiting for the flags this pipeline set didn't run",
+    );
 }

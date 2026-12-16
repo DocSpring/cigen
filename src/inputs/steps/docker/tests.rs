@@ -38,6 +38,7 @@ fn context(context: &str, file: Option<&str>) -> Build {
         context: context.to_string(),
         file: file.map(str::to_string),
         tags: Vec::new(),
+        build_args: Default::default(),
     }
 }
 
@@ -63,7 +64,13 @@ fn each_way_to_build_gives_its_context() {
         "docker build --progress=plain --no-cache .",
         "docker build -- .",
     ] {
-        assert_eq!(read(script), [context(".", None)], "{script}");
+        let mut expected = context(".", None);
+        if let Build::Context { build_args, .. } = &mut expected
+            && script.contains("--build-arg")
+        {
+            build_args.add_arg("A=1");
+        }
+        assert_eq!(read(script), [expected], "{script}");
     }
 }
 
@@ -122,8 +129,8 @@ fn builds_cigen_cannot_read_say_so() {
         "docker build -f",
         "docker --unknown build .",
         "nerdctl --weird build .",
-        "docker buildx build --build-context assets=assets -t x img",
-        "docker buildx build --build-context=assets=assets img",
+        "docker buildx build --build-context assets",
+        "docker buildx build --build-context",
     ] {
         assert!(unreadable(script), "{script}: {:?}", read(script));
     }
