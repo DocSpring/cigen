@@ -37,18 +37,29 @@ pub fn place(config: &mut CigenConfig, job_id: &str, placement: &str) -> Result<
 /// name in `placed`.
 pub fn placed_job(job: &Job, placement: &str, form: &PlacedForm) -> Job {
     let mut placed = job.clone();
-    if let Some(needs) = &form.needs {
-        let mut both = needs.clone();
+    // The loader put the job's `after` in its `needs`, and the form's go in its own the same way.
+    if form.needs.is_some() || form.after.is_some() {
+        let after = form.after.clone().unwrap_or_else(|| job.after.clone());
+        let mut own = (form.needs.clone()).unwrap_or_else(|| {
+            (job.needs.iter())
+                .filter(|need| !job.after.contains(need))
+                .cloned()
+                .collect()
+        });
+        for job_after in &after {
+            if !own.contains(job_after) {
+                own.push(job_after.clone());
+            }
+        }
+        let mut both = own.clone();
         for need in &job.needs {
             if !both.contains(need) {
                 both.push(need.clone());
             }
         }
-        placed.placed_needs = Some(needs.clone());
+        placed.placed_needs = Some(own);
         placed.needs = both;
-    }
-    if let Some(after) = &form.after {
-        placed.after = after.clone();
+        placed.after = after;
     }
     if let Some(steps) = &form.steps {
         placed.steps = steps.clone();
@@ -120,6 +131,22 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
                 .at(&at)
                 .suggest(fix)
         };
+        // Left out unless something is placed, so no job may wait for it.
+        for (key, list) in [("needs", &job.needs), ("after", &job.after)] {
+            for other in list {
+                if config
+                    .jobs
+                    .get(other)
+                    .is_some_and(|other| !other.when_placed.is_empty())
+                {
+                    errors.push(error(
+                        &[key],
+                        format!("job `{name}` has `{other}` in its `{key}`, which runs only when a job is placed (`when_placed`), so it would wait for a job that's left out"),
+                        &format!("Take `{other}` out of `{key}`."),
+                    ));
+                }
+            }
+        }
         for placement in &job.when_placed {
             if !defined.contains(placement.as_str()) {
                 errors.push(error(
@@ -165,6 +192,22 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
                     &["placements", placement],
                     format!("placement `{placement}` of job `{name}`: a placement's name holds only letters, digits, `_` and `-`, and no `{SEPARATOR}`"),
                     "Rename the placement.",
+                ));
+            }
+            // A parallel form would need a recorder of its own, which isn't generated yet.
+            let circleci = form.circleci.as_ref().or(job.circleci.as_ref());
+            let parallel = (circleci.and_then(|circleci| circleci.get("parallelism")))
+                .is_some_and(|value| value.as_u64() != Some(1));
+            if parallel {
+                let key = if form.circleci.is_some() {
+                    vec!["placements", placement.as_str(), "circleci", "parallelism"]
+                } else {
+                    vec!["circleci", "parallelism"]
+                };
+                errors.push(error(
+                    &key,
+                    format!("job `{name}`'s form under `{placement}` runs in parallel, which a placed form can't do yet"),
+                    "Give the form a `circleci:` without `parallelism`.",
                 ));
             }
             let form_id = form_id(name, placement);

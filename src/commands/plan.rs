@@ -75,6 +75,41 @@ pub struct PlanArgs {
     #[arg(long = "output", value_name = "FILE", requires = "circleci_continue")]
     pub output: Option<PathBuf>,
 
+    /// Run `--place-command` and write the jobs it places under one of their `--form`s to this
+    /// file, one `<job>=<placement>` a line (#863). A command that fails places nothing
+    #[arg(
+        long = "circleci-place",
+        value_name = "FILE",
+        conflicts_with_all = ["jobs", "circleci_continue", "circleci_fill_images"],
+        requires = "place_command"
+    )]
+    pub circleci_place: Option<PathBuf>,
+
+    /// The command that prints a `<job>=<placement>` line for each job it places
+    #[arg(
+        long = "place-command",
+        value_name = "COMMAND",
+        requires = "circleci_place"
+    )]
+    pub place_command: Option<String>,
+
+    /// The jobs `--circleci-place` placed: each is hashed as, and continues with, its form
+    #[arg(long = "placements", value_name = "FILE")]
+    pub placements: Option<PathBuf>,
+
+    /// A job's form under a placement: `<job>=<placement>[@<definition digest>]:<requires>`
+    #[arg(long = "form", value_name = "JOB=PLACEMENT[@DIGEST]:REQUIRES")]
+    pub forms: Vec<String>,
+
+    /// A job that runs only when some job was placed under one of these placements
+    /// (`<job>=<placement>,...`): left out otherwise
+    #[arg(
+        long = "when-placed",
+        value_name = "JOB=PLACEMENTS",
+        requires = "circleci_continue"
+    )]
+    pub when_placed: Vec<String>,
+
     #[command(flatten)]
     pub github: GithubPlanArgs,
 
@@ -107,6 +142,11 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
             args.config.as_deref(),
         );
     }
+    if let Some(output) = &args.circleci_place {
+        let forms = plan_circleci::placements::parse_forms(&args.forms)?;
+        let command = args.place_command.as_deref().unwrap_or_default();
+        return plan_circleci::placements::choose(command, &forms, output);
+    }
     if let Some(config) = &args.circleci_fill_images {
         return plan_circleci::fill_images(config, args.hash_dir.as_deref());
     }
@@ -133,6 +173,11 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
             args.flags_dir.as_deref(),
             &args.github.after,
             &args.github.restores,
+            &plan_circleci::Placing {
+                file: args.placements.clone(),
+                forms: plan_circleci::placements::parse_forms(&args.forms)?,
+                when_placed: plan_circleci::placements::parse_when_placed(&args.when_placed)?,
+            },
             output,
         );
     }
@@ -218,15 +263,29 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
     let jobs: Vec<PlannedJob> = args.jobs.iter().map(|job| parse_job(job)).collect();
     let mut entries = matrix_entries(args, &jobs)?;
     let pipeline = args.pipeline.parse()?;
+    // A placed job hashes as its form, with the form's definition digest (#863).
+    let forms = plan_circleci::placements::parse_forms(&args.forms)?;
+    let chosen = (args.placements.as_deref())
+        .map(|file| plan_circleci::placements::read(file, &forms))
+        .unwrap_or_default();
     let to_hash: Vec<ToHash> = jobs
         .iter()
-        .map(|job| ToHash {
-            config_id: job.config_id.clone(),
-            modules_digest: job.digest.clone(),
-            definition_digest: job.definition.clone(),
-            matrix_entry: entries.remove(&job.name),
-            // CircleCI's planner hashes no Windows job: those check their own pass.
-            hosted_windows: false,
+        .map(|job| {
+            let form = (chosen.get(&job.name)).and_then(|placement| {
+                (forms.iter()).find(|form| form.job == job.name && &form.placement == placement)
+            });
+            ToHash {
+                config_id: job.config_id.clone(),
+                modules_digest: job.digest.clone(),
+                definition_digest: match form {
+                    Some(form) => form.digest.clone(),
+                    None => job.definition.clone(),
+                },
+                matrix_entry: entries.remove(&job.name),
+                // CircleCI's planner hashes no Windows job: those check their own pass.
+                hosted_windows: false,
+                placement: form.map(|form| form.placement.clone()),
+            }
         })
         .collect();
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;

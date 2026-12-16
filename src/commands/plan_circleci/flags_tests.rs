@@ -88,6 +88,7 @@ fn continue_with(flags: Flags, ungated: bool) -> (anyhow::Result<()>, Option<Str
         given,
         &[],
         &[],
+        &Default::default(),
         &output,
     );
     (result, std::fs::read_to_string(&output).ok())
@@ -280,6 +281,7 @@ fn a_stale_refusal_leaves_a_marker() {
             Some(&flags),
             &[],
             &[],
+            &Default::default(),
             &output,
         )
     };

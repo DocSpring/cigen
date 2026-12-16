@@ -15,6 +15,8 @@ pub struct ToHash {
     /// The job runs on a GitHub-hosted Windows runner: it hashes with that runner's checkout
     /// settings (`FileHasher::for_hosted_windows`), as its own run does.
     pub hosted_windows: bool,
+    /// The placement whose form of the job to hash (`cigen hash --placement`, #863)
+    pub placement: Option<String>,
 }
 
 /// Hashes several jobs with one config load and one file cache, for `cigen plan` (`--hash-dir`
@@ -42,6 +44,9 @@ pub fn job_hashes(
     let mut steps = Vec::new();
     for job in (jobs.iter()).filter_map(|job| config.jobs.get(&job.config_id)) {
         steps.extend(serde_json::to_value(&job.steps));
+        for form in job.placements.values() {
+            steps.extend(serde_json::to_value(&form.steps));
+        }
     }
     for command in config.commands.values() {
         steps.extend(serde_json::to_value(&command.steps));
@@ -53,8 +58,17 @@ pub fn job_hashes(
     Ok(jobs
         .iter()
         .map(|job| {
+            // A placed job hashes as its form, in a copy of the config with the job placed.
+            let placed = match &job.placement {
+                Some(placement) => {
+                    let mut placed = config.clone();
+                    cigen::config::placements::place(&mut placed, &job.config_id, placement)?;
+                    Some(placed)
+                }
+                None => None,
+            };
             hash_job(
-                &config,
+                placed.as_ref().unwrap_or(&config),
                 &job.config_id,
                 &root,
                 if job.hosted_windows {

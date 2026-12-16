@@ -37,6 +37,7 @@ pub fn continue_config(
     flags_dir: Option<&Path>,
     after: &[String],
     restores: &[String],
+    placing: &super::Placing,
     output: &Path,
 ) -> Result<()> {
     let (gated, off) = match flags_dir {
@@ -71,6 +72,10 @@ pub fn continue_config(
             return Err(error);
         }
     }
+    // Each placed job's form in its place, before planning, so a plan that fails still continues
+    // with the forms the jobs hashed as.
+    let (original, placed, left_out) = place(original, placing);
+    let off: BTreeSet<String> = off.union(&left_out).cloned().collect();
     let passed = passed_jobs(passed_dir, hash_dir);
     let channels = hash_dir.map(channels::read).unwrap_or_default();
     // A restored edge plans as an `after` one: the job takes nothing else from the need, so
@@ -81,7 +86,11 @@ pub fn continue_config(
             let restored = restored_edges(restores)?
                 .into_iter()
                 .map(|edge| (edge, "--restores"));
-            Ok(after.chain(restored).collect())
+            // A placed job's edges are its default form's: it holds every job it requires.
+            Ok(after
+                .chain(restored)
+                .filter(|((job, _), _)| !placed.contains(job))
+                .collect())
         })
         .and_then(|edges| {
             let hashes = hash_dir.map(hash_files).unwrap_or_default();
@@ -107,6 +116,39 @@ pub fn continue_config(
         }
     };
     std::fs::write(output, planned).with_context(|| format!("writing {}", output.display()))
+}
+
+/// `original` with each placed job's form in its place, the jobs placed, and the `when_placed`
+/// jobs left out. A config it can't place in continues with every job in its default form, and
+/// every `when_placed` job left out.
+fn place(
+    original: String,
+    placing: &super::Placing,
+) -> (String, BTreeSet<String>, BTreeSet<String>) {
+    let waiting: BTreeSet<String> = placing.when_placed.keys().cloned().collect();
+    if placing.forms.is_empty() && waiting.is_empty() {
+        return (original, BTreeSet::new(), BTreeSet::new());
+    }
+    let chosen = (placing.file.as_deref())
+        .map(|file| super::placements::read(file, &placing.forms))
+        .unwrap_or_default();
+    let placed = || -> Result<_> {
+        let mut root: serde_yaml::Value =
+            serde_yaml::from_str(&original).context("parsing the config")?;
+        root.apply_merge().context("applying `<<` merge keys")?;
+        super::placements::apply(&mut root, &chosen, &placing.forms)?;
+        let left_out = super::placements::when_placed(&mut root, &placing.when_placed, &chosen);
+        Ok((serde_yaml::to_string(&root)?, left_out))
+    };
+    match placed() {
+        Ok((text, left_out)) => (text, chosen.into_keys().collect(), left_out),
+        Err(error) => {
+            eprintln!(
+                "warning: cigen plan can't place jobs, so every job runs in its default form: {error:#}"
+            );
+            (original, BTreeSet::new(), waiting)
+        }
+    }
 }
 
 /// `gated` and `off` from `dir`, refusing an `off` that names a job `gated` doesn't.

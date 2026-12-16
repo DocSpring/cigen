@@ -86,6 +86,12 @@ pub fn config_to_proto(
                 .values()
                 .any(|job| job.triggers.is_some() || job.changed_from_main),
         planner_reads: crate::config::command_inputs::planner_reads(config),
+        placement_command: (config.placements.as_ref())
+            .map(|placements| placements.command.clone())
+            .unwrap_or_default(),
+        placement_force_default: (config.placements.as_ref())
+            .and_then(|placements| placements.force_default.clone())
+            .unwrap_or_default(),
         flag_parameters: config
             .flags
             .iter()
@@ -264,6 +270,7 @@ fn job_to_proto(
         left_out_unless: left_out_unless.clone(),
         after_finished: job.after_finished,
         placement: job.placed.clone().unwrap_or_default(),
+        when_placed: job.when_placed.clone(),
         artifacts: job
             .artifacts
             .iter()
@@ -315,8 +322,9 @@ fn placed_forms<'a>(
                 .expect("a placement the job defines");
             let skip_flows = crate::skip_flow::SkipFlows::new(&placed);
             let job = &placed.jobs[id];
+            // Under the job's own id, which its hash file, pass and gate marker use: the setup
+            // job puts it in the job's place (the provider names it `<job>__<placement>`).
             let mut definition = job_to_proto(&placed, &skip_flows, id, job, provider);
-            definition.id = crate::config::placements::form_id(id, placement);
             if let Some(needs) = &job.placed_needs {
                 definition.needs = needs.clone();
             }

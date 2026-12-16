@@ -488,10 +488,17 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   (`Job.placed_needs` holds the form's own, for `requires`), and `Job.placed` puts the placement's name in the
   definition. `cigen hash --placement` places before hashing. `generate` writes each form's digest
   (`Job.placement_digests`, from a placed copy of the config) and each form as a job definition of its own,
-  `<job>__<placement>` (`convert.rs` `placed_forms`, `JobDefinition.placement`), with no workflow entry, gate check or
-  recorder. `check` refuses what a form can't do (`invalid_placement`). Not yet: the setup job running the command and
-  `cigen plan --circleci-continue` pointing the entry at the form, `force_default`, `when_placed` and
-  `CIGEN_PLACED_JOBS`. Tests: `tests/placements.rs`.
+  `<job>__<placement>` (`convert.rs` `placed_forms`, `JobDefinition.placement`; the definition keeps the job's id, so
+  its hash file, pass key and gate marker are the job's), with no workflow entry, gate check or recorder. `check`
+  refuses what a form can't do (`invalid_placement`), parallel forms included (no recorder for them yet). The setup
+  job's "Place jobs" step (`provider-circleci/src/placements.rs`) runs `cigen plan --circleci-place`, which runs the
+  command with a five-minute limit and writes the valid choices (`plan_circleci/placements.rs`), unless the
+  `force_default` parameter is set. `--hash-dir` and every `--circleci-continue` (the "every job" ones too) take
+  `--placements` and `--form <job>=<placement>@<digest>:<requires>`. The hash step hashes a placed job as its form.
+  The continuation copies the form's definition under the job's name, sets its entry's requires, drops the job's
+  recorder, sets the gate to one marker and drops the job's order-only edges. Unplaced `when_placed` jobs join the
+  plan's `off`; placed ones get `CIGEN_PLACED_JOBS`. A config it can't place continues in the default forms. Tests:
+  `tests/placements.rs`, `tests/placements_circleci.rs`, the module's unit tests.
 - **Waiting whatever the result** (`after_all: finished`, `after: { jobs, when: finished }`, #846, unreleased, on
   main): `src/config/finished.rs` reads both forms before the job is parsed, writes back the plain `after_all: true` and
   `after` list, and sets `Job.after_finished` and `gates: false`. Its `check` refuses `inputs`, `skip`,
