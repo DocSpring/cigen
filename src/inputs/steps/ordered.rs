@@ -118,8 +118,11 @@ impl Walk<'_> {
         starts: &Starts,
     ) -> Result<()> {
         self.step_text = step.to_string();
-        self.later_step(step);
-        self.as_origin(origin, |walk| walk.value(step, starts))?;
+        // In the step's origin, so its `trust_inputs` covers a later use there too (#857).
+        self.as_origin(origin, |walk| {
+            walk.later_step(step);
+            walk.value(step, starts)
+        })?;
         self.env_file_mentioned |= crate::inputs::paths::mentions_env_file(&self.step_text);
         self.note_left_running(step);
         Ok(())

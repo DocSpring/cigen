@@ -336,3 +336,69 @@ fn a_command_inputs_variable_the_step_may_change_is_unseen() {
         assert!(!passed, "{steps:?}: {printed}");
     }
 }
+
+/// The later step that uses an unseen pull, trusted: `build.sh` runs `docker build`.
+const TRUSTED_BUILD: &str = "- { run: ./build.sh, trust_inputs: 'build.sh (an input) builds FROM the pulled base, whose tag src/ covers.' }";
+const BUILD_SH: (&str, &str) = ("build.sh", "#!/bin/sh\ndocker build -t app .\n");
+const PULL: &str = r#"docker pull "ci:${X}""#;
+
+/// `cigen explain test` in `dir`.
+fn explain(dir: &tempfile::TempDir) -> String {
+    let output = support::cigen()
+        .current_dir(dir.path())
+        .args(["explain", "test"])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&output.stdout).to_string() + &String::from_utf8_lossy(&output.stderr)
+}
+
+/// #857: `trust_inputs` on the step that uses an unseen pull covers that use, so the job keeps
+/// its hash, and `cigen explain` lists the refusal, naming the step's command. Without it, the job
+/// always runs.
+#[test]
+fn a_trusted_later_use_keeps_the_hash() {
+    let inputs = "inputs: ['src/**', 'build.sh']";
+    let dir = job_with(inputs, &[PULL, TRUSTED_BUILD], &[BUILD_SH]);
+    assert_ne!(when_moves(&dir, "example/ci:latest"), Moved::Unhashable);
+    let (passed, printed) = validate(&dir);
+    assert!(passed, "{printed}");
+    let explained = explain(&dir);
+    assert!(!explained.contains("never skips"), "{explained}");
+    assert!(
+        explained.contains("refused: `docker pull ci:${X}`, an image pulled by a reference cigen can't see, then `./build.sh`"),
+        "{explained}"
+    );
+
+    let dir = job_with(inputs, &[PULL, "./build.sh"], &[BUILD_SH]);
+    assert_eq!(when_moves(&dir, "example/ci:latest"), Moved::Unhashable);
+    let (passed, printed) = validate(&dir);
+    assert!(!passed, "{printed}");
+}
+
+/// A trusted step excuses only its own use: an untrusted step or an action after the pull still
+/// makes the job always run.
+#[test]
+fn a_trusted_later_use_excuses_only_its_own_step() {
+    let inputs = "inputs: ['src/**', 'build.sh']";
+    for later in [
+        "docker run --rm base:latest make test",
+        "- uses: actions/upload-artifact@v4",
+    ] {
+        let dir = job_with(inputs, &[PULL, TRUSTED_BUILD, later], &[BUILD_SH]);
+        assert_eq!(
+            when_moves(&dir, "example/ci:latest"),
+            Moved::Unhashable,
+            "{later}"
+        );
+    }
+}
+
+/// A trusted run step is read command by command like any other: a trusted `echo` after an unseen
+/// pull is harmless, so nothing in it is refused, even as `a step` cigen can't read.
+#[test]
+fn a_trusted_harmless_step_is_read_as_a_run_step() {
+    let echo = "- { run: echo done, trust_inputs: 'Prints a line.' }";
+    let dir = job(&[PULL, echo], &[]);
+    let explained = explain(&dir);
+    assert!(!explained.contains("which may run it"), "{explained}");
+}

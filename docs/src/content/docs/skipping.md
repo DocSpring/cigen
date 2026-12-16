@@ -907,7 +907,9 @@ run first leaves the container running either image, so both are looked up.
   which must be a `run:` step in bash or sh. Anything else makes the job run every time (refused under
   `strict_inputs`). So does a `uses:` step or a module's step after the pull, a process started in the background,
   and an earlier action with a post step (`actions/checkout` and `actions/cache` aside), which runs at the end of
-  the job. A reference made of command inputs, as above, is one cigen sees.
+  the job. A reference made of command inputs, as above, is one cigen sees. A `run:` step after the pull with
+  `trust_inputs` (an image it builds or runs is covered by the job's inputs) keeps the job's hash; the trust covers
+  that step alone (unreleased, on main).
 - A Docker build a step runs pulls each image its Dockerfile names in `FROM`, `COPY --from` and
   `RUN --mount=…,from=`, and those are looked up too. A name of an earlier stage (`FROM build AS test`) and `scratch`
   aren't images. A variable in the reference reads a global `ARG` (one before the first `FROM`): the literal value the
