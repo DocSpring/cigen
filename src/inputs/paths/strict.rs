@@ -32,6 +32,7 @@ mod piped;
 mod programs;
 mod project_text;
 mod proven;
+mod pytest_expr;
 mod read_on;
 mod read_only;
 pub(in crate::inputs) use read_only::only_read;

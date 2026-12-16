@@ -2772,7 +2772,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    count, `-jN` or `--jobs` and the like for any program, `-n` and `-P` only for `xargs`, `pytest` and the
    `parallel_tests` commands (`PROGRAM_COUNTS`), never after a shell or interpreter, a versioned name included
    (`python3.12`), `expansions::number_value`, or in a `$GITHUB_ENV` line; a typed `$?` or `$#` isn't one; `guard` reads
-   it as `1`), `compgen` but exactly `compgen -G '<glob>'` with the glob quoted and relative to the project
+   it as `1`), a variable in pytest's `-m` or `-k` expression but a plain `$NAME` or `${NAME}` in double quotes, `-m`
+   or `-k` alone or glued, not after `--` or an option that may take it, run as `pytest`, `py.test`,
+   `python -m pytest` or `uv run pytest` (`strict/pytest_expr.rs`, #870; never `${CIGEN_TEMPLATE}`), `compgen` but
+   exactly `compgen -G '<glob>'` with the glob quoted and relative to the project
    (`expansions::lists_files`), whose glob the step walk adds to the job's patterns, so whether a tracked file matches
    moves the hash: the reader records each one it accepts, in a substitution too, in `Carried::listed`, and `explain`
    labels them "listed by a step's `compgen -G`"), a move in a pipeline, a command

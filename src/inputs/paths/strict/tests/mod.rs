@@ -186,6 +186,7 @@ mod plain_braces;
 mod pnpm_exec;
 mod positional;
 mod proven;
+mod pytest_expressions;
 mod review12;
 mod review13;
 mod review293;
