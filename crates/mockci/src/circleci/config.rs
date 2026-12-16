@@ -71,6 +71,9 @@ pub struct WorkflowJob {
     pub branches_ignore: Vec<String>,
     /// Its `filters.tags`: without one it never runs in a tag pipeline.
     pub tags: Option<super::tag_filter::TagFilter>,
+    /// `type: approval`: a hold, approved unless a test holds it (`Simulator::hold_approval`).
+    /// It runs no job definition.
+    pub approval: bool,
 }
 
 pub fn parse(text: &str) -> Result<Config> {
@@ -140,7 +143,7 @@ pub fn parse(text: &str) -> Result<Config> {
     };
     for (name, workflow) in &config.workflows {
         for entry in &workflow.jobs {
-            if !config.jobs.contains_key(&entry.job) {
+            if !entry.approval && !config.jobs.contains_key(&entry.job) {
                 bail!(
                     "workflow `{name}` runs job `{}`, which isn't defined",
                     entry.job

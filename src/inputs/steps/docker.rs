@@ -17,10 +17,13 @@ use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::path::Path;
 
+mod command_values;
 mod compose;
 pub(in crate::inputs::steps) mod dockerfile;
 mod globals;
+mod later_use;
 mod mounts;
+mod moving;
 mod named_contexts;
 mod parse;
 mod routes;
@@ -28,7 +31,9 @@ mod runs;
 mod substitutions;
 mod tags;
 pub(super) use compose::ComposeEnv;
+pub(in crate::inputs) use moving::{build_arg_at, moving};
 pub(super) use parse::{Build, builds};
+pub(in crate::inputs) use runs::run_image_at;
 pub(super) use tags::Tags;
 
 impl Walk<'_> {
@@ -53,9 +58,18 @@ impl Walk<'_> {
                 Build::Context {
                     context,
                     file,
-                    build_args,
+                    mut build_args,
                     ..
-                } => self.docker_context(&context, file.as_deref(), &build_args, dirs, dirs),
+                } => {
+                    // A value made of the job's command inputs is one the hash fills in (#806).
+                    let hold = self.command_values_hold(&tokens);
+                    for value in build_args.args.values_mut().flatten().filter(|_| hold) {
+                        if let Some(marked) = self.marked(value) {
+                            *value = marked;
+                        }
+                    }
+                    self.docker_context(&context, file.as_deref(), &build_args, dirs, dirs)
+                }
             }
         }
         self.step_tags = Tags::default();
@@ -324,4 +338,22 @@ impl Walk<'_> {
             }
         }
     }
+}
+
+/// The images the Dockerfile `text` (at `file`) pulls when built with no build arguments, as a
+/// local Docker action's is (known problem 44): each `FROM`, `COPY --from` and `RUN
+/// --mount=from=` image and the `# syntax=` frontend, or why one can't be read.
+pub(in crate::inputs) fn dockerfile_references(
+    text: &str,
+    file: &str,
+) -> Vec<Result<String, String>> {
+    (dockerfile::images(text, file, &dockerfile::BuildArgs::default()).into_iter())
+        .map(|found| match found {
+            runs::RunImage::Reference(reference) if runs::is_literal(&reference) => Ok(reference),
+            runs::RunImage::Reference(reference) => Err(format!(
+                "`{file}` pulls `{reference}`, an image cigen can't see"
+            )),
+            runs::RunImage::Unreadable(why) => Err(why),
+        })
+        .collect()
 }

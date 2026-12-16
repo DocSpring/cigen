@@ -2,7 +2,7 @@
 //! plan: they leave, the gate stops checking them, and a plan that can't leave them out
 //! continues with every job, never fewer.
 use super::{continue_config, plan_with_off};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const MAIN: &str = "version: 2.1\njobs:\n  build: { docker: [{ image: cimg/base:current }], steps: [{ run: make }] }\n  \
     extra: { docker: [{ image: cimg/base:current }], steps: [{ run: make extra }] }\n  \
@@ -289,4 +289,127 @@ fn a_stale_refusal_leaves_a_marker() {
     // `off` naming a job `gated` doesn't is another config's list, not a stale one.
     plan(GATED, &["build"]).unwrap_err();
     assert!(!flags.join("stale").exists());
+}
+
+const HELD: &str = "version: 2.1\njobs:\n  build: { docker: [{ image: cimg/base:current }], steps: [{ run: make }] }\n  \
+    deploy_proxy: { docker: [{ image: cimg/base:current }], steps: [{ run: make deploy }] }\n  \
+    smoke: { docker: [{ image: cimg/base:current }], steps: [{ run: make smoke }] }\n\
+    workflows:\n  ci:\n    jobs: [{ hold: { type: approval } }, { build: { requires: [hold] } }, \
+    { approve_proxy: { type: approval } }, { deploy_proxy: { requires: [approve_proxy] } }, \
+    { smoke: { requires: [deploy_proxy] } }]\n";
+
+/// `build` and `smoke` wait for what they have in `after` when it's there (#839).
+fn held(passed: &[&str], off: &[&str]) -> BTreeMap<String, Vec<String>> {
+    let after = [
+        (("build".to_string(), "hold".to_string()), "--after"),
+        (("smoke".to_string(), "deploy_proxy".to_string()), "--after"),
+    ]
+    .into_iter()
+    .collect();
+    let planned = plan_with_off(
+        HELD,
+        &names(passed),
+        &names(off),
+        &Default::default(),
+        &after,
+        &Default::default(),
+    )
+    .unwrap();
+    let root: serde_yaml::Value = serde_yaml::from_str(&planned.text).unwrap();
+    (root["workflows"]["ci"]["jobs"]
+        .as_sequence()
+        .unwrap()
+        .iter())
+    .map(|entry| {
+        let (name, body) = entry.as_mapping().unwrap().iter().next().unwrap();
+        let requires = (body["requires"].as_sequence().into_iter().flatten())
+            .map(|required| required.as_str().unwrap().to_string())
+            .collect();
+        (name.as_str().unwrap().to_string(), requires)
+    })
+    .collect()
+}
+
+fn jobs(list: &[(&str, &[&str])]) -> BTreeMap<String, Vec<String>> {
+    (list.iter())
+        .map(|(name, requires)| {
+            (
+                name.to_string(),
+                requires.iter().map(|r| r.to_string()).collect(),
+            )
+        })
+        .collect()
+}
+
+/// A pipeline that leaves out an approval (its `triggers:`, `changed_from_main`) runs what has it
+/// in `after` without it, and what has a left-out job in `after` doesn't come to require the
+/// approvals above that job (#839).
+#[test]
+fn a_left_out_approval_holds_back_nothing_after_it() {
+    assert_eq!(
+        held(&[], &["hold", "approve_proxy", "deploy_proxy"]),
+        jobs(&[("build", &[]), ("smoke", &[])])
+    );
+}
+
+/// In a pipeline that has them, the approvals hold as before: `build` waits for `hold`, and
+/// `smoke` for `deploy_proxy` and so for `approve_proxy`.
+#[test]
+fn an_approval_in_the_pipeline_still_holds() {
+    let all = jobs(&[
+        ("hold", &[]),
+        ("build", &["hold"]),
+        ("approve_proxy", &[]),
+        ("deploy_proxy", &["approve_proxy"]),
+        ("smoke", &["deploy_proxy"]),
+    ]);
+    assert_eq!(held(&[], &[]), all);
+}
+
+/// A job that leaves because it passed isn't left out of the pipeline: what has it in `after`
+/// still comes to require the approval above it (the walk goes through a passed job), and an
+/// approval whose jobs all passed still holds what has it in `after`.
+#[test]
+fn what_the_plan_skips_is_never_left_out() {
+    assert_eq!(
+        held(&["deploy_proxy"], &[]),
+        jobs(&[
+            ("hold", &[]),
+            ("build", &["hold"]),
+            ("approve_proxy", &[]),
+            ("smoke", &["approve_proxy"]),
+        ])
+    );
+}
+
+/// The walk stops at a left-out job further up too: `report` has a passed `smoke` in its `after`,
+/// and `smoke` the left-out `deploy_proxy`, so `report` doesn't come to require `approve_proxy`.
+#[test]
+fn the_walk_stops_at_a_left_out_job_further_up() {
+    let text = HELD.replace(
+        "    smoke: { docker",
+        "    report: { docker: [{ image: cimg/base:current }], steps: [{ run: make report }] }\n  \
+         smoke: { docker",
+    )
+    .replace(
+        "{ smoke: { requires: [deploy_proxy] } }]",
+        "{ smoke: { requires: [deploy_proxy] } }, { report: { requires: [smoke] } }]",
+    );
+    let after = [
+        (("build".to_string(), "hold".to_string()), "--after"),
+        (("smoke".to_string(), "deploy_proxy".to_string()), "--after"),
+        (("report".to_string(), "smoke".to_string()), "--after"),
+    ]
+    .into_iter()
+    .collect();
+    let planned = plan_with_off(
+        &text,
+        &names(&["smoke"]),
+        &names(&["hold", "approve_proxy", "deploy_proxy"]),
+        &Default::default(),
+        &after,
+        &Default::default(),
+    )
+    .unwrap();
+    assert!(!planned.text.contains("approve_proxy"), "{}", planned.text);
 }

@@ -69,7 +69,8 @@ fn image_of(mapping: &Mapping) -> Option<String> {
 /// used once when it names something cigen can't see.
 pub(crate) fn pin(job_id: &str, reference: &str) -> FloatingPin {
     let context = image_context();
-    let filled = fill_in_pipeline(reference, &context.pipeline)
+    let filled = fill_in_commands(reference, &context.commands)
+        .and_then(|filled| fill_in_pipeline(&filled, &context.pipeline))
         .and_then(|filled| fill_in_matrix(&filled, context.github_entry.as_ref()));
     match filled {
         Ok(filled) => FloatingPin::image(filled),
@@ -77,6 +78,43 @@ pub(crate) fn pin(job_id: &str, reference: &str) -> FloatingPin {
             "job `{job_id}`'s image `{reference}` {why}, so cigen can't see which image it runs"
         )),
     }
+}
+
+/// `reference` with each `${NAME}` (the walk writes `$NAME` so too) replaced by what the job's
+/// command input `NAME` gives its steps (#806), or why it can't be. A command not run (replay
+/// with fixed commands, `--no-resolve`) gives no value: the reference is left as written, and
+/// the pin is as fixed as the command. `${{` is GitHub's, left for [`fill_in_matrix`].
+fn fill_in_commands(
+    reference: &str,
+    values: &BTreeMap<String, Option<String>>,
+) -> Result<String, String> {
+    let mut filled = String::new();
+    let mut rest = reference;
+    while let Some(start) = rest.find("${") {
+        filled.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        if after.starts_with('{') {
+            filled.push_str("${");
+            rest = after;
+            continue;
+        }
+        let Some(end) = after.find('}') else {
+            return Err("has an unclosed `${`".to_string());
+        };
+        let name = &after[..end];
+        match values.get(name) {
+            Some(Some(value)) => filled.push_str(value),
+            Some(None) => return Ok(reference.to_string()),
+            None => {
+                return Err(format!(
+                    "comes from `${{{name}}}`, which isn't one of the job's named command inputs"
+                ));
+            }
+        }
+        rest = &after[end + 1..];
+    }
+    filled.push_str(rest);
+    Ok(filled)
 }
 
 /// `reference` with each `<< pipeline.<name> >>` replaced by the value the job uses, or why it

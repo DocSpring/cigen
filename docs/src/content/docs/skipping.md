@@ -890,7 +890,24 @@ run first leaves the container running either image, so both are looked up.
 - A step's image must be a whole reference cigen can see, and each of the run's options one it knows: an option it
   doesn't know may take the next word as its value or not, so cigen can't tell which word is the image. A variable in
   the reference (`ci:$TAG`) or an option it doesn't know is refused under `strict_inputs`, and runs the job every time
-  without it.
+  without it. A variable that is one of the job's [command inputs](/docs/inputs/#command-inputs) with `name:` is the
+  exception (unreleased, on main): `docker run "example/ci:base-${BASE_TAG}"` is filled in with what the command
+  printed, and that image is looked up. The same goes for a build's `--build-arg "PARENT=${BASE_TAG}"`, which a
+  Dockerfile's `FROM example/ci:base-${PARENT}` reads. The variable must be `$NAME` or `${NAME}`, and nothing in the job may set it
+  again. That rules out a step's `env:`, an assignment in the step and an earlier step that writes `$GITHUB_ENV` or
+  `$BASH_ENV`. A step that may set it without naming it rules it out too: `.`, `source`, `eval`, a shell function,
+  `set -a`, or a builtin such as `export` given a computed name.
+- `docker pull`, `docker push`, `docker tag` and `docker manifest inspect` accept a reference with a variable, as in
+  `docker pull "example/ci:$TAG"` (unreleased, on main), since a registry names no file or script. The variable must
+  stand in double quotes. A variable in any of their options (`--config "$DIR"`, `--platform "$P"`) is still refused,
+  and so is an option cigen doesn't know. A pull or tag by a reference cigen can't see puts an image in the engine that
+  the hash doesn't cover, and a test suite can run it through a library without naming any container tool. So after
+  such a pull, the job keeps its hash only when everything that follows is another pull, push, tag or inspect, or an
+  `echo`, `printf`, `true` or `:` with literal words. That goes for the rest of the step and for each later step,
+  which must be a `run:` step in bash or sh. Anything else makes the job run every time (refused under
+  `strict_inputs`). So does a `uses:` step or a module's step after the pull, a process started in the background,
+  and an earlier action with a post step (`actions/checkout` and `actions/cache` aside), which runs at the end of
+  the job. A reference made of command inputs, as above, is one cigen sees.
 - A Docker build a step runs pulls each image its Dockerfile names in `FROM`, `COPY --from` and
   `RUN --mount=…,from=`, and those are looked up too. A name of an earlier stage (`FROM build AS test`) and `scratch`
   aren't images. A variable in the reference reads a global `ARG` (one before the first `FROM`): the literal value the
@@ -986,7 +1003,9 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   as usual but records no pass, with a warning naming the action and both commits, and runs again next time. That
   leaves a tag that moves away and back within the seconds between the job's start and its hash step, and, without the
   planner, one that moves within those seconds. Pin the action by commit SHA to close it.
-- `uses: docker://alpine:3` in a step is an image: its tag is resolved like [an image tag](#moving-image-tags).
+- `uses: docker://alpine:3` in a step is an image: its tag is resolved like [an image tag](#moving-image-tags). So
+  are a local Docker action's images (unreleased, on main): its `image: docker://`, and each image its Dockerfile
+  builds on.
 - Not covered: the `uses:` inside a remote composite action. cigen hashes the commit the action's own ref points to,
   and so its `action.yml`, but not the actions that `action.yml` uses by tag in turn, which can move by themselves. A
   job that calls a reusable workflow (`jobs.<id>.uses`) always runs, so its refs don't matter. The actions cigen's

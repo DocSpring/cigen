@@ -2,7 +2,8 @@
 //! terms. They can only narrow the workflow's: a kind of pipeline, a schedule's name or a branch
 //! or tag the workflow never runs in is an error, as is a job left in a pipeline that one it
 //! `needs` is left out of (the edge would wait for a job that isn't there). `after` only orders
-//! jobs, so it may name a limited job freely. CircleCI only: GitHub Actions refuses them.
+//! jobs, so it may name a limited job freely. On GitHub Actions they become the job's `if:`
+//! (`github_job_condition`), which refuses what an expression can't test.
 //!
 //! Patterns are compared conservatively: a job's patterns are within another's when the lists
 //! are the same, or when each one that takes names in (not `!`) is a plain name the other's
@@ -20,21 +21,6 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
         .filter_map(|(name, job)| job.triggers.as_ref().map(|triggers| (name, triggers)))
         .collect();
     if limited.is_empty() {
-        return errors;
-    }
-    if config.providers.iter().any(|provider| provider == "github") {
-        let (name, _) = limited[0];
-        let job = &config.jobs[name];
-        let workflow = job.workflow.as_deref().unwrap_or_default();
-        let id = job.config_id.as_deref().unwrap_or(name);
-        errors.push(
-            ConfigError::new(
-                ErrorCode::InvalidTriggers,
-                format!("job `{name}` has `triggers:`, which GitHub Actions doesn't support yet, only CircleCI does"),
-            )
-            .at(&["workflows", workflow, "jobs", id, "triggers"])
-            .suggest("Remove the job's `triggers:` for GitHub Actions, or move the job into a workflow of its own whose `triggers:` say where it runs."),
-        );
         return errors;
     }
     for (name, triggers) in &limited {
@@ -63,6 +49,12 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
             continue;
         };
         errors.extend(narrows(name, triggers, workflow, &error));
+        if config.providers.iter().any(|provider| provider == "github")
+            && let Err((key, message, fix)) =
+                super::github_job_condition::condition(triggers, workflow)
+        {
+            errors.push(error(key, format!("job `{name}`: {message}"), &fix));
+        }
     }
     errors.extend(needs(config));
     errors

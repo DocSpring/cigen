@@ -464,10 +464,12 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   read when the `after` job saves any cache; the `cigen_install` job; and on CircleCI `attach_workspace` against a
   `persist_to_workspace` in the `after` job or upstream of it (also among `producers`). On CircleCI it also refuses
   (`after_approval`) an approval among the `after` job's `producers`: the continue plan would drop it with the `after`
-  job, and the dependent would run unapproved. On CircleCI only, an approval in an `after` counts as running with its
+  job, and the dependent would run unapproved. It accepts one when the `after` job can't skip on a pass
+  (`skip_flow` says it always runs, #839). On CircleCI only, an approval in an `after` counts as running with its
   job in that walk, since the plan keeps it. As a backstop for a config generate would refuse (stale or edited by hand),
   the continue plan keeps every approval upstream of a staying job's leaving `requires` (through staying jobs too), and
-  adds it to that job's `requires` (`plan_circleci/approvals.rs`, `rewrite::add_requires`). Consumption it can't see (a
+  adds it to that job's `requires` (`plan_circleci/approvals.rs`, `rewrite::add_requires`). A job the pipeline leaves
+  out (`off`) stops that walk, and an `off` approval in an `after` holds nothing back (#839). Consumption it can't see (a
   reusable workflow's steps, an action's own cache or downloads, the API) is documented in `jobs.md`.
 - **`after_all`** (`src/config/after_all.rs`, unreleased): `after_all: true` adds to the job's `after`, at load time,
   every other job in its workflow except other `after_all` jobs, `gates: false` jobs, CircleCI approvals, jobs already
@@ -675,7 +677,23 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   context as a download) and each compose service's `image:` (unless `pull_policy`, the last of every file the
   command merges, is `build` or `never`, since compose pulls before it builds) and its `build:`'s Dockerfile
   (`compose/services.rs::images`, over all the command's files at once) are pinned the same way (#808,
-  `tests/build_image_digests.rs`), the same for a compose command's services (`docker compose
+  `tests/build_image_digests.rs`); a build follows `docker tag` names as a run does, a tag in its own script as one that
+  may have run (`Walk::step_tags`); a reference made of the job's named command inputs (`"ci:${BASE_TAG}"`, #806)
+  counts as seen while nothing in the job sets the name again (job env, an earlier step's raw text naming an
+  environment file, the step's raw text holding the name other than expanded): the walk marks it
+  (`docker/command_values.rs`), the strict reader accepts it in a run's image position and as a `--build-arg` value (`strict/proven.rs`; the walk
+  marks build-arg values only, which a `FROM` reads through `dockerfile::expand`), and the
+  hash resolves the job's command inputs before deriving and fills it in (`ImageContext::commands`,
+  `images::fill_in_commands`); `pull`, `push`, `tag` and `manifest inspect` accept any double-quoted reference
+  (`docker/moving.rs`: known options only, the reference count checked), and a pull or tag by a reference cigen can't
+  see makes the job unhashable unless everything after it is harmless (`docker/later_use.rs`, `Walk::unseen_pull`, an
+  allowlist: a moving command by its own name or a literal `echo`, `printf`, `true` or `:`, in the rest of the step,
+  its `$( )` and `sh -c` text, and every later step, which must be a bash or sh run step whose raw text has no
+  substitution, here-document or `&`; a `uses:`, module, command or `background:` step is a use, and so is a
+  background process, or an earlier action with a post step other than checkout's and cache's,
+  `Walk::left_running`); a step that may set variables unseen (`.`, `source`, `eval`, `exec`, a function, `set -a`,
+  a builtin given a computed name: `command_values::may_set_variables`) leaves no command input seen
+  (`tests/unseen_image_pulls.rs`), the same for a compose command's services (`docker compose
   run|up|create|watch|build`, `docker-compose`, `podman compose`, `podman-compose`, `nerdctl compose`, inside `sh -c`
   and `$( )` too: the compose file and its override, which become inputs, and every bind-mount source (short syntax
   split as `-v` is, so a drive's colon stays in the source), build context, Dockerfile, `env_file`, `configs` or
@@ -1786,21 +1804,34 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     flag, by generated name), `none/off` (the same with only the parameters' flags set) and `rerun` (a set flag with `effect: rerun`, which
     reruns every job but the gated ones whose flags aren't set). With any gated job, generation also writes
     `.circleci/ungated.yml`, the continued config without the gated jobs (`plugins/provider-circleci/src/flag_gates.rs`).
-    A job's `triggers:` (#827, `JobTriggers`, unreleased, on main) works the same way: the flags step also passes the
+    A job's `triggers:` (#827, `JobTriggers`, 0.6.0) works the same way: the flags step also passes the
     pipeline (`--branch`, `--tag`, `--schedule`, `--manual`, `flag_steps::pipeline_args`), and `cigen flags` adds every
     job its `triggers:` leave out to both `off` lists (`src/commit_flags/pipeline.rs`). Without `--branch` or `--tag`
     the pipeline is unknown and every limited job is off. Limited jobs count as gated (`JobDefinition.limited`), so
     `ungated.yml` leaves them out and a failed plan where one should run is lost. `src/config/job_triggers.rs` checks
-    that they only narrow the workflow's `triggers:` and that a job's `needs` and `built_by` are within them. GitHub
-    Actions refuses them.
+    that they only narrow the workflow's `triggers:` and that a job's `needs` and `built_by` are within them. On GitHub
+    Actions (#833, unreleased, on main) `src/config/github_job_condition.rs` turns them into an expression over the
+    run's event, ref, base branch and schedule cron (`JobDefinition.left_out_unless`), which starts the job's `if:`
+    (`orchestrator/convert.rs`). It refuses patterns an expression can't test and a schedule whose cron another
+    schedule shares. A job behind a left-out job gets a guard that accepts the skip only when that expression is false
+    (`plugins/provider-github/src/left_out.rs`, and the planner's clauses in `planner/jobs.rs`). The gate reads the
+    job's `if:` as one that may be false, so it counts the skip as explained. mockci gives a scheduled run
+    `github.event.schedule` (`Simulator::github_schedule`) and a merge group `github.event.merge_group.base_ref`.
     `changed_from_main:` (#836, unreleased, on main) leaves a job out unless its hash differs from its baseline at the
     branch's merge base with `main`. The setup job runs `cigen baseline` (`src/commands/baseline.rs`: the merge base,
     fetching `main` or the history when it must; fork, tag and unplanned hashes get keys nothing is saved under), saves
     each baseline on a push to `main` and then looks one up (`plugins/provider-circleci/src/baseline_steps.rs`, cache
     keys `cigen-baseline-v1-`), and `cigen flags --baselines` adds the matched jobs and the marked jobs that need them to
-    both `off` lists (`src/commit_flags/baseline.rs`; on `main` every marked job). `src/config/changed_from_main.rs`
-    refuses it on GitHub, with a `pass_store` or `always_run`, on a job with no inputs and no marked need, and an
-    unmarked job that needs a marked one.
+    both `off` lists (`src/commit_flags/baseline.rs`; on `main` every marked job). With an HTTP `pass_store` (#837),
+    `cigen baseline --store-url` records and looks up baselines in the store with the setup job's V3 token instead
+    (`src/store/baselines.rs`, keys `cigen-baseline/<scheme>/<generation>/<job>/<commit>/<hash>`, `BaselineKey`, which
+    no pass key can be), and there are no cache steps; no token, a refusal or a broken answer finds none. The reference
+    store records one only from a push to the default branch itself (`Caller::default_branch`, not a listed trusted
+    ref; on CircleCI, checkout and config both from it and no SSH rerun), else 403, and reads baselines from the
+    trusted scope only, never without a token (`crates/passstore/src/store.rs`; conformance cases in
+    `crates/passstore-conformance/src/cases/baselines.rs`). A store-mode job always creates its gate `pass` folder, so
+    `persist_to_workspace` finds it when the job has no token. `src/config/changed_from_main.rs` refuses it on GitHub,
+    with `always_run`, on a job with no inputs and no marked need, and an unmarked job that needs a marked one.
     `cigen flags` also writes `gated` (every gated job), and both lists end with a `# end` line
     (`src/commit_flags/lists.rs`). `cigen plan --circleci-continue --flags-dir` refuses a directory whose `off` or
     `gated` it can't read whole (missing, not a file, not UTF-8, no end line) and an `off` naming a job `gated`
@@ -2051,6 +2082,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   deploys it on each commit; one that doesn't, `main` itself and a
   branch behind a `main` that changed it leave both out; no baseline runs them; a baseline at the same hash is never a
   pass; only `main` saves one; a fork or a tag looks up none; the refusals.
+- `tests/circleci_store_baselines.rs`: the same in an HTTP pass store: `main` records a trusted baseline a branch that
+  changes nothing reads, a branch behind `main` reads its merge base's, a baseline at the same hash is never a pass, a
+  branch writes none even with its config edited to claim `main` (the store answers 403), and no token or a fork runs
+  the jobs.
 - `tests/workflow_triggers.rs`: `triggers:` rendered as GitHub's `on:`, run in mockci (with its tag push and
   `workflow_dispatch` events): pushes and tags start runs only where the patterns select them, `!` included; a
   scheduled run runs every job; a manual run skips unless `cigen_force` is set; a changed input runs its jobs under
@@ -3546,10 +3581,12 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     CI, but its hash and skip flow read only the `needs:` it wrote, so a change to an earlier stage's job left it
     skipping on a stale result, in CI and in `cigen replay`. The hasher, the skip flow and replay now read each job's
     needs as generated, stage needs included (`orchestrator::generated_needs`; `tests/stage_needs_hashed.rs`).
-44. A local Docker action is hashed by its files, not by the image they name: a Dockerfile `FROM` without a digest, or
-    `image: docker://x:tag` in its `action.yml`, can start running a new image with no change to the hash. Pin the
-    image by digest to make an upgrade change the hash. (A step's own `uses: docker://x:tag` resolves its tag, as an
-    image tag does; see 39.)
+44. Resolved (unreleased, on main): a local Docker action was hashed by its files, not by the image they name, so a
+    Dockerfile `FROM` without a digest, or `image: docker://x:tag` in its `action.yml`, could start running a new image
+    with no change to the hash. Now `Named::docker_images` (`src/inputs/named/directory.rs`) looks up the
+    `docker://` image and every image the Dockerfile pulls (`steps::dockerfile_references`, #808's reader, with no
+    build arguments) by digest, beside the action's files; one it can't read makes the job unhashable. A step's own
+    `uses: docker://x:tag` already resolved its tag (see 39). Tests: `tests/docker_action_images.rs`.
 45. Resolved (PR #133): cigen's own CI missed inputs its jobs read, so each of these would have skipped with the file
     changed. `clippy` (`--all-targets`) didn't hash the tests or `.clippy.toml`. `test` didn't hash what `include_str!`
     compiles in (the modules' `SKILL.md`, the CircleCI provider's `shallow_checkout.yml`), `install.sh`, the scripts and
@@ -3733,6 +3770,12 @@ create-vite@5.5.2` and `uvx ruff@0.6.9` read as pinned (#715), but the runner re
     changed an image's settings after a pass was recorded, the plan would still find that pass and skip the job without
     starting it, so the change goes unseen until an input changes: the same as any other change to a hosted runner
     image, which cigen doesn't hash.
+71. **A job's `triggers:` on GitHub Actions match names without regard to case.** GitHub's branch and tag filters in
+    `on:` are case-sensitive, but `==` and `startsWith` in an expression aren't, and nothing in an expression compares
+    with case (`src/config/github_job_condition.rs`, #833). So a job with `pushes: ['**', '!main']` is also left out on
+    a push to a branch named `Main`, and the gate counts that skip as explained, like any other left-out job
+    (`tests/github_job_triggers.rs`, `names_match_without_regard_to_case`). A pattern that takes a name takes its other
+    cases too, so the job can also run where the workflow's own filters would differ only in case.
 
 ## Next
 

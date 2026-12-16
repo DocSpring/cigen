@@ -4,8 +4,10 @@
 //! job out when they match. A marked job with no inputs follows the marked jobs it needs, as an
 //! approval or a deploy behind a build does.
 //!
-//! The checks: the setup job reads baselines from CircleCI's cache only, so GitHub Actions and a
-//! `pass_store` are refused. `always_run` would make the mark mean nothing. A marked job with no
+//! The baselines live in CircleCI's cache, or in the config's HTTP `pass_store` (#837), which
+//! records one only from a push to the default branch.
+//!
+//! The checks: GitHub Actions is refused. `always_run` would make the mark mean nothing. A marked job with no
 //! inputs must need a marked job, or nothing decides it. A job that needs a marked job, or runs
 //! in the image one builds, must be marked too, or it would wait for a job that isn't there.
 
@@ -40,15 +42,6 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
             "changed_from_main",
             format!("job `{first}` has `changed_from_main`, which GitHub Actions doesn't support yet, only CircleCI does"),
             "Remove `changed_from_main` for GitHub Actions.".to_string(),
-        ));
-        return errors;
-    }
-    if config.pass_store.is_some() {
-        errors.push(error(
-            first,
-            "changed_from_main",
-            format!("job `{first}` has `changed_from_main`, whose baselines are read from CircleCI's cache, but the config keeps its passes in a `pass_store`"),
-            "Remove `changed_from_main`, or the `pass_store`: a store can't hold baselines yet.".to_string(),
         ));
         return errors;
     }

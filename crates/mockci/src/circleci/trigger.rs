@@ -40,6 +40,14 @@ impl Simulator {
         self
     }
 
+    /// Holds the CircleCI approval job `name` in every later pipeline: it's never approved, and no
+    /// job behind it runs, whatever statuses its `requires` name. Every other approval is
+    /// approved.
+    pub fn hold_approval(&mut self, name: &str) -> &mut Self {
+        self.circleci_held.insert(name.to_string());
+        self
+    }
+
     /// The name of the schedule that starts scheduled pipelines, which CircleCI pastes raw
     /// wherever a config says `<< pipeline.schedule.name >>` (`SCHEDULE_NAME` by default).
     pub fn circleci_schedule_name(&mut self, name: &str) -> &mut Self {

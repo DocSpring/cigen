@@ -12,6 +12,9 @@ pub struct ImageContext {
     pub github_entry: Option<serde_json::Map<String, serde_json::Value>>,
     /// The pipeline values the job uses, by name (`pipeline.parameters.pg`).
     pub pipeline: BTreeMap<String, String>,
+    /// The job's command inputs with `name:`, by name, each with the value its steps get (`None`
+    /// for a command not run), for an image reference that names them (#806).
+    pub commands: BTreeMap<String, Option<String>>,
 }
 
 thread_local! {

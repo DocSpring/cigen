@@ -28,6 +28,15 @@ pub(super) fn tag_in(words: &[&str]) -> Option<(String, String)> {
     None
 }
 
+/// `reference` as one name for the image ([`same_image`]); one made of command inputs
+/// (`command_values`) as written, marks and all, since cigen can't put it in Docker's terms.
+fn key(reference: &str) -> Option<String> {
+    match reference.contains(super::command_values::MARK) {
+        true => Some(reference.to_string()),
+        false => same_image(reference),
+    }
+}
+
 /// Where each local name came from, as `ImageRef` reads it (`same_image`).
 #[derive(Debug, Default, Clone)]
 pub(in crate::inputs::steps) struct Tags {
@@ -43,7 +52,7 @@ impl Tags {
         if !is_literal(dst) {
             return;
         }
-        let Some(key) = same_image(dst) else {
+        let Some(key) = key(dst) else {
             return;
         };
         if sure {
@@ -64,10 +73,7 @@ impl Tags {
         let mut pending = vec![reference.to_string()];
         let mut seen = BTreeSet::new();
         while let Some(reference) = pending.pop() {
-            let Some(key) = is_literal(&reference)
-                .then(|| same_image(&reference))
-                .flatten()
-            else {
+            let Some(key) = is_literal(&reference).then(|| key(&reference)).flatten() else {
                 // A digest is the image itself; one cigen can't see goes to `run_image`.
                 found.push(RunImage::Reference(reference));
                 continue;

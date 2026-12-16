@@ -10,6 +10,7 @@ use serde_yaml::{Mapping, Value};
 /// planner it's guarded like any job it doesn't plan.
 pub(super) fn reusable_caller(
     job: &JobDefinition,
+    jobs: &[JobDefinition],
     planning: Option<&Planning>,
 ) -> anyhow::Result<Mapping> {
     let mut job_map = Mapping::new();
@@ -22,8 +23,9 @@ pub(super) fn reusable_caller(
             Value::Sequence(job.needs.iter().cloned().map(Value::String).collect()),
         );
     }
-    if let Some(planning) = planning {
-        planning.guard(job, &mut job_map)?;
+    match planning {
+        Some(planning) => planning.guard(job, &mut job_map)?,
+        None => crate::left_out::guard(jobs, job, &mut job_map)?,
     }
     Ok(job_map)
 }

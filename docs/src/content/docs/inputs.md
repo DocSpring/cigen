@@ -280,6 +280,9 @@ workflows:
   doesn't get it, and an output an environment variable can't hold (not UTF-8, or a NUL byte) counts as a failure. A
   named output may be at most 64 KiB, since it travels to the job through the plan's job outputs, which GitHub caps
   (1 MB each, and in total per job); an unnamed one hands on only its digest, so it may print up to 1 MiB.
+- A step that starts or pulls an image by the variable (`docker run "example/ci:base-${BASE_TAG}"`) has that image
+  looked up as the command's output fills it in (unreleased, on main). See
+  [moving image tags](/docs/skipping/#moving-image-tags).
 - `timeout` is whole seconds from 1 to 60 (default 5). When it runs out, the command's process group is killed (a child
   that left the group, with `setsid`, survives). The same command with two timeouts is two inputs: each runs on its own,
   so one that times out doesn't change the other.
@@ -496,9 +499,11 @@ On top of the job's `inputs`, a job's hash covers:
   Docker action), aren't followed: the job is hashed without what they reach. An action from another repository
   (`owner/repo@ref`) is hashed by the commit its tag or branch points to, and a step's `uses: docker://alpine:3` by the
   digest its tag points to, so a ref or tag that moves to new code reruns the job (see [actions by tag or
-  branch](/docs/skipping/#actions-by-tag-or-branch)). The actions a remote composite action uses in turn, and the image
-  a local Docker action names (a Dockerfile `FROM`, or `image: docker://` in its `action.yml`), are hashed by name only:
-  one that moves to new code doesn't rerun the job.
+  branch](/docs/skipping/#actions-by-tag-or-branch)). So is the image a local Docker action runs (unreleased, on main):
+  `image: docker://` in its `action.yml`, or each image its Dockerfile builds on (`FROM`, `COPY --from`,
+  `RUN --mount=from=` and the `# syntax=` frontend), with the action's files hashed beside it. A Dockerfile cigen can't
+  read, or a `FROM` variable with no literal default, makes the job run every time. The actions a remote composite
+  action uses in turn are hashed by name only: one that moves to new code doesn't rerun the job.
 - **Files Rust compiles in**. A `.rs` file the job hashes may compile in another file with
   `include_str!`, `include_bytes!` or `include!`, often from outside its crate (`include_str!("../../docs/schema.md")`).
   cigen reads each such source and adds the files it compiles in that the job doesn't hash already, so a job whose

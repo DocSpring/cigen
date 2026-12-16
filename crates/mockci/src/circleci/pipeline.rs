@@ -1,6 +1,7 @@
 //! A CircleCI pipeline: the config at the event's commit, its setup workflow and the config it
 //! continues with, or its own workflows; each workflow's jobs in `requires` order.
 
+use super::config::WorkflowJob;
 use super::config::{self, Config, Workflow};
 use super::continuation::{carried_over, set_by_trigger};
 use super::env::{branch, pipeline_values};
@@ -16,7 +17,7 @@ use crate::report::{JobReport, Outcome, RunReport};
 use crate::sim::Simulator;
 use anyhow::{Context, Result, bail};
 use serde_yaml::Value as Yaml;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const CONFIG_PATH: &str = ".circleci/config.yml";
 
@@ -126,8 +127,26 @@ impl Simulator {
         let mut reports: BTreeMap<String, JobReport> = BTreeMap::new();
         let ordered = order(workflow, &branch, &super::env::tag(event))?;
         let layers = self.runs_dir.join(run_id.to_string()).join("workspace");
+        // A held approval and the jobs behind it, which wait as long as it does.
+        let mut waiting: BTreeSet<&str> = BTreeSet::new();
         for &entry in &ordered {
             let job_row = self.db.start_job(run_id, 1, &entry.name)?;
+            let held = entry.approval && self.circleci_held.contains(&entry.name);
+            let behind = entry
+                .requires
+                .iter()
+                .find(|need| waiting.contains(need.job.as_str()));
+            if held || behind.is_some() {
+                waiting.insert(entry.name.as_str());
+                let log = match behind {
+                    Some(need) => format!("waiting for `{}`, which is on hold", need.job),
+                    None => "on hold: the test holds this approval".to_string(),
+                };
+                let report = unrun(entry, &log);
+                self.db.finish_job(job_row, report.result.as_str())?;
+                reports.insert(entry.name.clone(), report);
+                continue;
+            }
             // A required job the branch filters left out has no report and is ignored.
             let blocked = entry.requires.iter().any(|need| {
                 reports
@@ -135,18 +154,9 @@ impl Simulator {
                     .is_some_and(|report| !need.statuses.iter().any(|s| s == status(report)))
             });
             let report = if blocked {
-                JobReport {
-                    id: entry.name.clone(),
-                    name: entry.name.clone(),
-                    result: Outcome::Skipped,
-                    steps: Vec::new(),
-                    outputs: BTreeMap::new(),
-                    cache_events: Vec::new(),
-                    environment: None,
-                    image: None,
-                    error: None,
-                    entries: Vec::new(),
-                }
+                unrun(entry, "")
+            } else if entry.approval {
+                approved(entry)
             } else {
                 let job = &config.jobs[&entry.job];
                 let steps = params::substitute_yaml(&Yaml::Sequence(job.steps.clone()), values)?;
@@ -228,6 +238,7 @@ impl Simulator {
             self.db.finish_job(job_row, report.result.as_str())?;
             reports.insert(entry.name.clone(), report);
         }
+        held_jobs_stayed_unrun(&ordered, &reports, &waiting)?;
         let conclusion = if reports.values().any(|job| job.result == Outcome::Failure) {
             Outcome::Failure
         } else {
@@ -245,6 +256,74 @@ impl Simulator {
     }
 }
 
+/// A self-check: no job behind a held approval ran. A job that did would have run unapproved,
+/// so the run fails rather than report it.
+fn held_jobs_stayed_unrun(
+    ordered: &[&WorkflowJob],
+    reports: &BTreeMap<String, JobReport>,
+    waiting: &BTreeSet<&str>,
+) -> Result<()> {
+    for entry in ordered {
+        let ran = reports
+            .get(&entry.name)
+            .is_some_and(|report| report.result != Outcome::Skipped);
+        if let Some(need) = (entry.requires.iter()).find(|need| waiting.contains(need.job.as_str()))
+            && ran
+        {
+            bail!(
+                "`{}` ran, but `{}` is on hold: a job behind a held approval must wait",
+                entry.name,
+                need.job
+            );
+        }
+    }
+    Ok(())
+}
+
+/// A job that doesn't run: blocked by a failed need, or waiting on a held approval (`log`).
+fn unrun(entry: &WorkflowJob, log: &str) -> JobReport {
+    JobReport {
+        id: entry.name.clone(),
+        name: entry.name.clone(),
+        result: Outcome::Skipped,
+        steps: if log.is_empty() {
+            Vec::new()
+        } else {
+            vec![note("Waiting", log, Outcome::Skipped)]
+        },
+        outputs: BTreeMap::new(),
+        cache_events: Vec::new(),
+        environment: None,
+        image: None,
+        error: None,
+        entries: Vec::new(),
+    }
+}
+
+/// An approval the test doesn't hold: approved as the workflow reaches it.
+fn approved(entry: &WorkflowJob) -> JobReport {
+    JobReport {
+        result: Outcome::Success,
+        steps: vec![note(
+            "Approval",
+            "approved: mockci approves every approval a test doesn't hold",
+            Outcome::Success,
+        )],
+        ..unrun(entry, "")
+    }
+}
+
+fn note(name: &str, log: &str, outcome: Outcome) -> crate::report::StepReport {
+    crate::report::StepReport {
+        name: name.to_string(),
+        id: None,
+        outcome,
+        conclusion: outcome,
+        log: log.to_string(),
+        action: None,
+    }
+}
+
 /// A finished job's status, as `requires` names it. A blocked job ends as `not_run`.
 fn status(report: &JobReport) -> &'static str {
     match report.result {
@@ -252,5 +331,48 @@ fn status(report: &JobReport) -> &'static str {
         Outcome::Failure => "failed",
         Outcome::Skipped => "not_run",
         Outcome::Cancelled => "canceled",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(name: &str, requires: &[&str]) -> WorkflowJob {
+        WorkflowJob {
+            job: name.into(),
+            name: name.into(),
+            requires: (requires.iter())
+                .map(|job| super::super::config::Requirement {
+                    job: job.to_string(),
+                    statuses: vec!["success".into()],
+                })
+                .collect(),
+            branches_only: Vec::new(),
+            branches_ignore: Vec::new(),
+            tags: None,
+            approval: false,
+        }
+    }
+
+    /// A job behind a held approval that ran anyway fails the run (the self-check's own test:
+    /// the workflow runner never lets one run).
+    #[test]
+    fn a_job_that_ran_behind_a_held_approval_fails_the_run() {
+        let (hold, deploy) = (entry("hold", &[]), entry("deploy", &["hold"]));
+        let ordered = [&hold, &deploy];
+        let waiting: BTreeSet<&str> = ["hold"].into();
+        let mut reports = BTreeMap::new();
+        reports.insert("hold".to_string(), unrun(&hold, "on hold"));
+        reports.insert("deploy".to_string(), unrun(&deploy, ""));
+        held_jobs_stayed_unrun(&ordered, &reports, &waiting).unwrap();
+        reports.get_mut("deploy").unwrap().result = Outcome::Success;
+        let error = held_jobs_stayed_unrun(&ordered, &reports, &waiting).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("`deploy` ran, but `hold` is on hold"),
+            "{error}"
+        );
     }
 }

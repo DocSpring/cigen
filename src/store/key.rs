@@ -51,6 +51,52 @@ impl PassKey {
     }
 }
 
+/// A `changed_from_main:` baseline's key (#837):
+/// `cigen-baseline/<scheme>/<generation>/<job id>/<commit>/<hash>`, the job's hash at a commit
+/// of `main`. Its own kind, which [`PassKey::parse`] refuses, so a pass lookup can never read one.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BaselineKey(String);
+
+impl BaselineKey {
+    /// The baseline of `job` at `commit` (40 or 64 lowercase hex digits) with `hash`.
+    pub fn new(scheme: u32, generation: u32, job: &str, commit: &str, hash: &str) -> Result<Self> {
+        Self::parse(&format!(
+            "cigen-baseline/{scheme}/{generation}/{job}/{commit}/{hash}"
+        ))
+    }
+
+    pub fn parse(key: &str) -> Result<Self> {
+        let parts: Vec<&str> = key.split('/').collect();
+        let hex = |part: &str| {
+            part.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        };
+        match parts.as_slice() {
+            ["cigen-baseline", scheme, generation, job, commit, hash]
+                if matches!(commit.len(), 40 | 64)
+                    && hex(commit)
+                    && PassKey::parse(&format!("cigen/{scheme}/{generation}/{job}/{hash}"))
+                        .is_ok() =>
+            {
+                Ok(Self(key.to_string()))
+            }
+            _ => bail!(
+                "`{key}` isn't a baseline key: it must be `cigen-baseline/<scheme>/<generation>/<job>/<commit>/<hash>`, with a 40- or 64-character lowercase hex commit"
+            ),
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for BaselineKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 impl fmt::Display for PassKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
@@ -59,7 +105,23 @@ impl fmt::Display for PassKey {
 
 #[cfg(test)]
 mod tests {
-    use super::PassKey;
+    use super::{BaselineKey, PassKey};
+
+    #[test]
+    fn a_baseline_key_is_never_a_pass_key() {
+        let commit = "ab12".repeat(10);
+        let key = BaselineKey::new(1, 0, "build", &commit, HASH).unwrap();
+        assert_eq!(
+            key.as_str(),
+            format!("cigen-baseline/1/0/build/{commit}/{HASH}")
+        );
+        assert!(PassKey::parse(key.as_str()).is_err());
+        assert!(BaselineKey::parse(&format!("cigen/1/0/build/{HASH}")).is_err());
+        for bad in [&commit[1..], "none-123", &commit.to_uppercase()] {
+            assert!(BaselineKey::new(1, 0, "build", bad, HASH).is_err(), "{bad}");
+        }
+        assert!(BaselineKey::new(1, 0, "build", &commit, "unplanned-x").is_err());
+    }
 
     const HASH: &str = "9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c";
 

@@ -61,7 +61,7 @@ workflows:
 | `trust_inputs`      | A mapping from a key of the job cigen refuses (`env.HOME`, `defaults.run.working-directory`, `defaults.run.shell`) to why it's covered by the job's inputs. See [inputs](/docs/inputs/#trust_inputs-on-a-job).                   |
 | `when_skipped`      | GitHub only: steps that run in the job's place when it skips. See below.                                                                                                                                                         |
 | `run_if_flag`       | CircleCI only: run the job only when one of these [flags](/docs/configuration/#commit-flags) is set.                                                                                                                             |
-| `triggers`          | CircleCI only: the pipelines of its workflow the job runs in, in its [`triggers:`](/docs/configuration/#a-jobs-triggers) terms.                                                                                                  |
+| `triggers`          | The pipelines of its workflow the job runs in, in its [`triggers:`](/docs/configuration/#a-jobs-triggers) terms. On GitHub Actions too (unreleased, on main).                                                                    |
 | `changed_from_main` | CircleCI only: run the job only on branches that change its inputs from `main`. See [changed from main](/docs/configuration/#jobs-for-branches-that-change-something).                                                           |
 | `skip`              | `in_job` takes the job out of its workflow's [planner](/docs/skipping/#the-planner). From 0.2.1.                                                                                                                                 |
 | `runner_platform`   | GitHub only: the platform of a `runs-on` cigen can't resolve. See [`image`](#image).                                                                                                                                             |
@@ -483,6 +483,12 @@ They also refuse a CircleCI approval job (`type: approval`) upstream of the `aft
 the job doesn't need itself (`after_approval`): when the job runs and the `after` job skips, the approval would be left
 out with it, and the job would run unapproved. Add the approval to the job's `needs`, or move the `after` job to
 `needs`. An approval in `after` itself still holds the job back: it's never left out while the job runs.
+
+An `after` job that never skips on a pass (it has no inputs, for example) may have an approval upstream (unreleased, on
+main). The plan never leaves that approval out because the `after` job skipped. A pipeline whose `triggers:` leave out
+the `after` job and its approval runs the job without them, and so does one where `changed_from_main` leaves them out.
+In any other pipeline the job waits for the `after` job, and so for the approval. An approval in `after` that the
+pipeline leaves out doesn't hold the job back either.
 
 What cigen can't see stays your responsibility: a reusable workflow's own steps, an action that caches or downloads
 inside itself (`Swatinem/rust-cache` with a shared key, a remote build cache), or a script that fetches another job's

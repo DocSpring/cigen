@@ -287,6 +287,8 @@ jobs:
             circleci step halt
             exit 0
           fi
+          # The folder is persisted even when it stays empty: a job without a token records nothing.
+          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/gate/build/pass"
           # Only a job whose own token says it's no rerun with SSH leaves its hash to record.
           token=$(circleci run oidc get --v3 --aud cigen 2>/dev/null) || token=""
           payload=$(printf '%s' "$token" | cut -d. -f2 | tr '_-' '/+')
@@ -400,6 +402,8 @@ jobs:
             circleci step halt
             exit 0
           fi
+          # The folder is persisted even when it stays empty: a job without a token records nothing.
+          mkdir -p "${MOCKCI_TMP:-/tmp}/cigen/gate/test/pass"
           # Only a job whose own token says it's no rerun with SSH leaves its hash to record.
           token=$(circleci run oidc get --v3 --aud cigen 2>/dev/null) || token=""
           payload=$(printf '%s' "$token" | cut -d. -f2 | tr '_-' '/+')

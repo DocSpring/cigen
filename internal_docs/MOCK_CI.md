@@ -120,7 +120,9 @@ what GitHub would do with it.
   other trigger is `Event::OnBranch` (`issue_comment`, `schedule`, `workflow_run`, …), run from a branch you name,
   whose ref and cache scope are that branch's; branch filters on those are an error. Every event's payload
   (`github.event`) has `repository` (`default_branch`, `main` unless `Simulator::default_branch` names another, and
-  `id`), and the pull request's fields where there is one; jobs find it as JSON at `GITHUB_EVENT_PATH`
+  `id`), and the pull request's fields where there is one. A merge group's has `merge_group.base_ref` (the full ref),
+  and a `schedule` run's has `schedule`, the cron that started it: the one `Simulator::github_schedule` names (it
+  must be one of the workflow's), or else the workflow's first. Jobs find it as JSON at `GITHUB_EVENT_PATH`
   (`$RUNNER_TEMP/_github_workflow/event.json`), as on GitHub.
 - **`actions/checkout`** clones the repository and checks out the run's commit, or `ref` (a commit or a branch) when
   the step names one; a `ref` that doesn't exist fails the step. As the action does, a run of a branch's ref (a push,
@@ -359,7 +361,10 @@ empty, and the throwaway-project check (sc-8527) settles which.
   `build: terminal`; plain `build` means `success`). A job whose requirements aren't met is blocked, reported as
   skipped, and counts as `not_run` for the jobs that require it. A required job the branch filters leave out is ignored,
   as on CircleCI, unless they leave out every job it requires: then it doesn't run either, and neither do the jobs that
-  lose all their requirements that way. Branch `only` and `ignore` filters take exact names. Steps: `checkout`, `run`
+  lose all their requirements that way. Branch `only` and `ignore` filters take exact names. An approval
+  (`type: approval`) is approved as the workflow reaches it, unless a test holds it (`hold_approval`, #841): a held
+  approval and every job behind it stay unrun, whatever statuses their `requires` name, and a job behind one that ran
+  anyway fails the run. Steps: `checkout`, `run`
   (`/bin/bash -eo pipefail` by default, a `BASH_ENV` file every step sources, `environment`, `working_directory`),
   `persist_to_workspace` and `attach_workspace` (a job attaches the layers of every job upstream of it, in the order
   they ran), step
