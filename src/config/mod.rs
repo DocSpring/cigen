@@ -6,6 +6,7 @@ mod always_run;
 mod artifacts;
 mod artifacts_overlap;
 pub mod built_images;
+pub mod changed_from_main;
 mod code;
 mod command_calls;
 pub mod command_inputs;

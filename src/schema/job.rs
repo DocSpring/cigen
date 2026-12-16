@@ -61,6 +61,13 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub triggers: Option<super::JobTriggers>,
 
+    /// CircleCI only: run the job only on branches whose state of its inputs differs from the
+    /// state at the branch's merge base with `main`, as recorded when that commit was pushed to
+    /// `main`. A marked job without inputs follows the marked jobs it needs. It's left out of
+    /// every other pipeline, `main`'s own included
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub changed_from_main: bool,
+
     /// Matrix build configuration
     #[serde(default)]
     pub matrix: Option<JobMatrix>,

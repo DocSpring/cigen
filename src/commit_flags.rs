@@ -89,6 +89,7 @@ pub fn head_subject(dir: &Path) -> Result<String> {
         .to_string())
 }
 
+pub mod baseline;
 pub mod lists;
 pub mod pipeline;
 

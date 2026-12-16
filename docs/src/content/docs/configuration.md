@@ -297,7 +297,7 @@ Everything under `workflows.<name>` other than `jobs`:
 | `runner_speedups`        | The workflow's jobs' [runner speedups](/docs/runner-speedups/), changing the top-level setting key by key                                                                                                                              |
 | `local_clone`            | The workflow's jobs' [local clone](/docs/local-clone/), changing the top-level setting key by key                                                                                                                                      |
 | `planner`                | With `skip: planner`, the workflow's own planner settings: each key it sets (`runs_on`, `checkout`) wins over the top-level `planner:`'s, and `gate_name` names the gate's check. See [skipping](/docs/skipping/#the-planners-runner). |
-| `toolchains`             | The toolchains each job that sets none of its own (or through a template) hashes the files of (unreleased, on main). See [toolchains](/docs/inputs/#from-a-template-or-the-workflow).                                                  |
+| `toolchains`             | The toolchains each job that sets none of its own (or through a template) hashes the files of. See [toolchains](/docs/inputs/#from-a-template-or-the-workflow).                                                                        |
 | `runs_on`                | GitHub only: the runner of each job that names none of its own, in place of `ubuntu-latest`. See [jobs](/docs/jobs/#a-workflows-runner).                                                                                               |
 
 A GitHub workflow without an `on:` runs on pull requests and on pushes to `main`.
@@ -387,7 +387,7 @@ CircleCI, which runs on a pull request's branch too.
 
 ### A job's triggers
 
-On CircleCI, a job's own `triggers:` keeps it to some of its workflow's pipelines (unreleased, on main). It takes the
+On CircleCI, a job's own `triggers:` keeps it to some of its workflow's pipelines. It takes the
 workflow's keys, with `schedules` as a list of the workflow's schedule names. A kind of pipeline the job's `triggers:`
 leaves out (pushes, tags, pull requests, schedules or runs started by hand) doesn't run it:
 
@@ -439,6 +439,50 @@ in the nightly schedule.
 - **Hashing:** `triggers:` is part of the job's definition, so adding or changing it runs the job once.
 
 GitHub Actions doesn't support a job's `triggers:` yet: it's an error there.
+
+### Jobs for branches that change something
+
+On CircleCI, `changed_from_main: true` runs a job only on branches that change its inputs from `main`. It suits a service that deploys from a feature branch only when the branch changes it:
+
+```yaml
+# cigen.yml
+provider: circleci
+workflows:
+  ci:
+    jobs:
+      build_gateway:
+        image: cimg/base:current
+        inputs: ['gateway/**']
+        changed_from_main: true
+        steps:
+          - run: ./gateway/build-and-push.sh
+      deploy_gateway:
+        image: cimg/base:current
+        needs: [build_gateway]
+        changed_from_main: true
+        steps:
+          - run: ./gateway/deploy.sh
+```
+
+A branch that changes `gateway/` runs both jobs on each of its commits. Other branches leave them out, and so does
+`main` itself.
+
+- **Compared with the branch's merge base:** each push to `main` records the job's hash for that commit, a baseline,
+  whether or not the job runs there. A branch's setup job finds its merge base with `main` and leaves the job out when
+  its hash matches the baseline recorded there. A branch behind a `main` that has since changed `gateway/` still has the
+  gateway it started from, so it leaves the jobs out rather than deploy an older gateway.
+- **Followers:** a marked job with no inputs follows the marked jobs it needs. `deploy_gateway` is left out with
+  `build_gateway`. A job that needs a marked job, or runs in the image one builds, must be marked too.
+- **Passes as usual:** a marked job that runs still skips on a pass. A deploy that only uses what the build pushed
+  can put the build in `after` instead of `needs`, so a later commit reuses the branch's build and still deploys.
+- **A baseline is never a pass:** it's kept under a cache key of its own, and only a push to `main` writes one.
+- **Every doubt runs the jobs:** a fork's or a tag's pipeline, a merge base git can't find (the setup job fetches
+  `main`, and the history in a shallow clone), a commit `main` never recorded, or a hash `cigen plan` couldn't work
+  out. If the setup job can't continue as planned, it fails rather than pass without a job that should have run.
+- **Left out, not skipped,** as with a [job's `triggers:`](#a-jobs-triggers): the gate doesn't wait for it.
+
+Baselines live in CircleCI's cache, so a config with a `pass_store` refuses `changed_from_main`, and so does GitHub
+Actions.
 
 ## Provider blocks
 

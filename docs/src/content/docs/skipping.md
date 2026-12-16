@@ -881,7 +881,7 @@ runner's `bash -e`) or comes straight before the run with `&&`. Its step has no 
 CircleCI `when:`. A build anywhere else may not run, so the run pulls the tag and cigen looks the tag up. So does a
 build in another job, a build inside `$( )` or a shell's `-c` text, and a build after the run.
 
-A name that `docker tag` gave an image is followed to the image it names (unreleased, on main). After
+A name that `docker tag` gave an image is followed to the image it names. After
 `docker tag example/ci:1.4 app:test`, a container started from `app:test` runs `example/ci:1.4`, so the hash covers
 `example/ci:1.4`'s digest and the registry's `app:test` isn't looked up. A chain of tags is followed through, and a
 tag of an image the job built follows the build. The tag counts by the same rule as a build. A tag that may not have
@@ -908,7 +908,7 @@ run first leaves the container running either image, so both are looked up.
   `strict_inputs`). So does a `uses:` step or a module's step after the pull, a process started in the background,
   and an earlier action with a post step (`actions/checkout` and `actions/cache` aside), which runs at the end of
   the job. A reference made of command inputs, as above, is one cigen sees.
-- A Docker build a step runs (unreleased, on main) pulls each image its Dockerfile names in `FROM`, `COPY --from` and
+- A Docker build a step runs pulls each image its Dockerfile names in `FROM`, `COPY --from` and
   `RUN --mount=…,from=`, and those are looked up too. A name of an earlier stage (`FROM build AS test`) and `scratch`
   aren't images. A variable in the reference reads a global `ARG` (one before the first `FROM`): the literal value the
   build passes with `--build-arg`, or else the `ARG`'s literal default. Any other variable runs the job every time,
@@ -918,7 +918,7 @@ run first leaves the container running either image, so both are looked up.
   the `FROM` or `--from` of its name. A `docker-image://` context is looked up by digest. Any other kind (a folder, a
   Git URL, `target:`, `oci-layout://`) runs the job every time, and so does `docker buildx bake`, whose targets are in
   bake files cigen doesn't read.
-- A compose file's `image:` entries are looked up as well (unreleased, on main), and so are the `FROM` of each
+- A compose file's `image:` entries are looked up as well, and so are the `FROM` of each
   service's `build:`. Every file the command merges is read: the override file beside the default one, each `-f`, and
   `COMPOSE_FILE`. A file with `extends` or `include` runs the job every time. Compose pulls a service's `image:` even beside a `build:`, and builds only when the pull fails,
   so that tag is looked up unless the service's `pull_policy` (from the last file that sets one) is `build` or

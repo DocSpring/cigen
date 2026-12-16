@@ -118,6 +118,12 @@ enum Commands {
         #[command(flatten)]
         args: commands::TraceArgs,
     },
+    /// Find the baselines of `changed_from_main` jobs, for a CircleCI setup job
+    #[command(hide = true)]
+    Baseline {
+        #[command(flatten)]
+        args: commands::BaselineArgs,
+    },
 }
 
 impl Commands {
@@ -139,6 +145,7 @@ impl Commands {
             | Commands::Hash { .. }
             | Commands::Record { .. }
             | Commands::Flags { .. }
+            | Commands::Baseline { .. }
             | Commands::CheckToolchains { .. }
             | Commands::GateCheck { .. }
             | Commands::Trace { .. } => OutputFormat::Text,
@@ -190,6 +197,7 @@ fn run(cli: Cli) -> Result<bool> {
         Some(Commands::Plan { args }) => commands::plan_command(*args)?,
         Some(Commands::Record { args }) => commands::record_command(args)?,
         Some(Commands::Flags { args }) => commands::flags_command(args)?,
+        Some(Commands::Baseline { args }) => commands::baseline_command(args)?,
         Some(Commands::Replay { args }) => commands::replay_command(args)?,
         Some(Commands::Validate { args }) => return commands::validate_command(args),
         Some(Commands::Analyze { args }) => return commands::analyze_command(args),
