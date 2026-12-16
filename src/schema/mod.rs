@@ -66,7 +66,7 @@ pub use step::{
     Step, UsesStep,
 };
 pub use template::{JobTemplate, Replaced, TemplateOrigin, added_by};
-pub use triggers::{PullRequests, Schedule, Triggers};
+pub use triggers::{JobTriggers, PullRequests, Schedule, Triggers};
 pub use unsplit::Unsplit;
 pub use when_skipped::WhenSkipped;
 pub use workflow::{

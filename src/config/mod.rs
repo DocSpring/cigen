@@ -19,6 +19,7 @@ pub mod gate_name;
 mod github_keys;
 mod inline_commands;
 mod input_matches;
+pub mod job_triggers;
 mod layout;
 mod local_clone;
 mod lower;

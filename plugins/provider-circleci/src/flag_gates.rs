@@ -15,9 +15,15 @@ use std::collections::BTreeSet;
 /// The continued config without the flag-gated jobs.
 pub(crate) const UNGATED: &str = ".circleci/ungated.yml";
 
-/// Whether any job waits for a commit flag.
+/// Whether a job runs only when `cigen flags` says so: it waits for a commit flag, or its
+/// `triggers:` name only some of its workflow's pipelines (#827).
+pub(crate) fn gated(job: &cigen::plugin::protocol::JobDefinition) -> bool {
+    !job.run_if_flag.is_empty() || job.limited
+}
+
+/// Whether any job waits for a commit flag or a kind of pipeline.
 pub(crate) fn any(schema: &CigenSchema) -> bool {
-    schema.jobs.iter().any(|job| !job.run_if_flag.is_empty())
+    schema.jobs.iter().any(gated)
 }
 
 /// `schema` without its flag-gated jobs. A job left can only name one in its `after` (the core
@@ -28,7 +34,7 @@ pub(crate) fn without_gated(schema: &CigenSchema) -> CigenSchema {
     let gated: BTreeSet<String> = ungated
         .jobs
         .iter()
-        .filter(|job| !job.run_if_flag.is_empty())
+        .filter(|job| gated(job))
         .map(|job| job.id.clone())
         .collect();
     ungated.jobs.retain(|job| !gated.contains(&job.id));

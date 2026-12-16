@@ -1780,6 +1780,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     flag, by generated name), `none/off` (the same with only the parameters' flags set) and `rerun` (a set flag with `effect: rerun`, which
     reruns every job but the gated ones whose flags aren't set). With any gated job, generation also writes
     `.circleci/ungated.yml`, the continued config without the gated jobs (`plugins/provider-circleci/src/flag_gates.rs`).
+    A job's `triggers:` (#827, `JobTriggers`, unreleased, on main) works the same way: the flags step also passes the
+    pipeline (`--branch`, `--tag`, `--schedule`, `--manual`, `flag_steps::pipeline_args`), and `cigen flags` adds every
+    job its `triggers:` leave out to both `off` lists (`src/commit_flags/pipeline.rs`). Without `--branch` or `--tag`
+    the pipeline is unknown and every limited job is off. Limited jobs count as gated (`JobDefinition.limited`), so
+    `ungated.yml` leaves them out and a failed plan where one should run is lost. `src/config/job_triggers.rs` checks
+    that they only narrow the workflow's `triggers:` and that a job's `needs` and `built_by` are within them. GitHub
+    Actions refuses them.
     `cigen flags` also writes `gated` (every gated job), and both lists end with a `# end` line
     (`src/commit_flags/lists.rs`). `cigen plan --circleci-continue --flags-dir` refuses a directory whose `off` or
     `gated` it can't read whole (missing, not a file, not UTF-8, no end line) and an `off` naming a job `gated`
@@ -2022,6 +2029,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   runs the workflow only on branches its patterns select (`!` included), a manual run's parameter runs it on any
   branch, `pull_requests` runs it on every branch, a changed input runs its job, no `when` holds a quoted boolean
   (CircleCI counts `'false'` as true), `tags` are an error, and base branches a warning.
+- `tests/circleci_job_triggers.rs`: a job's `triggers:` in mockci: a feature-branch push runs the preview job and main
+  and the nightly schedule don't, with the gate green in each; a left-out job records no pass; a failing limited job
+  fails only the pipelines that take it; `cigen flags` with no pipeline leaves every limited job out; a failed plan where
+  one should run fails the setup job and the gate; the narrowing, `needs`, `built_by` and GitHub refusals.
 - `tests/workflow_triggers.rs`: `triggers:` rendered as GitHub's `on:`, run in mockci (with its tag push and
   `workflow_dispatch` events): pushes and tags start runs only where the patterns select them, `!` included; a
   scheduled run runs every job; a manual run skips unless `cigen_force` is set; a changed input runs its jobs under

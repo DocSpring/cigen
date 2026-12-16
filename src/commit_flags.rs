@@ -90,6 +90,7 @@ pub fn head_subject(dir: &Path) -> Result<String> {
 }
 
 pub mod lists;
+pub mod pipeline;
 
 #[cfg(test)]
 mod tests;
