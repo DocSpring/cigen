@@ -27,6 +27,7 @@ use super::{PLAN_JOB, Planning, UNPLANNED, shell_quote};
 use crate::context::Context;
 use anyhow::Result;
 use cigen::gate::skip_rules;
+use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 
 pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> {
@@ -55,11 +56,7 @@ pub(super) fn render(planning: &Planning, context: &Context) -> Result<Mapping> 
     }));
     steps.push(Value::Mapping(check_step(planning, &installs)?));
 
-    let mut needs: Vec<Value> = planning
-        .jobs
-        .iter()
-        .map(|job| job.id.clone().into())
-        .collect();
+    let mut needs: Vec<Value> = checked(planning).map(|job| job.id.clone().into()).collect();
     needs.extend(
         planning
             .stand_ins()
@@ -137,6 +134,13 @@ fn unplanned_step() -> Mapping {
 }
 
 /// The ids of the gate's install steps start with this, and a number.
+/// The jobs the gate waits for and checks: every one but a job that waits for others whatever
+/// their result (#846). That job reports on the run: it runs after a failure, and its success
+/// stands in for nothing, so a failure it follows still fails the gate.
+fn checked<'p>(planning: &'p Planning) -> impl Iterator<Item = &'p JobDefinition> + 'p {
+    planning.jobs.iter().filter(|job| !job.after_finished)
+}
+
 const INSTALL_STEP: &str = "cigen_gate_install";
 
 /// `cigen gate-check` over every job, with the skips each may have. The jobs' results, and the
@@ -182,7 +186,7 @@ fn check_step(planning: &Planning, installs: &[String]) -> Result<Mapping> {
     );
     // Each job's result, in `--job` order, in one variable.
     let mut results = Vec::new();
-    for job in planning.jobs {
+    for job in checked(planning) {
         let name = &job.id;
         results.push(format!("needs.{name}.result"));
         script.push_str(&format!(

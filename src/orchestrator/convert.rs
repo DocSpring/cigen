@@ -186,10 +186,16 @@ fn job_to_proto(
                     .collect()
             })
             .unwrap_or_default(),
-        extra: job
-            .provider_block(provider)
-            .map(mapping_to_string_map)
-            .unwrap_or_default(),
+        extra: {
+            let mut extra = job
+                .provider_block(provider)
+                .map(mapping_to_string_map)
+                .unwrap_or_default();
+            if job.after_finished && provider == "github" {
+                finished_condition(job, &mut extra);
+            }
+            extra
+        },
         source_files: job.inputs.include.clone(),
         services: job.services.clone(),
         stage: job.stage.clone().unwrap_or_default(),
@@ -223,6 +229,7 @@ fn job_to_proto(
         run_if_flag: job.run_if_flag.clone(),
         limited: job.triggers.is_some(),
         changed_from_main: job.changed_from_main,
+        after_finished: job.after_finished,
         artifacts: job
             .artifacts
             .iter()
@@ -255,6 +262,31 @@ fn job_to_proto(
             .then(|| local_clone(config, job))
             .flatten(),
     }
+}
+
+/// A GitHub job that waits for its `after` jobs whatever their result (#846): it runs unless the
+/// run was cancelled, once each job it `needs` (consumes from) passed, and when its own `if`
+/// holds.
+fn finished_condition(job: &schema::Job, extra: &mut BTreeMap<String, String>) {
+    let mut clauses = vec!["!cancelled()".to_string()];
+    clauses.extend(
+        (job.needs.iter())
+            .filter(|need| !job.after.contains(need))
+            .map(|need| format!("needs.{need}.result == 'success'")),
+    );
+    if let Some(own) = extra.get("if") {
+        let own = match serde_yaml::from_str::<Value>(own) {
+            Ok(Value::String(own)) => own,
+            Ok(Value::Bool(own)) => own.to_string(),
+            _ => own.clone(),
+        };
+        clauses.push(format!(
+            "({})",
+            crate::planning::condition::unwrap_expression(&own)
+        ));
+    }
+    let condition = format!("${{{{ {} }}}}", clauses.join(" && "));
+    extra.insert("if".into(), serialize_value(&Value::String(condition)));
 }
 
 /// The job's `local_clone:`, after the top level's and its workflow's: None when it's off.

@@ -482,6 +482,14 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   `src/orchestrator/after_checks.rs`). `generate` and `validate` warn about an `after_all` job that added nothing
   (`after_all_waits_for_nothing`) and `gates: false` in a workflow with no `after_all` job (`gates_false_unseen`).
   `gates: false` leaves out only the job that sets it, not the jobs that need it. Tests: `tests/after_all.rs`.
+- **Waiting whatever the result** (`after_all: finished`, `after: { jobs, when: finished }`, #846, unreleased, on
+  main): `src/config/finished.rs` reads both forms before the job is parsed, writes back the plain `after_all: true` and
+  `after` list, and sets `Job.after_finished` and `gates: false`. Its `check` refuses `inputs`, `skip`,
+  `changed_from_main` and `gates: true` on such a job, and any job that needs it or waits for it. CircleCI requires each
+  `after` job `terminal` (`requires_item` in `plugins/provider-circleci/src/main_config.rs`). GitHub's `if:` becomes
+  `!cancelled()`, a success check for each job it `needs`, then the job's own `if` (`finished_condition` in
+  `src/orchestrator/convert.rs`); the planner reads that `if` as one that decides for itself, so it never plans the
+  job. Neither gate waits for it or checks it (`JobDefinition.after_finished`). Tests: `tests/after_finished.rs`.
 - **Images built in the workflow** (`image_output`, `image: { built_by }`, `src/config/built_images/`, unreleased,
   CircleCI only): a build job names the image it pushes, `{ name, tag }`, its tag made of `{hash}` (the job's hash),
   `{arch}` (`amd64`, or `arm64` for an Arm `resource_class`) and `{NAME}`, a named command input's output. Loading

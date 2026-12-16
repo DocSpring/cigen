@@ -27,14 +27,22 @@ pub struct Job {
         deserialize_with = "one_or_many",
         skip_serializing_if = "Vec::is_empty"
     )]
-    #[schemars(with = "OneOrMany")]
+    #[schemars(with = "AfterValue")]
     pub after: Vec<String>,
 
     /// Wait for every other job in the workflow, as if each were in `after`: loading adds them,
     /// leaving out jobs with `after_all` themselves, jobs with `gates: false`, CircleCI approval
     /// jobs, and jobs that wait for this one. Jobs the plan skips drop out, as from `after`.
+    /// `finished` waits for them whatever their result (`after_all: finished`): a job that
+    /// reports on the run, after failures too.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schemars(with = "AfterAllValue")]
     pub after_all: bool,
+
+    /// Whether the job waits for its `after` jobs whatever their result (`after_all: finished`,
+    /// `after: { jobs, when: finished }`; set by the loader, `config::finished`).
+    #[serde(skip)]
+    pub after_finished: bool,
 
     /// `false` leaves the job out of every `after_all` job's wait (a job that only reports on
     /// the run). It changes nothing else.
@@ -290,6 +298,42 @@ impl Job {
             _ => None,
         }
     }
+}
+
+// For the JSON schema only: loading reads the mapping itself (`config::finished::take`).
+/// The jobs a job waits for: a name, a list, or the list with when they count as done.
+#[derive(JsonSchema)]
+#[serde(untagged)]
+#[allow(dead_code)]
+pub(super) enum AfterValue {
+    One(String),
+    Many(Vec<String>),
+    /// `{ jobs: [...], when: finished }`: wait for them whatever their result
+    When {
+        /// The jobs, by name
+        jobs: OneOrMany,
+        /// `finished`: whatever their result. Without it, as a plain list
+        when: AfterWhen,
+    },
+}
+
+/// When an `after` job counts as done.
+#[derive(JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[allow(dead_code)]
+pub(super) enum AfterWhen {
+    /// Whatever its result: passed, failed or skipped
+    Finished,
+}
+
+// For the JSON schema only (`config::finished::take`).
+/// `true`, or `finished` to wait for every job whatever its result.
+#[derive(JsonSchema)]
+#[serde(untagged)]
+#[allow(dead_code)]
+pub(super) enum AfterAllValue {
+    Bool(bool),
+    When(AfterWhen),
 }
 
 /// A string or a list of strings.

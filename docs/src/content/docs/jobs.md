@@ -42,8 +42,8 @@ workflows:
 | `image`             | Where the job runs. Without one, each provider picks a default: see below.                                                                                                                                                       |
 | `steps`             | What the job does. See [steps and commands](/docs/steps-and-commands/).                                                                                                                                                          |
 | `needs`             | Jobs that must finish first: one id or a list.                                                                                                                                                                                   |
-| `after`             | Jobs that must succeed first, from which the job takes nothing. See below.                                                                                                                                                       |
-| `after_all`         | `true`: wait for every other job in the workflow, as if each were in `after`. See below.                                                                                                                                         |
+| `after`             | Jobs that must succeed first, from which the job takes nothing, or `{ jobs, when: finished }` to wait for them whatever their result (unreleased, on main). See below.                                                           |
+| `after_all`         | `true`: wait for every other job in the workflow, as if each were in `after`. `finished`: wait for them whatever their result (unreleased, on main). See below.                                                                  |
 | `gates`             | `false` leaves the job out of every `after_all` job's wait.                                                                                                                                                                      |
 | `image_output`      | CircleCI only: the image the job builds and pushes, for other jobs to run in. See below.                                                                                                                                         |
 | `inputs`            | What the job's result depends on: globs, or `@group` references. See [inputs](/docs/inputs/).                                                                                                                                    |
@@ -545,6 +545,42 @@ on `after` apply to each added job too: when one fails, the error says `after_al
 `cigen generate` and `cigen validate` warn about an `after_all` job left with nothing to wait for
 (`after_all_waits_for_nothing`), and about `gates: false` in a workflow with no `after_all` job, where it does
 nothing (`gates_false_unseen`).
+
+### Waiting whatever the result
+
+`after_all: finished` waits for the same jobs whatever their result: passed, failed or skipped (unreleased, on main).
+It suits a job that reports on the run, such as one that posts the failed jobs to a chat channel or pings a heartbeat
+monitor, which has to run after a failure too. `after: { jobs: [test, lint], when: finished }` does the same for the
+jobs it names.
+
+```yaml
+# cigen.yml
+provider: circleci
+workflows:
+  ci:
+    triggers:
+      pushes: ['**']
+      schedules:
+        - { name: nightly, cron: '0 3 * * *' }
+    jobs:
+      test:
+        inputs: ['src/**']
+        steps: [{ run: ./test }]
+      report_failures:
+        after_all: finished
+        triggers: { schedules: [nightly] }
+        steps: [{ run: ./report-failures }]
+```
+
+On CircleCI each job it waits for is in its `requires` with the `terminal` status. On GitHub Actions its `if:` is
+`!cancelled()`, with the job's own `github: { if }` after it, so cancelling the run cancels it too.
+
+- **It always runs:** it reports on this run, so a pass from an earlier one says nothing. It can't have `inputs`,
+  `skip` or `changed_from_main`. A job it waits for that skipped on its pass counts as finished.
+- **It never gates:** no `after_all` job or gate waits for it (`gates: false`; `gates: true` is an error). Its
+  success stands in for nothing: a job that failed still fails the workflow and the gate.
+- **Nothing may depend on it:** a job with it in `needs` or `after` would run after a failure too, so it's an error
+  (`invalid_finished_wait`).
 
 ## `always_run`
 

@@ -82,7 +82,9 @@ pub(crate) fn generate_main_config(context: &CircleciContext) -> Result<Value> {
         let checked: Vec<&JobDefinition> = variants
             .iter()
             .map(|variant| variant.job)
-            .filter(|job| !is_approval(job))
+            // A job that waits whatever the result reports on the run: the gate never waits
+            // for it (#846).
+            .filter(|job| !is_approval(job) && !job.after_finished)
             .collect();
         let gate = gate_name(&wf_id, workflow_count);
         jobs_map.insert(Value::String(gate.clone()), gate_job(&checked, context)?);
@@ -153,6 +155,19 @@ pub(crate) fn build_workflow_def(
     Ok(Value::Mapping(workflow_map))
 }
 
+/// A `requires` item: the job's name, or `name: terminal` for an `after` job of a job that
+/// waits whatever the result (`after_all: finished`, #846), so it runs once that job finished,
+/// failed or not.
+fn requires_item(job: &JobDefinition, need: &str) -> Value {
+    if job.after_finished && job.after.iter().any(|after| after == need) {
+        let mut item = Mapping::new();
+        item.insert(Value::String(need.into()), Value::String("terminal".into()));
+        Value::Mapping(item)
+    } else {
+        Value::String(need.into())
+    }
+}
+
 pub(crate) fn build_workflow_jobs_sequence(variants: &[JobVariant]) -> Result<Vec<Value>> {
     let mut entries = Vec::new();
     for variant in variants {
@@ -184,7 +199,11 @@ pub(crate) fn build_workflow_jobs_sequence(variants: &[JobVariant]) -> Result<Ve
 
         let mut job_config = Mapping::new();
         if !job.needs.is_empty() {
-            let requires = job.needs.iter().cloned().map(Value::String).collect();
+            let requires = job
+                .needs
+                .iter()
+                .map(|need| requires_item(job, need))
+                .collect();
             job_config.insert(Value::String("requires".into()), Value::Sequence(requires));
         }
         job_config.extend(crate::job_keys::workflow_entry_keys(job)?);

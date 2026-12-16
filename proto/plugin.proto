@@ -202,6 +202,7 @@ message JobDefinition {
   bool rust_channels = 42;              // Whether the job's modules float a Rust channel, whose manifest a plan hands it (`CIGEN_RUST_CHANNELS`)
   ImageCredentials image_credentials = 43; // The registry login for `image` (`image: { name, credentials }`); unset for none
   bool changed_from_main = 45;          // `changed_from_main: true`: the setup job leaves it out unless its inputs differ from its baseline at the branch's merge base with main
+  bool after_finished = 47;             // The job waits for its `after` jobs whatever their result (`after_all: finished`): CircleCI requires them `terminal`, GitHub runs it unless the run was cancelled. No gate waits for it
   bool limited = 44;                    // The job has `triggers:`: it runs only in the pipelines of its workflow they name, and the setup job leaves it out of the rest
   reserved 4, 14;                      // packages, package_specs: replaced by modules
 }
