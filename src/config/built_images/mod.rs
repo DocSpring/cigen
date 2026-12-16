@@ -16,6 +16,7 @@ use super::error::ConfigError;
 use crate::schema::{CigenConfig, Job};
 
 mod generated;
+mod same_build;
 mod tag;
 pub use generated::{OTHER_ARCH, use_generated_names, warnings};
 use serde_yaml::{Mapping, Value};
@@ -139,6 +140,14 @@ pub(super) fn resolve(
             .suggest(suggestion.to_string())
     };
 
+    // Each job's image's build job, and each job as it's written, for build jobs in two
+    // workflows that push one image (#868).
+    let built_by: std::collections::BTreeMap<String, String> = (taken.iter())
+        .filter_map(|(id, built_by)| Some((id, built_by.as_ref().ok()?)))
+        .filter_map(|(id, built_by)| Some((id.clone(), build_job(config, id, built_by)?)))
+        .collect();
+    let definitions = same_build::Definitions::new(config, &built_by);
+
     // The build jobs, checked, with the reference the plan fills in.
     let mut builds = BTreeSet::new();
     let mut references: std::collections::BTreeMap<String, String> = Default::default();
@@ -215,16 +224,26 @@ pub(super) fn resolve(
         }
         let reference = format!("{name}:{}", tag.replace("{arch}", arch(job)));
         // `{hash}` differs from job to job; without it, two build jobs could push one tag.
+        // Two workflows may each push it from the same build, each for its own jobs.
+        let same_build = |other: &String| {
+            config.jobs[other].workflow != job.workflow && definitions.same(other, id)
+        };
         if !reference.contains("{hash}")
-            && let Some(other) = references.insert(reference.clone(), id.clone())
+            && let Some(other) = references
+                .get(&reference)
+                .filter(|other| !same_build(other))
         {
+            let other = other.clone();
             errors.push(error(
                 path,
                 format!("jobs `{other}` and `{id}` both push `{reference}`, so one would overwrite the other's image"),
-                "Give each build job its own `name` or `tag`, such as one with `{arch}` or `{hash}` in it.",
+                "Give each build job its own `name` or `tag`, such as one with `{arch}` or `{hash}` in it. Build jobs in two workflows may push one image only when they're the same in all but their id, and so are the jobs they need.",
             ));
             continue;
         }
+        references
+            .entry(reference.clone())
+            .or_insert_with(|| id.clone());
         let keys: std::collections::BTreeMap<String, String> = config
             .command_inputs(&job.inputs)
             .unwrap_or_default()
@@ -264,14 +283,7 @@ pub(super) fn resolve(
                 continue;
             }
         };
-        let sibling = id
-            .rsplit_once('/')
-            .map(|(dir, _)| format!("{dir}/{built_by}"));
-        let Some(build_id) = [Some(built_by.clone()), sibling]
-            .into_iter()
-            .flatten()
-            .find(|candidate| config.jobs.contains_key(candidate))
-        else {
+        let Some(build_id) = build_job(config, id, built_by) else {
             errors.push(error(
                 path,
                 format!("job `{id}` runs in the image `{built_by}` builds, but there's no job `{built_by}`"),
@@ -358,4 +370,15 @@ pub(super) fn check_credentials(config: &CigenConfig) -> Vec<ConfigError> {
         }
     }
     errors
+}
+
+/// The id of the job `built_by` names for job `id`: as written, or beside `id` in its directory.
+fn build_job(config: &CigenConfig, id: &str, built_by: &str) -> Option<String> {
+    let sibling = id
+        .rsplit_once('/')
+        .map(|(dir, _)| format!("{dir}/{built_by}"));
+    [Some(built_by.to_string()), sibling]
+        .into_iter()
+        .flatten()
+        .find(|candidate| config.jobs.contains_key(candidate))
 }

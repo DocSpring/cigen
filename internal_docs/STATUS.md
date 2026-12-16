@@ -519,7 +519,11 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   (`src/commands/plan_circleci/images.rs`), fills each tag in from the hash files and `.command-outputs/`, writing
   `CIGEN_IMAGE` for the build job, planned config or not, and fails the setup job when a tag can't be filled in. Under a
   sparse planner checkout the tag's command inputs need `reads:` (see command inputs). Two build jobs that push one
-  reference without `{hash}` are an error, and a job on another architecture than its build job's gets a warning
+  reference without `{hash}` are an error, unless they're in different workflows and the same build
+  (`built_images/same_build.rs`, #868: the serialized job plus the loader's fields that change what it runs, without
+  its id, workflow and provenance, and the jobs its `needs`, `after`, `after_all_added` and `built_by` name, compared
+  recursively, from a snapshot taken before `resolve` writes the template into `env`;
+  `tests/built_images_across_workflows.rs`), and a job on another architecture than its build job's gets a warning
   (`built_image_other_arch`). `expand_instances` points `CIGEN_IMAGE_BUILT_BY` at the build job's generated name
   (`images/base` runs as `base`, `tests/circleci_built_images_layout.rs`). `tests/circleci_built_images.rs` runs it in mockci (whose job reports now carry
   the CircleCI image): a parent image's change reruns both builds and the consumer in the new image, an unrelated
