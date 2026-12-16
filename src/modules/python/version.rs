@@ -169,8 +169,15 @@ impl Manager {
     }
 }
 
-/// `package_manager:`, else uv with a `uv.lock` in `path`, else pip with a `requirements.txt`.
-pub(super) fn manager(root: &Path, path: &str, given: Option<&str>) -> Result<Manager> {
+/// `package_manager:`, else uv with a `uv.lock` in `path`, else pip with a `requirements.txt`. A
+/// job that installs nothing (`install: false`) needs neither file: it gets pip, which
+/// setup-python ships, and the module only installs Python.
+pub(super) fn manager(
+    root: &Path,
+    path: &str,
+    given: Option<&str>,
+    install: bool,
+) -> Result<Manager> {
     match given {
         Some("uv") => return Ok(Manager::Uv),
         Some("pip") => return Ok(Manager::Pip),
@@ -185,6 +192,7 @@ pub(super) fn manager(root: &Path, path: &str, given: Option<&str>) -> Result<Ma
     }
     match crate::modules::in_unchecked_submodule(root, path) {
         Some(error) => Err(error),
+        None if !install => Ok(Manager::Pip),
         None => bail!(
             "there's no `uv.lock` or `requirements.txt` in `{path}`, so cigen can't tell what installs the dependencies; commit one, set `path:` to the directory that has it, set `package_manager: pip` with `requirements:` naming your files, or set `install: false`"
         ),

@@ -1340,7 +1340,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   - `python` (unreleased, on main; GitHub only): Python from `actions/setup-python` and, with uv, uv from
     `astral-sh/setup-uv`, both pinned to commits; the install (`uv sync --locked` with `--group` and `--extra`, and `--all-packages`, `--all-extras` and
     `--only-group` from `all_packages`, `all_extras` and `only_groups` (#784; uv's refused pairs are refused), or
-    `python -m pip install -r` for each of `requirements`); and the download cache. Python's version comes from
+    `python -m pip install -r` for each of `requirements`); and the download cache. `install: false` installs Python
+    alone: `cache` defaults to `install`'s value, and with no `uv.lock` or `requirements.txt` the manager is pip,
+    which installs nothing (#869). Python's version comes from
     `version:`, else `.python-version` in `path` or the nearest folder above it, else `requires-python` in
     `pyproject.toml` (`src/modules/python/version.rs`); uv's from `uv_version:`, else `required-version` in the nearest
     `uv.toml` or `[tool.uv]` in `path` or a folder above it, as uv finds them, else `latest`.

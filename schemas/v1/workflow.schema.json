@@ -1026,7 +1026,7 @@
                   "description": "with uv, install every member of the uv workspace (`--all-packages`) (default: `false`)"
                 },
                 "cache": {
-                  "description": "cache the package manager's downloads (default: `true`)"
+                  "description": "cache the package manager's downloads (default: `install`'s value)"
                 },
                 "extras": {
                   "description": "with uv, optional dependencies to install too (`--extra`) (default: `[]`)"
@@ -1041,7 +1041,7 @@
                   "description": "with uv, install only these dependency groups, without the project (`--only-group`); not with `groups` (default: `[]`)"
                 },
                 "package_manager": {
-                  "description": "`uv` or `pip` (default: `uv` with a `uv.lock` in `path`, else `pip` with a `requirements.txt`)"
+                  "description": "`uv` or `pip` (default: `uv` with a `uv.lock` in `path`, else `pip` with a `requirements.txt` or with `install: false`)"
                 },
                 "path": {
                   "description": "the directory holding `pyproject.toml` or the requirements files (default: `.`)"

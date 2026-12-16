@@ -154,3 +154,32 @@ fn turning_on_a_uv_flag_reruns_the_job() {
         "{run}"
     );
 }
+
+/// `install: false` in a project with no lockfile (#869): the job installs only Python, skips
+/// when nothing changed, and reruns when a new Python release that its version takes in ships.
+#[test]
+fn install_false_installs_python_alone_and_reruns_on_a_new_release() {
+    let repo = bare_fixture(": { install: false }");
+    let mut sim = github_simulator(&repo);
+    let (python, _uv) = indexes(&mut sim);
+    let sha = repo.commit("initial");
+
+    let first = sim.run(WORKFLOW, &push(&sha)).unwrap();
+    assert!(tests_ran(&first), "{first}");
+    assert!(
+        first
+            .job("test")
+            .steps
+            .iter()
+            .all(|step| step.name != INSTALL),
+        "nothing to install\n{first}"
+    );
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&sha)).unwrap()));
+
+    publish_python(python.path(), &["3.13.1", "3.12.9", "3.12.8"]);
+    let run = sim.run(WORKFLOW, &push(&sha)).unwrap();
+    assert!(
+        tests_ran(&run),
+        "a new Python 3.12 must rerun the job\n{run}"
+    );
+}
