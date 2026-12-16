@@ -245,17 +245,6 @@ fn a_jobs_triggers_only_narrow_its_workflows() {
     );
 }
 
-#[test]
-fn github_actions_refuses_a_jobs_triggers() {
-    let error = error(
-        "provider: github\nworkflows:\n  ci:\n    triggers: { pushes: ['**'] }\n    jobs:\n      deploy:\n        image: ubuntu-latest\n        triggers: { pushes: [main] }\n        steps: [{ run: make }]\n",
-    );
-    assert!(
-        error.contains("which GitHub Actions doesn't support yet, only CircleCI does"),
-        "{error}"
-    );
-}
-
 /// `cigen flags` told nothing about the pipeline (a setup job generated before `triggers:`)
 /// can't say a limited job may run, so it leaves every one out.
 #[test]

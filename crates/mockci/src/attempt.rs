@@ -52,6 +52,12 @@ impl Simulator {
             attempt,
             self.repository_ids,
             &self.default_branch,
+            crate::github_context::schedule_cron(
+                self.github_schedule.as_ref(),
+                &workflow.on,
+                &origin.event,
+            )
+            .as_deref(),
         );
         let interrupt = self.interrupt.take();
         let mut before_job = self.before_job.take();

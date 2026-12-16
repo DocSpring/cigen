@@ -71,7 +71,9 @@ impl<'a> Planning<'a> {
         // or a downloader that would be planned for it but always runs (`planned_despite_status`).
         let decides_itself = condition::configured_condition(job)?
             .is_some_and(|own| condition::decides_itself(&own));
-        if self.is_planned(&job.id) || decides_itself || !self.follows_a_planned_job(job) {
+        let follows =
+            self.follows_a_planned_job(job) || crate::left_out::follows_one(self.jobs, job);
+        if self.is_planned(&job.id) || decides_itself || !follows {
             return Ok(());
         }
         self.set_condition(job, job_map, None)
@@ -113,14 +115,20 @@ impl<'a> Planning<'a> {
         let mut passed = Vec::new();
         let mut reads_plan = false;
         for need in self.needs(job) {
+            // A need its triggers leave out of this run (#833, `left_out.rs`) holds nothing back.
+            let left_out = crate::left_out::alternative(self.jobs, need)
+                .map(|left_out| format!(" || {left_out}"))
+                .unwrap_or_default();
             passed.push(if self.is_planned(need) {
                 reads_plan = true;
                 format!(
-                    "(needs.{need}.result == 'success' || needs.{PLAN_JOB}.outputs.{} == 'skip')",
+                    "(needs.{need}.result == 'success' || needs.{PLAN_JOB}.outputs.{} == 'skip'{left_out})",
                     self.output("plan", need)
                 )
-            } else {
+            } else if left_out.is_empty() {
                 format!("needs.{need}.result == 'success'")
+            } else {
+                format!("(needs.{need}.result == 'success'{left_out})")
             });
         }
         // Behind a need whose `if` decides for itself, a check that no job behind it failed
