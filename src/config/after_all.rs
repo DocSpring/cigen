@@ -7,9 +7,10 @@ use crate::schema::Job;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Adds to each `after_all` job's `after` every job of its workflow except itself, other
-/// `after_all` jobs, jobs with `gates: false`, CircleCI approval jobs, jobs it already needs or
-/// waits for, and jobs that need or wait for it, directly or through others (which would make a
-/// cycle). The added jobs come in sorted order, after the ones written.
+/// `after_all` jobs, jobs with `gates: false`, CircleCI approval jobs, `when_placed` jobs (left out
+/// of pipelines that place nothing, so nothing may wait for them), jobs it already needs or waits
+/// for, and jobs that need or wait for it, directly or through others (which would make a cycle).
+/// The added jobs come in sorted order, after the ones written.
 pub(crate) fn resolve(jobs: &mut BTreeMap<String, Job>) {
     let waiting: Vec<String> = jobs
         .iter()
@@ -41,6 +42,7 @@ pub(crate) fn resolve(jobs: &mut BTreeMap<String, Job>) {
                     && !other.after_all
                     && other.gates != Some(false)
                     && !crate::skip_flow::is_approval(other)
+                    && other.when_placed.is_empty()
                     && !job.needs.contains(other_id)
                     && !job.after.contains(other_id)
                     && !downstream.contains(other_id.as_str())
