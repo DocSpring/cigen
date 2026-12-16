@@ -50,7 +50,8 @@ fn a_tag_pipeline_with_commit_flags_runs_every_job_and_honours_the_flags() {
     let mut sim = Simulator::new(repo.path()).expect("start mockci");
     sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url())
         .runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url())
-        .runner_env("CIGEN_ACTION_REFS_FILE", &support::action_refs_url());
+        .runner_env("CIGEN_ACTION_REFS_FILE", &support::action_refs_url())
+        .runner_env("CIGEN_ACTION_FILES", &support::action_files_url());
     let main = Event::Push {
         branch: "main".into(),
         sha: sha.clone(),

@@ -89,7 +89,8 @@ fn paths_stay_inside_the_project() {
 }
 
 /// Actions from other repositories, a local composite action's included, are pinned by their
-/// tag or branch; a full commit isn't; a `docker://` step is an image.
+/// tag or branch; a full commit isn't; a `docker://` step is an image. Each action from another
+/// repository also gets a pin for the image its files may name.
 #[test]
 fn remote_actions_and_docker_steps_become_floating_pins() {
     let root = tempfile::tempdir().unwrap();
@@ -125,11 +126,17 @@ fn remote_actions_and_docker_steps_become_floating_pins() {
         ("action", "github/codeql-action@v3"),
         ("action", "acme/nested@main"),
         ("image", "alpine:3"),
+        ("action-images", "actions/setup-node@v4"),
+        ("action-images", "github/codeql-action/init@v3"),
+        ("action-images", &format!("actions/checkout@{commit}")),
     ] {
         assert!(pins.contains(&expected), "{expected:?} in {pins:?}");
     }
+    // A full commit's ref needs no lookup; its files may still name an image (#851).
     assert!(
-        !pins.iter().any(|(_, channel)| channel.contains(&commit)),
+        !pins
+            .iter()
+            .any(|(toolchain, channel)| *toolchain == "action" && channel.contains(&commit)),
         "{pins:?}"
     );
     assert!(resolves_action_refs(&config, "test", root.path()));

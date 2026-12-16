@@ -15,7 +15,8 @@ pub fn simulator(repo: &FixtureRepo) -> Simulator {
         .runner_env("CIGEN_RUST_DIST_URL", &super::rust_dist_url())
         .runner_env("CIGEN_NODE_DIST_URL", &super::node_dist_url())
         .runner_env("CIGEN_IMAGE_DIGESTS", &super::image_digests_url())
-        .runner_env("CIGEN_ACTION_REFS_FILE", &super::action_refs_url());
+        .runner_env("CIGEN_ACTION_REFS_FILE", &super::action_refs_url())
+        .runner_env("CIGEN_ACTION_FILES", &super::action_files_url());
     sim
 }
 

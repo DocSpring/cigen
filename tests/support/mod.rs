@@ -143,6 +143,17 @@ pub fn command_outputs_url() -> String {
     )
 }
 
+/// The stand-in for the files of actions from other repositories (#851), as a `file://` URL:
+/// every commit holds a Node action's `action.yml`.
+pub fn action_files_url() -> String {
+    format!(
+        "file://{}",
+        repo_root()
+            .join("tests/fixtures/action-files.json")
+            .display()
+    )
+}
+
 /// The stand-in for every server an action's tag or branch resolves on, as a `file://` URL:
 /// one fixed commit for every ref, so a test's actions never move unless it writes its own.
 pub fn action_refs_url() -> String {
@@ -163,10 +174,11 @@ pub fn node_dist_url() -> String {
 }
 
 /// A `cigen` command that finds freshly built provider binaries, and resolves floating
-/// toolchains, images, action refs and command inputs from `rust_dist_url()`,
-/// `node_dist_url()`, `image_digests_url()`, `action_refs_url()` and `command_outputs_url()`
-/// (a test can set `CIGEN_RUST_DIST_URL`, `CIGEN_NODE_DIST_URL`, `CIGEN_IMAGE_DIGESTS`,
-/// `CIGEN_ACTION_REFS_FILE` or `CIGEN_COMMAND_OUTPUTS_FILE` again, or remove the last to run
+/// toolchains, images, action refs, action files and command inputs from `rust_dist_url()`,
+/// `node_dist_url()`, `image_digests_url()`, `action_refs_url()`, `action_files_url()` and
+/// `command_outputs_url()` (a test can set `CIGEN_RUST_DIST_URL`, `CIGEN_NODE_DIST_URL`,
+/// `CIGEN_IMAGE_DIGESTS`, `CIGEN_ACTION_REFS_FILE`, `CIGEN_ACTION_FILES` or
+/// `CIGEN_COMMAND_OUTPUTS_FILE` again, or remove the last to run
 /// the commands). A command input in a golden fixture (`gh release view`) then gives the same
 /// output in every test and on every machine, as the generated steps' `run_step` gives it.
 pub fn cigen() -> Command {
@@ -182,6 +194,7 @@ pub fn cigen_std() -> std::process::Command {
         .env("CIGEN_NODE_DIST_URL", node_dist_url())
         .env("CIGEN_IMAGE_DIGESTS", image_digests_url())
         .env("CIGEN_ACTION_REFS_FILE", action_refs_url())
+        .env("CIGEN_ACTION_FILES", action_files_url())
         .env("CIGEN_COMMAND_OUTPUTS_FILE", command_outputs_url());
     for name in inherited_to_drop(&[]) {
         cmd.env_remove(name);
