@@ -11,9 +11,15 @@
 //!   without copying files, and counts as a use like a restore (GitHub doesn't document
 //!   whether it does).
 //! - The version is derived from the cached paths, so a save and a restore of different
-//!   paths never see each other.
+//!   paths never see each other. On a Windows runner it's another unless the step sets
+//!   `enableCrossOsArchive`, as `actions/cache` adds `windows-only` to it, so a Windows job
+//!   restores a Linux job's entry only with it.
 //! - A path is relative to the workspace, or to the job's home directory when it starts
-//!   with `~/`.
+//!   with `~/`. `actions/cache` stores a `~/` path relative to the saving job's workspace, so
+//!   on a Windows runner (whose workspace is `D:\\a\\<repo>\\<repo>`) an entry a GitHub-hosted
+//!   Linux or macOS job saved lands three folders above the workspace, in `D:\\`, not in the
+//!   home. On macOS it lands in the home. One any other runner saved lands elsewhere on both.
+//!   On Linux it lands in the home, as mockci has always modelled.
 
 use crate::db::{CacheEntry, CacheEvent, Db};
 use anyhow::{Context, Result, bail};
@@ -32,6 +38,16 @@ pub struct Cache<'a> {
     pub now: i64,
     pub workspace: &'a Path,
     pub home: &'a Path,
+    /// Whether the job runs on Windows.
+    pub windows: bool,
+    /// Whether the job runs on macOS.
+    pub macos: bool,
+    /// Whether the job's workspace is three folders under its home, as on a GitHub-hosted
+    /// Linux or macOS runner.
+    pub hosted_unix: bool,
+    /// Whether this job's entries are its OS's alone: a Windows job's without
+    /// `enableCrossOsArchive`.
+    pub windows_only: bool,
 }
 
 /// The result of a restore, as the action reports it.
@@ -76,11 +92,21 @@ fn plain_relative(path: &str) -> bool {
             .all(|part| !part.is_empty() && part != "." && part != ".." && !part.starts_with('~'))
 }
 
-pub fn version(paths: &[String]) -> String {
-    hex::encode(Sha256::digest(paths.join("\n").as_bytes()))
+pub fn version(paths: &[String], windows_only: bool) -> String {
+    let mut text = paths.join("\n");
+    if windows_only {
+        text.push_str("\nwindows-only");
+    }
+    hex::encode(Sha256::digest(text.as_bytes()))
 }
 
 impl Cache<'_> {
+    /// The same cache for a step that sets `enableCrossOsArchive` to `cross_os`.
+    pub fn cross_os(mut self, cross_os: bool) -> Self {
+        self.windows_only &= !cross_os;
+        self
+    }
+
     /// Looks the key up and, unless `lookup_only`, copies the entry's files to their paths.
     pub fn restore(
         &self,
@@ -93,7 +119,7 @@ impl Cache<'_> {
         let action = if lookup_only { "lookup" } else { "restore" };
         self.db
             .evict_idle_cache_entries(self.now, EVICTION_SECONDS)?;
-        let version = version(paths);
+        let version = version(paths, self.windows_only);
         let found = self.lookup(key, restore_keys, &version, scopes)?;
         let Some(entry) = found else {
             self.record(action, key, None, None, "miss")?;
@@ -106,9 +132,10 @@ impl Cache<'_> {
         self.db.touch_cache_entry(entry.id, self.now)?;
         for (index, path) in paths.iter().enumerate() {
             let stored = self.blob_path(entry.id, index);
+            let (destination, root) = self.landing(path, &stored);
             if !lookup_only
                 && stored.exists()
-                && let Err(error) = copy_tree(&stored, &self.resolve(path), self.root(path))
+                && let Err(error) = copy_tree(&stored, &destination, &root)
             {
                 if error.downcast_ref::<Escape>().is_some() {
                     return Err(error);
@@ -155,7 +182,7 @@ impl Cache<'_> {
     /// paths exists (GitHub's `actions/cache/save` then saves nothing, with a warning). Says
     /// what it did, as the step's log.
     pub fn save(&self, key: &str, paths: &[String], scope: &str) -> Result<&'static str> {
-        let version = version(paths);
+        let version = version(paths, self.windows_only);
         if self
             .db
             .find_exact_cache_entry(key, &version, scope)?
@@ -172,7 +199,11 @@ impl Cache<'_> {
         for (index, path) in paths.iter().enumerate() {
             let source = self.resolve(path);
             if source.exists() {
-                copy_tree(&source, &self.blob_path(id, index), self.blobs)?;
+                let blob = self.blob_path(id, index);
+                copy_tree(&source, &blob, self.blobs)?;
+                if self.hosted_unix {
+                    std::fs::write(hosted_marker(&blob), "")?;
+                }
             }
         }
         self.record("save", key, None, Some(scope), "saved")?;
@@ -184,6 +215,37 @@ impl Cache<'_> {
         match path.strip_prefix("~/") {
             Some(rest) => self.home.join(rest),
             None => self.workspace.join(path),
+        }
+    }
+
+    /// Where a restore of `path` from the stored copy `stored` writes it, and the directory it
+    /// must stay inside. On Windows, a `~/` path lands three folders above the workspace when
+    /// a GitHub-hosted Linux or macOS job saved it; on macOS, in the home. Any other job's lands
+    /// in a folder nothing reads, where the saving runner's own layout would put it. Linux
+    /// restores to the home as before.
+    fn landing(&self, path: &str, stored: &Path) -> (PathBuf, PathBuf) {
+        match path.strip_prefix("~/") {
+            Some(rest) if self.windows => {
+                let drive = self
+                    .workspace
+                    .ancestors()
+                    .nth(3)
+                    .unwrap_or(self.workspace)
+                    .to_path_buf();
+                let base = if hosted_marker(stored).exists() {
+                    drive.clone()
+                } else {
+                    drive.join("elsewhere")
+                };
+                (base.join(rest), drive)
+            }
+            // A hosted Mac's workspace is three folders under its home too: a hosted Linux
+            // job's entry lands in the home, and any other's elsewhere.
+            Some(rest) if self.macos && !hosted_marker(stored).exists() => (
+                self.home.join("elsewhere").join(rest),
+                self.home.to_path_buf(),
+            ),
+            _ => (self.resolve(path), self.root(path).to_path_buf()),
         }
     }
 
@@ -219,6 +281,13 @@ impl Cache<'_> {
             },
         )
     }
+}
+
+/// The file beside a stored path that says a GitHub-hosted Linux or macOS job saved it.
+fn hosted_marker(blob: &Path) -> PathBuf {
+    let mut name = blob.as_os_str().to_owned();
+    name.push(".hosted-unix");
+    PathBuf::from(name)
 }
 
 /// mockci's refusal to write through a symlink out of a job's directory: a guard on the

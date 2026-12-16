@@ -250,3 +250,89 @@ fn a_runner_job_gets_each_producers_outputs_with_one_step() {
     let steps = planning.restore_steps(&jobs[1], false);
     assert_eq!(with(&steps[0], "restores"), "false");
 }
+
+/// A GitHub-hosted Windows job restores the Linux producer's entry with `enableCrossOsArchive`
+/// (its version adds `windows-only` otherwise) and reads the tar three folders above its
+/// workspace, through `cygpath -u`, where the entry lands. A macOS job unpacks with `gtar`. Both
+/// inline their steps, even where they could read the shared files, which are Linux's. The
+/// producer still saves the same entry under the same key.
+#[test]
+fn windows_and_macos_jobs_restore_with_their_own_unpack() {
+    let scripts = super::super::restore_scripts::clear_on;
+    for (runs_on, cross_os, tar, cache) in [
+        (
+            "windows-latest",
+            true,
+            "tar",
+            "$(cygpath -u \"$GITHUB_WORKSPACE\")/../../../.cache/cigen/outputs/$CIGEN_PRODUCER.tar",
+        ),
+        (
+            "macos-latest",
+            false,
+            "gtar",
+            "$HOME/.cache/cigen/outputs/$CIGEN_PRODUCER.tar",
+        ),
+    ] {
+        let mut jobs = build_and_test();
+        jobs[1].extra.insert("runs-on".into(), runs_on.into());
+        let planning = planning(&jobs);
+        assert!(planning.saves_own_record("build"), "{runs_on}");
+        assert_eq!(planning.restored(&jobs[1]).len(), 1, "{runs_on}");
+        let steps = planning.restore_steps(&jobs[1], false);
+        let names: Vec<&str> = steps.iter().map(|step| text(step, "name")).collect();
+        assert_eq!(
+            names,
+            [
+                "Clear build's outputs",
+                "Download build's outputs",
+                "Restore build's outputs",
+                "Unpack build's outputs",
+            ],
+            "{runs_on}"
+        );
+        let restore = &steps[2];
+        assert_eq!(with(restore, "path"), "~/.cache/cigen/outputs/build.tar");
+        assert_eq!(
+            restore["with"].get("enableCrossOsArchive"),
+            cross_os.then_some(&Value::Bool(true)),
+            "{runs_on}"
+        );
+        let unpack = text(&steps[3], "run");
+        assert!(
+            !unpack.contains("outputs-unpack.bash"),
+            "{runs_on}: {unpack}"
+        );
+        assert!(
+            unpack.contains(&format!("tar_file=\"{cache}\"")),
+            "{runs_on}: {unpack}"
+        );
+        assert!(
+            unpack.contains(&format!("\n{tar} --skip-old-files")),
+            "{runs_on}: {unpack}"
+        );
+        let unix = cigen::planning::restored::unpacks_on(&jobs[1]).unwrap();
+        assert_eq!(text(&steps[0], "run"), scripts(unix), "{runs_on}");
+    }
+
+    // Windows clears both of its tars, through `cygpath`.
+    let windows = scripts(cigen::planning::restored::Unpacker::Windows);
+    assert!(
+        windows.contains("rm -f \"$(cygpath -u \"$GITHUB_WORKSPACE\")/../../../.cache/cigen/outputs/$CIGEN_PRODUCER.tar\" \"$(cygpath -u \"$RUNNER_TEMP\")/cigen-outputs/$CIGEN_PRODUCER.tar\""),
+        "{windows}"
+    );
+}
+
+/// A Linux job's steps don't change: no `enableCrossOsArchive`, `tar`, and the tar in its home.
+#[test]
+fn a_linux_job_restores_as_before() {
+    let jobs = build_and_test();
+    let planning = planning(&jobs);
+    let steps = planning.restore_steps(&jobs[1], true);
+    assert!(steps[2]["with"].get("enableCrossOsArchive").is_none());
+    // It runs the shared `outputs-unpack.bash`, Linux's, which doesn't change.
+    let unpack = text(&steps[3], "run");
+    assert!(unpack.contains("outputs-unpack.bash"), "{unpack}");
+    let shared = super::super::restore_scripts::unpack();
+    assert!(shared.contains("\ntar --skip-old-files"), "{shared}");
+    assert!(!shared.contains("cygpath"), "{shared}");
+}

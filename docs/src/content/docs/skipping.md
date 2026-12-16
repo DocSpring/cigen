@@ -1367,17 +1367,26 @@ later than that needs "Re-run all jobs".
   `cigen generate` writes, `.github/cigen/outputs-get`, which clears, downloads, restores and unpacks. The job checks
   these files' SHA-256 after its checkout, with cigen's other files (above), and a file that is missing or was edited
   by hand fails the job there. A job in a container, or one whose checkout may move cigen's files (above), carries the
-  steps inline.
+  steps inline. So does a Windows or macOS job, whose unpack differs from Linux's.
 - **Size.** The tar counts against the repository's Actions cache limit (10 GB unless raised; past it GitHub evicts the
   least recently used entries) and its artifact storage. The artifact is kept for one day, which is enough within a
   run.
 
 The paths are plain paths inside the checkout, relative to its root, with no glob; `~/`, absolute paths, `..`, `.`
-or empty parts, `.git`, a leading `:` (git's pathspec magic) and a step's own upload named `cigen-outputs-...` are refused. The producer and each job that takes its outputs run on a Linux
-runner, not in a container: their cache entries must match the planner's lookup, which a container without zstd
-wouldn't. A job in a container, or one whose `if:` decides for itself, gets no outputs and keeps the producer running, and
-`cigen generate` warns about it (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`), as it does about a producer that can't save its
-outputs.
+or empty parts, `.git`, a leading `:` (git's pathspec magic) and a step's own upload named `cigen-outputs-...` are refused. The producer runs on a Linux runner, not in a container: its cache entry must match the planner's lookup,
+which a container without zstd wouldn't.
+
+A job that takes the outputs runs outside a container, on a Linux runner or a GitHub-hosted Windows or macOS one
+(`windows-latest`, `macos-15` and the like) (unreleased, on main). A Windows job restores the Linux entry with
+`enableCrossOsArchive`. There the tar lands three folders above the workspace (`D:\.cache`), and the job reads it from
+that folder. A macOS job unpacks with `gtar`, because its `tar` is bsdtar. Both need the producer on a GitHub-hosted
+Linux runner. A self-hosted producer saves the entry from another folder layout, so on Windows or macOS the tar lands
+in the wrong folder. The job then fails with "its cache entry is gone" and names that cause. The producer never
+reruns behind your back.
+
+A job in a container gets no outputs. So does a self-hosted Windows or macOS job, or one whose `if:` decides for
+itself. The producer then runs whenever that job runs. `cigen generate` warns about each such job
+(`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`), as it does about a producer that can't save its outputs.
 `artifacts:` on a matrix job, with `retention`, or in a config with a [`pass_store`](#an-http-pass-store) is refused for
 now. Two jobs whose outputs overlap (`dist` and `dist/api`) are refused for a job that needs both:
 the second would replace the first's files. The local `cigen plan` and `cigen replay` read the same restored edges as the generated planner: the producer looks up its key and can skip while a job that restores its outputs runs.

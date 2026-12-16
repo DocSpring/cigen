@@ -1,5 +1,6 @@
 //! Whether a job runs only on GitHub-hosted Windows runners, whose git config the planner
-//! assumes (`crate::planning::HOSTED_WINDOWS_CHECKOUT`) to hash the job as the runner will.
+//! assumes (`crate::planning::HOSTED_WINDOWS_CHECKOUT`) to hash the job as the runner will, or
+//! only on GitHub-hosted macOS runners, which have GNU tar as `gtar`.
 use super::github_matrix::{fill_matrix, matrix_entries};
 use super::runner_os::labels;
 use serde_yaml::{Mapping, Value};
@@ -15,6 +16,30 @@ pub fn hosted_windows(
     container: bool,
     strategy: Option<&Value>,
 ) -> bool {
+    hosted_only(runs_on, image, container, strategy, hosted_windows_label)
+}
+
+/// Whether every run of a job is on a GitHub-hosted macOS runner (`macos-latest`, `macos-15`,
+/// `macos-14-large`, `macos-15-intel`): one such label, filled in from each entry of its
+/// `strategy.matrix`, and no container. A self-hosted Mac's tools and folders are its owner's,
+/// so it isn't one.
+pub fn hosted_macos(
+    runs_on: Option<&Value>,
+    image: &str,
+    container: bool,
+    strategy: Option<&Value>,
+) -> bool {
+    hosted_only(runs_on, image, container, strategy, hosted_macos_label)
+}
+
+/// Whether every run of a job is on one label `hosted` accepts, and not in a container.
+fn hosted_only(
+    runs_on: Option<&Value>,
+    image: &str,
+    container: bool,
+    strategy: Option<&Value>,
+    hosted: fn(&str) -> bool,
+) -> bool {
     // A runner group holds self-hosted or larger runners, whose git config is their owner's.
     if container || runs_on.is_some_and(|runs_on| runs_on.get("group").is_some()) {
         return false;
@@ -24,9 +49,23 @@ pub fn hosted_windows(
         .and_then(matrix_entries)
         .unwrap_or_else(|| vec![Mapping::new()]);
     let runner = runs_on.map_or_else(|| vec![image.to_string()], labels);
-    entries.iter().all(|entry| {
-        matches!(fill_matrix(&runner, entry).as_slice(), [label] if hosted_windows_label(label))
-    })
+    entries
+        .iter()
+        .all(|entry| matches!(fill_matrix(&runner, entry).as_slice(), [label] if hosted(label)))
+}
+
+/// Whether `label` names a GitHub-hosted macOS image: `macos-latest` or `macos-<version>`, with
+/// the `-large`, `-xlarge` or `-intel` of GitHub's larger and Intel images, which are its own.
+fn hosted_macos_label(label: &str) -> bool {
+    let lower = label.trim().to_ascii_lowercase();
+    let Some(rest) = lower.strip_prefix("macos-") else {
+        return false;
+    };
+    let image = ["-large", "-xlarge", "-intel"]
+        .iter()
+        .find_map(|size| rest.strip_suffix(size))
+        .unwrap_or(rest);
+    image == "latest" || (!image.is_empty() && image.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 /// Whether `label` names a GitHub-hosted Windows image.
@@ -97,5 +136,50 @@ mod tests {
             true,
             None
         ));
+    }
+
+    /// Only GitHub's own macOS images count as hosted: a self-hosted Mac may lack `gtar`.
+    #[test]
+    fn only_github_hosted_macos_labels_are_hosted_macos() {
+        let parse = |text: &str| serde_yaml::from_str::<Value>(text).unwrap();
+        let hosted = |runs_on: &str, strategy: Option<&str>| {
+            hosted_macos(
+                Some(&parse(runs_on)),
+                "",
+                false,
+                strategy.map(parse).as_ref(),
+            )
+        };
+        for label in [
+            "macos-latest",
+            "macos-15",
+            "macOS-14",
+            "macos-14-large",
+            "macos-15-xlarge",
+            "macos-15-intel",
+        ] {
+            assert!(hosted(label, None), "{label}");
+        }
+        for runs_on in [
+            "macos",
+            "macos-",
+            "macos-15-arm64",
+            "[self-hosted, macOS]",
+            "[macos-15, gpu]",
+            "ubuntu-latest",
+            "windows-latest",
+            "{group: macs}",
+        ] {
+            assert!(!hosted(runs_on, None), "{runs_on}");
+        }
+        assert!(hosted(
+            "${{ matrix.os }}",
+            Some("{matrix: {os: [macos-14, macos-15]}}")
+        ));
+        assert!(!hosted(
+            "${{ matrix.os }}",
+            Some("{matrix: {os: [macos-15, ubuntu-latest]}}")
+        ));
+        assert!(!hosted_macos(Some(&parse("macos-15")), "", true, None));
     }
 }

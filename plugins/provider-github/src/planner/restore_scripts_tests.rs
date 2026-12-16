@@ -293,3 +293,6 @@ mod workspace;
 
 #[path = "restore_scripts_manifest_tests.rs"]
 mod manifest;
+
+#[path = "restore_scripts_os_tests.rs"]
+mod os;

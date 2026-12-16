@@ -1,6 +1,6 @@
 //! Warnings for `artifacts:` that hand nothing on. A producer hands its outputs on only when it
 //! saves its own pass record (`saves_own_record`), and a job that needs it takes them only when
-//! it runs where the planner does and its `if` doesn't decide for itself (`receives`). Outside
+//! it can unpack them (`unpacks_on`) and its `if` doesn't decide for itself (`receives`). Outside
 //! those, the job's steps run without the files, so `cigen generate` says which and why.
 
 use super::Planning;
@@ -33,10 +33,10 @@ impl Planning<'_> {
                 }
                 let reason = if job.extra.contains_key("uses") {
                     "it calls a reusable workflow"
-                } else if super::restore::caches_like_planner(job) {
+                } else if cigen::planning::restored::unpacks_on(job).is_some() {
                     "its `if` decides for itself"
                 } else {
-                    "it doesn't run on a Linux runner outside a container"
+                    "it doesn't run outside a container on a Linux runner or a GitHub-hosted Windows or macOS one"
                 };
                 warnings.push(warning(
                     workflow,
@@ -45,7 +45,7 @@ impl Planning<'_> {
                         "job `{}` needs `{need}`, which lists `artifacts:`, but {reason}, so it runs without `{need}`'s outputs, and `{need}` runs whenever it does",
                         job.id
                     ),
-                    "run the job on a Linux runner, not in a container, with an `if` that doesn't decide for itself",
+                    "run the job outside a container, on a Linux runner or a GitHub-hosted Windows or macOS one, with an `if` that doesn't decide for itself",
                 ));
             }
         }

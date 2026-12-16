@@ -56,9 +56,29 @@ fn a_job_in_a_container_takes_no_outputs() {
     let messages = messages(&jobs);
     assert_eq!(messages.len(), 1, "{messages:?}");
     assert!(
-        messages[0].starts_with("job `test` needs `build`, which lists `artifacts:`, but it doesn't run on a Linux runner outside a container, so it runs without `build`'s outputs"),
+        messages[0].starts_with("job `test` needs `build`, which lists `artifacts:`, but it doesn't run outside a container on a Linux runner or a GitHub-hosted Windows or macOS one, so it runs without `build`'s outputs"),
         "{messages:?}"
     );
+}
+
+/// A GitHub-hosted Windows or macOS job takes a Linux producer's outputs; a self-hosted one,
+/// whose folders and tools are its owner's, doesn't.
+#[test]
+fn hosted_windows_and_macos_jobs_take_outputs_and_self_hosted_ones_dont() {
+    for (runs_on, takes) in [
+        ("windows-latest", true),
+        ("windows-2022", true),
+        ("macos-latest", true),
+        ("macos-15-intel", true),
+        ("[self-hosted, windows]", false),
+        ("[self-hosted, macOS]", false),
+        ("{group: windows-big}", false),
+    ] {
+        let mut jobs = build_and_test();
+        jobs[1].extra.insert("runs-on".into(), runs_on.into());
+        let messages = messages(&jobs);
+        assert_eq!(messages.is_empty(), takes, "{runs_on}: {messages:?}");
+    }
 }
 
 #[test]

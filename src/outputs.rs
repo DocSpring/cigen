@@ -33,6 +33,9 @@ pub struct Dialect {
     pub skipped_fix: &'static str,
     /// The cause and the fix when the producer ran and its tar is missing, after "but ... ".
     pub ran_fix: &'static str,
+    /// The GNU tar the unpack runs: `tar`, or `gtar` on macOS, whose `tar` is bsdtar without
+    /// `--skip-old-files`. The pack always runs on Linux.
+    pub tar: &'static str,
     /// Whether the restore names the key it matched (`$CIGEN_RESTORED`), which must be the
     /// planned `$CIGEN_KEY`, since a restore only warns on a miss.
     pub matched_key: bool,
@@ -62,6 +65,7 @@ impl Dialect {
                 "RAN_FIX" => self.ran_fix.to_string(),
                 "CACHE" => self.cache_dir.to_string(),
                 "RUN" => self.run_dir.to_string(),
+                "TAR" => self.tar.to_string(),
                 other => panic!("the outputs scripts have no marker `@{other}@`"),
             }
         };
@@ -223,16 +227,16 @@ fail() {
   exit 1
 }
 @MATCHED_KEY@[ -f "$tar_file" ] || fail "$source is gone"
-listed=$(tar -tf "$tar_file") || fail "$source couldn't be read"
+listed=$(@TAR@ -tf "$tar_file") || fail "$source couldn't be read"
 # The pack's last member lists every other member (`Dialect::pack`): a tar cut at a member
 # boundary loses it, and one with a member added or missing doesn't match it.
 [ "$(printf '%s\n' "$listed" | tail -n 1)" = .cigen-outputs-manifest ] \
   || fail "$source is incomplete: its last member, the list of what the producer packed, is missing"
 listed=$(printf '%s\n' "$listed" | sed '$d')
-manifest=$(tar -xOf "$tar_file" .cigen-outputs-manifest) || fail "$source's list of what the producer packed couldn't be read"
+manifest=$(@TAR@ -xOf "$tar_file" .cigen-outputs-manifest) || fail "$source's list of what the producer packed couldn't be read"
 # Listed in the C locale, as the pack wrote the manifest (`listed` stays in this job's locale,
 # to match the outputs' names).
-members=$(LC_ALL=C tar -tf "$tar_file" | sed '$d') || fail "$source couldn't be read"
+members=$(LC_ALL=C @TAR@ -tf "$tar_file" | sed '$d') || fail "$source couldn't be read"
 expected=$(printf '%s\n' "$members"; printf '%s\n' "$members" | awk 'END { print "members " NR }')
 [ "$manifest" = "$expected" ] || fail "$source doesn't hold what the producer packed: it was cut short or changed"
 missing=()
@@ -265,7 +269,7 @@ while IFS= read -r output; do
     exit 1
   fi
 done <<< "$CIGEN_OUTPUTS"
-tar --skip-old-files --anchored --exclude=.cigen-outputs-manifest -xf "$tar_file" || fail "$source couldn't be unpacked"
+@TAR@ --skip-old-files --anchored --exclude=.cigen-outputs-manifest -xf "$tar_file" || fail "$source couldn't be unpacked"
 "#;
 
 #[cfg(test)]

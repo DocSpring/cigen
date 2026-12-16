@@ -10,6 +10,7 @@ fn dialect(run_dir: &'static str) -> Dialect {
         run_source: "this run's copy",
         skipped_fix: "Rerun it.",
         ran_fix: ": gone. Rerun it.",
+        tar: "tar",
         matched_key: false,
     }
 }

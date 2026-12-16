@@ -27,7 +27,11 @@ pub struct ActionResult {
 /// Work an action leaves for the end of the job, such as `actions/cache` saving.
 #[derive(Debug, Clone)]
 pub enum PostStep {
-    CacheSave { key: String, paths: Vec<String> },
+    CacheSave {
+        key: String,
+        paths: Vec<String>,
+        cross_os: bool,
+    },
 }
 
 impl ActionResult {
@@ -129,6 +133,7 @@ pub fn run(uses: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
             let paths = cache::parse_paths(required(with, "path")?)?;
             let said = ctx
                 .cache()
+                .cross_os(boolean_input(with, "enablecrossosarchive")?)
                 .save(required(with, "key")?, &paths, &ctx.save_scope())?;
             Ok(ActionResult::ok(said))
         }
@@ -187,7 +192,8 @@ fn restore(name: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
         .unwrap_or_default();
     // `lookup-only` reports whether the entry exists, with the same outputs, and downloads nothing.
     let lookup_only = boolean_input(with, "lookup-only")?;
-    let restored = ctx.cache().restore(
+    let cross_os = boolean_input(with, "enablecrossosarchive")?;
+    let restored = ctx.cache().cross_os(cross_os).restore(
         key,
         &restore_keys,
         &paths,
@@ -219,6 +225,7 @@ fn restore(name: &str, with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
         result.post = Some(PostStep::CacheSave {
             key: key.to_string(),
             paths,
+            cross_os,
         });
     }
     Ok(result)
@@ -240,6 +247,10 @@ impl JobContext<'_> {
             now: self.sim.now,
             workspace: &self.workspace,
             home: &self.home,
+            windows: self.runner_os == "Windows",
+            macos: self.runner_os == "macOS",
+            windows_only: self.runner_os == "Windows",
+            hosted_unix: self.hosted_unix,
         }
     }
 }

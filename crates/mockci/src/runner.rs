@@ -21,6 +21,24 @@ impl Job {
         }
     }
 
+    /// Whether the job runs on a GitHub-hosted Linux or macOS runner (an `ubuntu-*` or
+    /// `macos-*` label, no `self-hosted`, not in a container), whose workspace
+    /// (`/home/runner/work/<repo>/<repo>`) is three folders under its home. `actions/cache`
+    /// stores a `~/` path relative to the workspace, so where another OS restores it depends on
+    /// that layout (`Cache::restore`).
+    pub fn hosted_unix(&self) -> bool {
+        let labels: Vec<String> = self
+            .runs_on
+            .iter()
+            .map(|label| label.trim().to_ascii_lowercase())
+            .collect();
+        self.container.is_none()
+            && !labels.iter().any(|label| label == "self-hosted")
+            && labels
+                .iter()
+                .any(|label| label.starts_with("ubuntu-") || label.starts_with("macos-"))
+    }
+
     /// `runner.arch` and `RUNNER_ARCH` for the job's runner labels, as GitHub's hosted runners
     /// name them: `ARM64` for a `-arm` label (`ubuntu-24.04-arm`), a macOS label from 14 on
     /// (`macos-latest`, `xcode-*`; not `macos-13`, a `-large` or an `-intel` one), or a
@@ -91,4 +109,54 @@ impl crate::sim::Simulator {
             ..job.clone()
         })
     }
+}
+
+/// A directory of the tools a hosted Windows or macOS image has that a Linux host may lack, for
+/// a job on `runner_os` with `temp` as its temporary directory: Git Bash's `cygpath` on
+/// Windows (mockci's paths are already POSIX, so `cygpath -u` prints its path), and GNU tar as
+/// `gtar` on macOS (whose own `tar` is bsdtar). `None` for Linux.
+pub(crate) fn image_tools(
+    runner_os: &str,
+    temp: &std::path::Path,
+) -> anyhow::Result<Option<String>> {
+    let tools: Vec<(&str, String)> = match runner_os {
+        "Windows" => vec![(
+            "cygpath",
+            "#!/bin/sh\n[ \"$1\" = -u ] && shift\nprintf '%s\\n' \"$1\"\n".to_string(),
+        )],
+        // GNU tar is `gtar`; `tar` is bsdtar, which has no `--skip-old-files`. Both run the
+        // host's GNU tar, and `tar` refuses that option as bsdtar does.
+        "macOS" => {
+            let host = host_tar()?;
+            vec![
+                ("gtar", format!("#!/bin/sh\nexec '{host}' \"$@\"\n")),
+                (
+                    "tar",
+                    format!(
+                        "#!/bin/sh\nfor arg in \"$@\"; do\n  case \"$arg\" in\n    --skip-old-files) echo 'tar: Option --skip-old-files is not supported' >&2; exit 1 ;;\n  esac\ndone\nexec '{host}' \"$@\"\n"
+                    ),
+                ),
+            ]
+        }
+        _ => return Ok(None),
+    };
+    let dir = temp.with_file_name("image-tools");
+    std::fs::create_dir_all(&dir)?;
+    for (name, text) in tools {
+        let path = dir.join(name);
+        std::fs::write(&path, text)?;
+        crate::make_executable(&path)?;
+    }
+    Ok(Some(dir.to_string_lossy().into_owned()))
+}
+
+/// The host's `tar`, by its `PATH`.
+fn host_tar() -> anyhow::Result<String> {
+    std::env::var("PATH")
+        .unwrap_or_default()
+        .split(':')
+        .map(|dir| std::path::Path::new(dir).join("tar"))
+        .find(|path| path.is_file())
+        .map(|path| path.to_string_lossy().into_owned())
+        .ok_or_else(|| anyhow::anyhow!("mockci needs a GNU tar on PATH for a macOS job's `gtar`"))
 }

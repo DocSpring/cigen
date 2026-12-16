@@ -69,6 +69,20 @@ pub fn on_hosted_windows(job: &JobDefinition) -> bool {
     )
 }
 
+/// Whether every run of `job` is on a GitHub-hosted macOS runner (`schema::hosted_macos`).
+pub fn on_hosted_macos(job: &JobDefinition) -> bool {
+    let strategy = job
+        .extra
+        .get("strategy")
+        .map(|value| serde_yaml::from_str(value).unwrap_or_else(|_| Value::String(value.clone())));
+    schema::hosted_macos(
+        runs_on(job).as_ref(),
+        &job.image,
+        runs_in_container(job),
+        strategy.as_ref(),
+    )
+}
+
 /// Whether `job` runs in a container on its runner: its own `github: { container }`, or a
 /// container `image` under its workflow's `runs_on`.
 pub fn runs_in_container(job: &JobDefinition) -> bool {

@@ -17,7 +17,13 @@ what GitHub would do with it.
   `RUNNER_ARCH` say `ARM64` (otherwise `X64`, `Job::runner_arch`); its steps still run on the host, `shell: bash` in bash as Git Bash would, and a run step with no `shell:`
   of its own or from `defaults.run`, which GitHub would run with PowerShell, is refused. Its `actions/checkout` clones
   with `core.autocrlf=true`, as GitHub's Windows images set it, so text files have CRLF unless `.gitattributes` says
-  otherwise. Each job, and each attempt of it, gets its own empty `HOME`, like a fresh hosted runner, with
+  otherwise. A Windows job's workspace is `D/a/repo/repo` under its directory, as on GitHub's image, and its `PATH`
+  has a `cygpath` that prints POSIX paths as they are. A macOS job's `PATH` has `gtar`, the host's GNU tar, and a
+  `tar` that refuses `--skip-old-files`, as bsdtar does. A Windows `actions/cache` finds a Linux or macOS entry only
+  with `enableCrossOsArchive` (the version adds `windows-only` otherwise). A `~/` path saved by a hosted Linux or macOS
+  job lands three folders above a Windows workspace, as `actions/cache` stores it relative to the workspace. Any other
+  job's entry lands in an unread folder on Windows and macOS (`Cache::landing`). Each job, and each attempt of it,
+  gets its own empty `HOME`, like a fresh hosted runner, with
   `CARGO_HOME` and `RUSTUP_HOME` still pointing at the host's Rust toolchain. `Simulator::shared_home()` gives every
   GitHub job of every run one home instead, as a self-hosted runner's persists, and returns it so a test can leave
   something there first. `runner.temp` is the job's `RUNNER_TEMP`.
