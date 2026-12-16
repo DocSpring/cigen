@@ -174,8 +174,27 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
                 Some(Err(why)) => built_by_taken.push((id.clone(), Err(why))),
                 None => {}
             }
+            let finished = match super::finished::take(&mut value) {
+                Ok(finished) => finished,
+                Err((key, message, fix)) => {
+                    let mut path = at.to_vec();
+                    path.push(key);
+                    errors.push(
+                        document
+                            .error_at(ErrorCode::InvalidFinishedWait, &path, &message)
+                            .suggest(&fix),
+                    );
+                    broken.insert(id);
+                    continue;
+                }
+            };
             match parse::<Job>(value, document, &at) {
                 Ok(mut job) => {
+                    // It never gates: no `after_all` job waits for it (`gates: true` is refused).
+                    job.after_finished = finished;
+                    if finished && job.gates.is_none() {
+                        job.gates = Some(false);
+                    }
                     extended.extend(job.extends.iter().cloned());
                     // A list the job didn't write: its last template's, else its workflow's.
                     job.toolchains_from = (origins.iter().rev())
@@ -238,6 +257,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     errors.extend(super::triggers::check(&config));
     errors.extend(super::job_triggers::check(&config));
     errors.extend(super::changed_from_main::check(&config));
+    errors.extend(super::finished::check(&config));
     errors.extend(super::github_keys::check(&config));
     errors.extend(super::flags::check(&config));
     errors.extend(config.validate(&broken));

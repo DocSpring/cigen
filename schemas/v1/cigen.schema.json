@@ -177,6 +177,59 @@
       },
       "additionalProperties": false
     },
+    "AfterAllValue": {
+      "description": "`true`, or `finished` to wait for every job whatever its result.",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "#/$defs/AfterWhen"
+        }
+      ]
+    },
+    "AfterValue": {
+      "description": "The jobs a job waits for: a name, a list, or the list with when they count as done.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "description": "`{ jobs: [...], when: finished }`: wait for them whatever their result",
+          "type": "object",
+          "properties": {
+            "jobs": {
+              "description": "The jobs, by name",
+              "$ref": "#/$defs/OneOrMany"
+            },
+            "when": {
+              "description": "`finished`: whatever their result. Without it, as a plain list",
+              "$ref": "#/$defs/AfterWhen"
+            }
+          },
+          "required": [
+            "jobs",
+            "when"
+          ]
+        }
+      ]
+    },
+    "AfterWhen": {
+      "description": "When an `after` job counts as done.",
+      "oneOf": [
+        {
+          "description": "Whatever its result: passed, failed or skipped",
+          "type": "string",
+          "const": "finished"
+        }
+      ]
+    },
     "AllModules": {
       "description": "The word `all`.",
       "type": "string",
@@ -576,11 +629,11 @@
       "properties": {
         "after": {
           "description": "Jobs that must succeed first (or have passed before), from which the job consumes nothing:\nno outputs, artifacts, caches or workspace. Generated like `needs`, and still in the\njob's hash, but a planned run may skip one while this job runs. Loading adds them to\n`needs` as well, so everything that waits on `needs` waits on them.",
-          "$ref": "#/$defs/OneOrMany"
+          "$ref": "#/$defs/AfterValue"
         },
         "after_all": {
-          "description": "Wait for every other job in the workflow, as if each were in `after`: loading adds them,\nleaving out jobs with `after_all` themselves, jobs with `gates: false`, CircleCI approval\njobs, and jobs that wait for this one. Jobs the plan skips drop out, as from `after`.",
-          "type": "boolean"
+          "description": "Wait for every other job in the workflow, as if each were in `after`: loading adds them,\nleaving out jobs with `after_all` themselves, jobs with `gates: false`, CircleCI approval\njobs, and jobs that wait for this one. Jobs the plan skips drop out, as from `after`.\n`finished` waits for them whatever their result (`after_all: finished`): a job that\nreports on the run, after failures too.",
+          "$ref": "#/$defs/AfterAllValue"
         },
         "always_run": {
           "description": "Run on every push, even when nothing the job hashes changed: it never skips on a pass,\nand never records one. It isn't in the job's hash, so the jobs that need it still skip\non theirs. Under the planner it also runs the jobs it `needs` (not those only in its\n`after`). It doesn't run after a failure: a job it needs that fails still stops it.",

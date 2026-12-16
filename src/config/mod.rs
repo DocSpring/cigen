@@ -13,6 +13,7 @@ pub mod command_inputs;
 mod command_sections;
 pub mod docker_restart;
 mod error;
+pub mod finished;
 pub mod flag_needs;
 pub mod flag_parameters;
 pub mod flags;

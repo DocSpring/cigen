@@ -123,6 +123,10 @@ error_codes! {
     /// job with `always_run`, on a job with no inputs that needs no marked job, or a job that
     /// needs a marked job without the mark
     InvalidChangedFromMain,
+    /// A job that waits for others whatever their result (`after_all: finished`) set with what
+    /// would let it skip or gate (`inputs`, `skip`, `changed_from_main`, `gates: true`), or one
+    /// another job needs or waits for
+    InvalidFinishedWait,
     /// A module that isn't in the registry
     UnknownModule,
     /// A module parameter the module doesn't take
@@ -241,6 +245,7 @@ mod tests {
         "invalid_local_clone",
         "invalid_triggers",
         "invalid_changed_from_main",
+        "invalid_finished_wait",
         "unknown_module",
         "unknown_module_parameter",
         "invalid_module",
