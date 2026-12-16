@@ -78,6 +78,9 @@ pub struct Simulator {
     /// The CircleCI approvals tests hold: they and every job behind them stay unrun. Every other
     /// approval is approved as the workflow reaches it.
     pub(crate) circleci_held: std::collections::BTreeSet<String>,
+    /// The cron of the GitHub schedule that starts a `schedule` run (`github.event.schedule`);
+    /// `None`: the workflow's first.
+    pub(crate) github_schedule: Option<String>,
     /// The `oidc.circleci.com/ssh-rerun` claim of the named CircleCI jobs' tokens (`None`: left
     /// out). Every other job's says `false`.
     pub(crate) circleci_ssh_rerun: BTreeMap<String, Option<serde_json::Value>>,
@@ -140,6 +143,7 @@ impl Simulator {
             circleci_integration: Default::default(),
             circleci_schedule_name: crate::circleci::SCHEDULE_NAME.into(),
             circleci_held: Default::default(),
+            github_schedule: None,
             circleci_ssh_rerun: BTreeMap::new(),
             shared_home: None,
             api,
@@ -163,6 +167,12 @@ impl Simulator {
         };
         if self.is_fork_run(event) {
             self.db.mark_fork(run_id)?;
+        }
+        if event.name() == "schedule"
+            && let Some(cron) = &self.github_schedule
+            && !crate::github_context::schedules(&workflow.on).contains(cron)
+        {
+            anyhow::bail!("the workflow has no schedule with cron `{cron}` to start this run");
         }
         if !event.triggers(&workflow.on)? {
             self.db.finish_run(run_id, "not-triggered")?;

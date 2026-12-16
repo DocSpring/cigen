@@ -125,6 +125,18 @@ fn job_to_proto(
 ) -> JobDefinition {
     // A group that doesn't exist was refused when the config loaded.
     let commands = config.command_inputs(&job.inputs).unwrap_or_default();
+    // A job's `triggers:` on GitHub, as an expression (#833). The config refused one GitHub
+    // can't express.
+    let left_out_unless = match (&job.triggers, provider) {
+        (Some(triggers), "github") => (job.workflow.as_deref())
+            .and_then(|workflow| config.workflows.get(workflow))
+            .and_then(|workflow| workflow.triggers.as_ref())
+            .and_then(|workflow| {
+                crate::config::github_job_condition::condition(triggers, workflow).ok()
+            })
+            .unwrap_or_default(),
+        _ => String::new(),
+    };
     let (matrix_dimensions_map, matrix_rows_vec) = match &job.matrix {
         Some(
             JobMatrix::Dimensions(dims)
@@ -191,6 +203,25 @@ fn job_to_proto(
                 .provider_block(provider)
                 .map(mapping_to_string_map)
                 .unwrap_or_default();
+            if !left_out_unless.is_empty() {
+                // The job's own `if` holds only in the runs its triggers name.
+                let own = extra.get("if").map(|own| {
+                    let own = serde_yaml::from_str::<serde_yaml::Value>(own)
+                        .ok()
+                        .and_then(|value| value.as_str().map(str::to_string))
+                        .unwrap_or_else(|| own.clone());
+                    crate::planning::condition::unwrap_expression(&own).to_string()
+                });
+                let condition = match own {
+                    Some(own) => format!("{left_out_unless} && ({own})"),
+                    None => left_out_unless.clone(),
+                };
+                extra.insert(
+                    "if".into(),
+                    format!("'${{{{ {} }}}}'", condition.replace('\'', "''")),
+                );
+            }
+            // After the triggers' expression, which it wraps with the job's own `if`.
             if job.after_finished && provider == "github" {
                 finished_condition(job, &mut extra);
             }
@@ -229,6 +260,7 @@ fn job_to_proto(
         run_if_flag: job.run_if_flag.clone(),
         limited: job.triggers.is_some(),
         changed_from_main: job.changed_from_main,
+        left_out_unless: left_out_unless.clone(),
         after_finished: job.after_finished,
         artifacts: job
             .artifacts

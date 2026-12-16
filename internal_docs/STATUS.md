@@ -1809,13 +1809,19 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     flag, by generated name), `none/off` (the same with only the parameters' flags set) and `rerun` (a set flag with `effect: rerun`, which
     reruns every job but the gated ones whose flags aren't set). With any gated job, generation also writes
     `.circleci/ungated.yml`, the continued config without the gated jobs (`plugins/provider-circleci/src/flag_gates.rs`).
-    A job's `triggers:` (#827, `JobTriggers`, unreleased, on main) works the same way: the flags step also passes the
+    A job's `triggers:` (#827, `JobTriggers`, 0.6.0) works the same way: the flags step also passes the
     pipeline (`--branch`, `--tag`, `--schedule`, `--manual`, `flag_steps::pipeline_args`), and `cigen flags` adds every
     job its `triggers:` leave out to both `off` lists (`src/commit_flags/pipeline.rs`). Without `--branch` or `--tag`
     the pipeline is unknown and every limited job is off. Limited jobs count as gated (`JobDefinition.limited`), so
     `ungated.yml` leaves them out and a failed plan where one should run is lost. `src/config/job_triggers.rs` checks
-    that they only narrow the workflow's `triggers:` and that a job's `needs` and `built_by` are within them. GitHub
-    Actions refuses them.
+    that they only narrow the workflow's `triggers:` and that a job's `needs` and `built_by` are within them. On GitHub
+    Actions (#833, unreleased, on main) `src/config/github_job_condition.rs` turns them into an expression over the
+    run's event, ref, base branch and schedule cron (`JobDefinition.left_out_unless`), which starts the job's `if:`
+    (`orchestrator/convert.rs`). It refuses patterns an expression can't test and a schedule whose cron another
+    schedule shares. A job behind a left-out job gets a guard that accepts the skip only when that expression is false
+    (`plugins/provider-github/src/left_out.rs`, and the planner's clauses in `planner/jobs.rs`). The gate reads the
+    job's `if:` as one that may be false, so it counts the skip as explained. mockci gives a scheduled run
+    `github.event.schedule` (`Simulator::github_schedule`) and a merge group `github.event.merge_group.base_ref`.
     `changed_from_main:` (#836, unreleased, on main) leaves a job out unless its hash differs from its baseline at the
     branch's merge base with `main`. The setup job runs `cigen baseline` (`src/commands/baseline.rs`: the merge base,
     fetching `main` or the history when it must; fork, tag and unplanned hashes get keys nothing is saved under), saves
@@ -3752,6 +3758,12 @@ create-vite@5.5.2` and `uvx ruff@0.6.9` read as pinned (#715), but the runner re
     changed an image's settings after a pass was recorded, the plan would still find that pass and skip the job without
     starting it, so the change goes unseen until an input changes: the same as any other change to a hosted runner
     image, which cigen doesn't hash.
+71. **A job's `triggers:` on GitHub Actions match names without regard to case.** GitHub's branch and tag filters in
+    `on:` are case-sensitive, but `==` and `startsWith` in an expression aren't, and nothing in an expression compares
+    with case (`src/config/github_job_condition.rs`, #833). So a job with `pushes: ['**', '!main']` is also left out on
+    a push to a branch named `Main`, and the gate counts that skip as explained, like any other left-out job
+    (`tests/github_job_triggers.rs`, `names_match_without_regard_to_case`). A pattern that takes a name takes its other
+    cases too, so the job can also run where the workflow's own filters would differ only in case.
 
 ## Next
 

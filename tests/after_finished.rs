@@ -255,3 +255,36 @@ fn what_would_let_it_skip_or_gate_is_refused() {
         "{error}"
     );
 }
+
+/// On GitHub Actions too (#833): the report's `if:` holds the triggers' expression inside
+/// `!cancelled()`, so it skips on a push and runs after a failure in the schedule.
+#[test]
+fn github_scheduled_report_runs_after_a_failure_in_its_schedule() {
+    let (provider, image) = GITHUB;
+    let workflow = "    skip: planner\n    triggers:\n      pushes: ['**']\n      schedules:\n        - { name: nightly, cron: '0 3 * * *' }\n";
+    let report = "        after_all: finished\n        triggers: { schedules: [nightly] }\n";
+    let (repo, sha) = fixture(&config(provider, image, workflow, report), "fail\n");
+    let pushed = simulator(&repo)
+        .run(".github/workflows/ci.yml", &push(&sha))
+        .unwrap();
+    assert_eq!(pushed.job("report").result, Outcome::Skipped, "{pushed}");
+    assert_eq!(pushed.conclusion, Outcome::Failure, "{pushed}");
+    let scheduled = simulator(&repo)
+        .run(".github/workflows/ci.yml", &schedule(&sha))
+        .unwrap();
+    assert_eq!(
+        scheduled.job("test").result,
+        Outcome::Failure,
+        "{scheduled}"
+    );
+    assert_eq!(
+        scheduled.job("report").result,
+        Outcome::Success,
+        "{scheduled}"
+    );
+    assert_eq!(
+        scheduled.job("cigen_gate").result,
+        Outcome::Failure,
+        "{scheduled}"
+    );
+}

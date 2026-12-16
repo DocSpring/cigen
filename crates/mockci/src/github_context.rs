@@ -1,7 +1,8 @@
 //! The `github` context a run's expressions read, built from its event: `github.event_name`,
 //! `ref`, `sha`, the repository's ids, and the event's payload (`github.event`): its
-//! `repository` (`default_branch`, `id`) for every event, and the pull request for
-//! `pull_request_target`. Jobs also find the payload at `GITHUB_EVENT_PATH`.
+//! `repository` (`default_branch`, `id`) for every event, the pull request for
+//! `pull_request_target`, the merge group's `base_ref` for `merge_group` and the cron that
+//! started a `schedule` run. Jobs also find the payload at `GITHUB_EVENT_PATH`.
 
 use crate::Event;
 use crate::expr::Value;
@@ -14,6 +15,7 @@ impl Event {
         attempt: u32,
         (repository_id, owner_id): (u64, u64),
         default_branch: &str,
+        schedule: Option<&str>,
     ) -> Value {
         let ref_name = self.ref_name();
         let (head_ref, base_ref) = match self {
@@ -69,6 +71,18 @@ impl Event {
                     ),
                 ),
             ]),
+            Event::MergeGroup { base, .. } => Value::object([
+                ("repository", repository),
+                (
+                    "merge_group",
+                    Value::object([("base_ref", Value::string(format!("refs/heads/{base}")))]),
+                ),
+            ]),
+            // The cron of the schedule that started the run.
+            Event::OnBranch { name, .. } if name == "schedule" => Value::object([
+                ("repository", repository),
+                ("schedule", Value::string(schedule.unwrap_or_default())),
+            ]),
             _ => Value::object([("repository", repository)]),
         };
         Value::object([
@@ -87,5 +101,41 @@ impl Event {
             ("run_attempt", Value::string(attempt.to_string())),
             ("event", payload),
         ])
+    }
+}
+
+/// The crons of a workflow's `on: schedule`, in order.
+pub(crate) fn schedules(on: &serde_yaml::Value) -> Vec<String> {
+    on.get("schedule")
+        .and_then(serde_yaml::Value::as_sequence)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.get("cron")?.as_str().map(str::to_string))
+        .collect()
+}
+
+/// The cron `github.event.schedule` holds in a run `event` starts: the one the simulator was
+/// given, or the workflow's first. `None` for any other event.
+pub(crate) fn schedule_cron(
+    configured: Option<&String>,
+    on: &serde_yaml::Value,
+    event: &Event,
+) -> Option<String> {
+    (event.name() == "schedule")
+        .then(|| {
+            configured
+                .cloned()
+                .or_else(|| schedules(on).into_iter().next())
+        })
+        .flatten()
+}
+
+impl crate::Simulator {
+    /// The cron of the GitHub schedule that starts the next `schedule` runs, which they read as
+    /// `github.event.schedule` (the workflow's first schedule by default). It must be one of
+    /// the workflow's.
+    pub fn github_schedule(&mut self, cron: &str) -> &mut Self {
+        self.github_schedule = Some(cron.to_string());
+        self
     }
 }
