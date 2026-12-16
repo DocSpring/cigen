@@ -987,6 +987,11 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   `for attempt in 1 2 3`), unless the body sets it again (`attempt=…`, `read attempt`),
   calls a function the step defined, or the step declares a name reference (`declare -n`). `sleep` takes any
   argument, a variable too, since it reads no file.
+  pytest's `-m` and `-k` take an expression, never a path, so a plain variable there is read (unreleased, on main):
+  `pytest -m "not slow$EXTRA"`. The value must be in double quotes, and each `$NAME` or `${NAME}` in it a plain
+  variable. `-m` or `-k` must stand alone or be glued to the value (`-m"…"`), never in a cluster (`-vm`), after `--`, or
+  after an option that may take it as its value (`-p -m`). pytest runs as `pytest`, `py.test`, `python -m pytest` or
+  `uv run pytest`. A `${{ matrix.* }}` there is read only when every value the matrix gives it is a plain word.
   `compgen -G 'tmp/*.json'`, with the glob quoted and inside the project, runs nothing, and the glob becomes an input,
   inside a command substitution too (`[ -n "$(compgen -G 'tools/skip*')" ]`): adding or removing a tracked file it
   matches reruns the job, and `explain` lists it as "listed by a step's `compgen -G`". Any other compgen (`-C`, `-F`,

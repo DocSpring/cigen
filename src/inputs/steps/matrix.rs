@@ -213,6 +213,8 @@ mod tests {
             ["flag", "n", "target"]
         );
         assert!(keys("strategy: {matrix: {target: [x86_64, 'a; cd ..']}}").is_empty());
+        // A quote would close the quotes around `pytest -m "${{ matrix.markers }}"` (#870).
+        assert!(keys("strategy: {matrix: {markers: [slow, 'x\" -p y']}}").is_empty());
         assert_eq!(
             keys("strategy: {matrix: {target: [x], other: ['$(x)']}}"),
             ["target"]

@@ -235,7 +235,8 @@ pub(super) fn project_glob(glob: &str) -> bool {
 
 /// Whether the command `name` (its word `command`) with `rest` and `redirects` holds a value
 /// cigen doesn't see where it may name a script: anywhere, except an argument a program reads
-/// as no script (`patterns::names_no_script`), a count (`number_value`), a token-named copy's
+/// as no script (`patterns::names_no_script`), a count (`number_value`), pytest's `-m` or `-k`
+/// expression (`pytest_expr`), a token-named copy's
 /// destination (`token_destination`), the arguments of a proven inline `filter`, and a command
 /// that runs nothing or only lists files.
 pub(super) fn names_unseen(
@@ -252,6 +253,7 @@ pub(super) fn names_unseen(
                 unseen(word, rooted)
                     && !super::patterns::names_no_script(name, rest, index)
                     && !number_value(name, rest, index)
+                    && !super::pytest_expr::expression(name, rest, index)
                     && !token_destination(name, rest, index)
             }))
         || redirects
