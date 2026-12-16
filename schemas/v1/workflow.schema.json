@@ -589,6 +589,13 @@
           "$ref": "#/$defs/OneOrMany",
           "default": []
         },
+        "placements": {
+          "description": "CircleCI only: the job's other forms, by placement name. The setup job runs the job in\none of them when the top level's `placements: { command }` places it there, and as\nwritten otherwise. Each form has a hash of its own",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/PlacedForm"
+          }
+        },
         "run_if_flag": {
           "description": "Commit flags the job waits for: it runs only when the commit sets one of them, and is\nleft out of the pipeline otherwise",
           "$ref": "#/$defs/OneOrMany"
@@ -670,6 +677,10 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "when_placed": {
+          "description": "CircleCI only: run the job only when the setup job placed some job under one of these\nplacements. It gets those jobs' names in `CIGEN_PLACED_JOBS`",
+          "$ref": "#/$defs/OneOrMany"
         },
         "when_skipped": {
           "description": "Steps that run in the job's place when it skips (GitHub Actions): `{ checkout, steps }`.\nThey aren't in the job's hash, and never record a pass",
@@ -1177,6 +1188,53 @@
       "not": {
         "type": "null"
       }
+    },
+    "PlacedForm": {
+      "description": "A job's form under one placement: the keys it changes from the job as written. Each replaces\nthe job's own whole (`steps` the whole list).",
+      "type": "object",
+      "properties": {
+        "after": {
+          "description": "The jobs this form runs after in place of the job's own",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "circleci": {
+          "description": "Keys passed untouched to the CircleCI job, in place of the job's own `circleci:`",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/PassedOnValue"
+          }
+        },
+        "needs": {
+          "description": "The jobs this form needs in place of the job's own. Its hash still takes in the job's own\nneeds too, so a change only they see reruns it",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "steps": {
+          "description": "The steps this form runs in place of the job's own",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "PlannerCheckout": {
       "description": "How the planner checks the repository out.",

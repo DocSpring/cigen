@@ -121,6 +121,10 @@ fn hash_command(job: &JobDefinition, config_flag: &str, values: &str) -> String 
             shell_quote(&literal(&job.matrix_entry))
         ));
     }
+    // A placed form hashes as its job under the placement, with a hash of its own (#863).
+    if !job.placement.is_empty() {
+        command.push_str(&format!(" --placement {}", shell_word(&job.placement)));
+    }
     if !job.modules_digest.is_empty() {
         command.push_str(&format!(" --toolchains \"{}\"", toolchains_file(job)));
     }

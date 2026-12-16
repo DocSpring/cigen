@@ -48,6 +48,7 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
                             args.modules_digest.as_deref(),
                             args.definition_digest.as_deref(),
                             args.matrix.as_deref(),
+                            args.placement.as_deref(),
                             &pipeline,
                         )
                     })
@@ -138,6 +139,7 @@ fn write_toolchains(
 
 /// Loads the config and hashes `job_id`, as `cigen hash --job` and `cigen explain` do.
 /// `base_dir` is the project root; the config is found there unless `config` names it.
+#[allow(clippy::too_many_arguments)]
 pub fn job_hash(
     base_dir: &Path,
     config: Option<&Path>,
@@ -146,6 +148,7 @@ pub fn job_hash(
     modules_digest: Option<&str>,
     definition_digest: Option<&str>,
     matrix_entry: Option<&str>,
+    placement: Option<&str>,
     pipeline: &PipelineValues,
 ) -> Result<JobHash> {
     // Nothing writes the files or the index until the hash is done: each repository's listing
@@ -158,7 +161,11 @@ pub fn job_hash(
         None => cigen::config::find(base_dir)?,
     };
     // The modules run in the project, wherever the config file is.
-    let config = cigen::config::load_for_hashing(&config_path, &root)?;
+    let mut config = cigen::config::load_for_hashing(&config_path, &root)?;
+    // A placed form is hashed as the job (#863), with its own definition.
+    if let Some(placement) = placement {
+        cigen::config::placements::place(&mut config, job_id, placement)?;
+    }
     let mut file_hasher = file_hasher(&root, cache)?;
     let mut job_hash = hash_job(
         &config,

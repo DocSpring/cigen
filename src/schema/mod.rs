@@ -15,6 +15,7 @@ pub(crate) mod image_output;
 mod inputs;
 mod install;
 mod job;
+mod job_placements;
 pub mod json;
 mod local_clone;
 mod module_use;
@@ -49,6 +50,7 @@ pub use image_output::ImageOutput;
 pub use inputs::{CommandInput, Excluding, GroupGlob, InputList};
 pub use install::CigenInstall;
 pub use job::{EntrySettings, Job, JobMatrix, MatrixScalar, describe_row};
+pub use job_placements::{PlacedForm, PlacementsConfig};
 pub use local_clone::{
     DEFAULT_TIMEOUT as LOCAL_CLONE_TIMEOUT, LocalClone, LocalCloneSetting, ResolvedLocalClone,
 };

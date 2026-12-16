@@ -48,6 +48,11 @@ pub struct HashArgs {
     #[arg(long = "matrix", requires = "job")]
     pub matrix: Option<String>,
 
+    /// The placement whose form of the job to hash (its `placements:`, #863). Each form has a
+    /// hash, and so a pass, of its own.
+    #[arg(long = "placement", requires = "job")]
+    pub placement: Option<String>,
+
     #[command(flatten)]
     pub pipeline: PipelineValueArgs,
     /// The hash the planner computed for this job. If this job's hash differs, it prints a

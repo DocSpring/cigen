@@ -212,6 +212,38 @@ pub struct Job {
     #[schemars(with = "Option<BTreeMap<String, super::passed_on::PassedOnValue>>")]
     pub circleci: Option<Mapping>,
 
+    /// CircleCI only: the job's other forms, by placement name. The setup job runs the job in
+    /// one of them when the top level's `placements: { command }` places it there, and as
+    /// written otherwise. Each form has a hash of its own
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub placements: BTreeMap<String, super::PlacedForm>,
+
+    /// CircleCI only: run the job only when the setup job placed some job under one of these
+    /// placements. It gets those jobs' names in `CIGEN_PLACED_JOBS`
+    #[serde(
+        default,
+        deserialize_with = "one_or_many",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[schemars(with = "OneOrMany")]
+    pub when_placed: Vec<String>,
+
+    /// The placement this form of the job is for (set by `config::placements::place`), in its
+    /// hash and definition digest
+    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub placed: Option<String>,
+
+    /// A placed form's own `needs`, for its `requires` (set by `place`). Its `needs` holds those
+    /// and the default form's, which its hash takes in
+    #[serde(skip)]
+    pub placed_needs: Option<Vec<String>>,
+
+    /// Each placement's definition digest, for the placed forms the generated config holds (set
+    /// by `generate`)
+    #[serde(skip)]
+    pub placement_digests: BTreeMap<String, String>,
+
     /// Where each setting its templates touched came from (set by the loader), for
     /// `cigen explain`
     #[serde(skip)]

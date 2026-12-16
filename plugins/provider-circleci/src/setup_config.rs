@@ -112,7 +112,9 @@ pub(crate) fn collect_job_variants_for_workflow<'a>(
         } else {
             &job.workflow
         };
-        if job_workflow != workflow_id {
+        // A placed form (#863) stands in for its job only when the setup job picks it: it's a
+        // job definition, never a workflow entry of its own.
+        if job_workflow != workflow_id || !job.placement.is_empty() {
             continue;
         }
 

@@ -127,6 +127,10 @@ error_codes! {
     /// would let it skip or gate (`inputs`, `skip`, `changed_from_main`, `gates: true`), or one
     /// another job needs or waits for
     InvalidFinishedWait,
+    /// A job's `placements:` or `when_placed:` that can't work: no top-level `placements:`, a
+    /// provider other than CircleCI, a bad name, a form that drops a module's steps, a `needs`
+    /// or `after` outside the workflow, or a `when_placed` placement no job defines
+    InvalidPlacement,
     /// A module that isn't in the registry
     UnknownModule,
     /// A module parameter the module doesn't take
@@ -246,6 +250,7 @@ mod tests {
         "invalid_triggers",
         "invalid_changed_from_main",
         "invalid_finished_wait",
+        "invalid_placement",
         "unknown_module",
         "unknown_module_parameter",
         "invalid_module",

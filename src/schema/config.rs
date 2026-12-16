@@ -58,6 +58,8 @@ pub struct CigenConfig {
 
     /// Settings for running the generated GitHub workflows with `act`
     pub act: Option<super::ActConfig>,
+    /// How the setup job chooses each job's placement (`placements:`)
+    pub placements: Option<super::PlacementsConfig>,
     /// Commit flags, by name
     pub flags: BTreeMap<String, super::FlagConfig>,
 

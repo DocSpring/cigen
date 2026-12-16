@@ -74,6 +74,16 @@ pub(crate) fn generate_main_config(context: &CircleciContext) -> Result<Value> {
             jobs_map.insert(Value::String(variant.variant_name.clone()), job_def);
         }
     }
+    // Each placed form's definition (#863), for the setup job to run in its job's place.
+    for job in (context.schema.jobs.iter()).filter(|job| !job.placement.is_empty()) {
+        let variant = JobVariant {
+            variant_name: job.id.clone(),
+            job,
+        };
+        if let Some(job_def) = convert_job(&variant, context)? {
+            jobs_map.insert(Value::String(job.id.clone()), job_def);
+        }
+    }
 
     let workflow_count = workflow_variants_map.len();
     let mut workflows_map = Mapping::new();
