@@ -17,12 +17,17 @@
 //! the events in `RECORDING_EVENTS` may record (a CircleCI token names no event, so any CircleCI
 //! job may, into its own scope). Repositories are told apart by `repository_id`, CircleCI projects
 //! by `project-id`, never by name. A CircleCI token carries no commit, so its passes have no `sha`.
+//!
+//! A `changed_from_main:` baseline (#837) has a key of its own kind (`valid_baseline_key`), which no
+//! pass key can be. Only a push to the default branch itself (not a listed trusted ref) may record
+//! one, and it goes to the trusted scope. A lookup reads baselines from the trusted scope only,
+//! never its own, and a lookup without a token gets none.
 
 use crate::http::{Request, Response};
 use crate::tokens::Tokens;
 use caller::Caller;
 pub use caller::{CircleciProject, Repository};
-pub use keys::valid_key;
+pub use keys::{valid_baseline_key, valid_key};
 
 mod caller;
 mod keys;
@@ -171,19 +176,32 @@ impl State {
         if !self.public.contains(&repository_id) {
             return Response::error(401, "no token, and the repository isn't public");
         }
-        self.passes_for(&Repository::Github(repository_id), &[Scope::Trusted], &body)
+        self.passes_for(
+            &Repository::Github(repository_id),
+            &[Scope::Trusted],
+            true,
+            &body,
+        )
     }
 
     fn lookup(&mut self, caller: &Caller, body: &Value) -> Response {
         self.passes_for(
             &caller.repository,
             &[caller.scope.clone(), Scope::Trusted],
+            false,
             body,
         )
     }
 
-    /// The passes for `body`'s keys in `repository`, looking in `scopes` in order.
-    fn passes_for(&self, repository: &Repository, scopes: &[Scope], body: &Value) -> Response {
+    /// The passes for `body`'s keys in `repository`, looking in `scopes` in order. `anonymous`:
+    /// the lookup has no token.
+    fn passes_for(
+        &self,
+        repository: &Repository,
+        scopes: &[Scope],
+        anonymous: bool,
+        body: &Value,
+    ) -> Response {
         let Some(keys) = body["keys"].as_array() else {
             return Response::error(400, "`keys` must be a list");
         };
@@ -192,8 +210,17 @@ impl State {
         }
         let mut passed = Vec::new();
         for key in keys {
-            let Some(key) = key.as_str().filter(|key| valid_key(key)) else {
+            let Some(key) = key
+                .as_str()
+                .filter(|key| valid_key(key) || valid_baseline_key(key))
+            else {
                 return Response::error(400, &format!("{key} isn't a cigen key"));
+            };
+            // A baseline is read from the trusted scope only, and never without a token.
+            let scopes: &[Scope] = match valid_baseline_key(key) {
+                true if anonymous => &[],
+                true => &[Scope::Trusted],
+                false => scopes,
             };
             let found = scopes.iter().find_map(|scope| {
                 self.passes
@@ -221,14 +248,21 @@ impl State {
         let (Some(key), Some(job)) = (body["key"].as_str(), body["job"].as_str()) else {
             return Response::error(400, "`key` and `job` are required");
         };
-        if !valid_key(key) {
+        if valid_baseline_key(key) {
+            if !caller.default_branch {
+                return Response::error(
+                    403,
+                    "only a push to the default branch records a baseline",
+                );
+            }
+        } else if !valid_key(key) {
             return Response::error(400, &format!("`{key}` isn't a cigen key"));
         }
-        let id = (
-            caller.repository.clone(),
-            caller.scope.clone(),
-            key.to_string(),
-        );
+        let scope = match valid_baseline_key(key) {
+            true => Scope::Trusted,
+            false => caller.scope.clone(),
+        };
+        let id = (caller.repository.clone(), scope.clone(), key.to_string());
         if self.passes.contains_key(&id) {
             // A record is never changed.
             return Response::json(200, &json!({ "recorded": true }));
@@ -237,7 +271,7 @@ impl State {
         let text = |field: &str| body[field].as_str().unwrap_or_default().to_string();
         let pass = Pass {
             repository: caller.repository.clone(),
-            scope: caller.scope.clone(),
+            scope,
             key: key.to_string(),
             job: job.to_string(),
             sha: caller.sha.clone(),

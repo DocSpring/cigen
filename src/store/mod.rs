@@ -10,13 +10,14 @@
 //! means "no passes": every job runs. A record that fails leaves no pass, which only costs a
 //! rerun next time.
 
+mod baselines;
 mod http;
 mod key;
 mod oidc;
 mod s3;
 
 pub use http::{Auth, CALL_TIMEOUT, HttpStore, LOOKUP_DEADLINE, MAX_LOOKUP_KEYS, may_carry_token};
-pub use key::PassKey;
+pub use key::{BaselineKey, PassKey};
 pub use oidc::{AUDIENCE, circleci_oidc_token, github_oidc_token, request_oidc_token};
 pub use s3::{S3Credentials, S3Location, S3Store};
 

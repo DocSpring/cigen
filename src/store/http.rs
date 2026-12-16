@@ -118,8 +118,17 @@ impl HttpStore {
         self
     }
 
+    pub(super) fn auth(&self) -> &Auth {
+        &self.auth
+    }
+
+    /// One call's limit: the call timeout, within the lookup deadline.
+    pub(super) fn lookup_timeout(&self) -> Duration {
+        self.call_timeout.min(self.deadline)
+    }
+
     /// POSTs `body` to `<base>/<path>`, taking at most `timeout`: the status and parsed body.
-    fn post(&self, path: &str, body: &Value, timeout: Duration) -> Result<(u16, Value)> {
+    pub(super) fn post(&self, path: &str, body: &Value, timeout: Duration) -> Result<(u16, Value)> {
         let url = format!("{}/{path}", self.base);
         let direct = url.starts_with("http://");
         let mut request = agent(timeout, direct)

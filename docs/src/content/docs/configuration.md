@@ -475,14 +475,15 @@ A branch that changes `gateway/` runs both jobs on each of its commits. Other br
   `build_gateway`. A job that needs a marked job, or runs in the image one builds, must be marked too.
 - **Passes as usual:** a marked job that runs still skips on a pass. A deploy that only uses what the build pushed
   can put the build in `after` instead of `needs`, so a later commit reuses the branch's build and still deploys.
-- **A baseline is never a pass:** it's kept under a cache key of its own, and only a push to `main` writes one.
+- **A baseline is never a pass:** it's kept under a key of its own, and only a push to `main` writes one.
 - **Every doubt runs the jobs:** a fork's or a tag's pipeline, a merge base git can't find (the setup job fetches
   `main`, and the history in a shallow clone), a commit `main` never recorded, or a hash `cigen plan` couldn't work
   out. If the setup job can't continue as planned, it fails rather than pass without a job that should have run.
 - **Left out, not skipped,** as with a [job's `triggers:`](#a-jobs-triggers): the gate doesn't wait for it.
 
-Baselines live in CircleCI's cache, so a config with a `pass_store` refuses `changed_from_main`, and so does GitHub
-Actions.
+Baselines live in CircleCI's cache. With an [HTTP `pass_store`](/docs/skipping/#an-http-pass-store-on-circleci), they live in the store (unreleased, on main),
+which keeps a baseline only from a push to its default branch, whatever the job sends. A pipeline without a token, a
+fork build's included, looks none up and runs the jobs. GitHub Actions refuses `changed_from_main`.
 
 ## Provider blocks
 
