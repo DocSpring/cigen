@@ -24,6 +24,7 @@ impl Definitions {
                     job.after.clone(),
                     job.after_all_added.clone(),
                     built_by.get(id).cloned().into_iter().collect(),
+                    job.placed_needs.clone().unwrap_or_default(),
                 ];
                 (id.clone(), (definition(job), names))
             })
@@ -66,6 +67,7 @@ fn definition(job: &Job) -> Option<serde_json::Value> {
         after: _,
         after_all_added: _,
         image_built_by: _,
+        placed_needs: _,
         // The job's id and workflow, which may differ.
         config_id: _,
         workflow: _,
@@ -113,6 +115,10 @@ fn definition(job: &Job) -> Option<serde_json::Value> {
         matrix_entry,
         matrix_instance,
         matrix_source,
+        placements,
+        when_placed,
+        placed,
+        placement_digests,
     } = job;
     // Modules are expanded at generation, after this runs, so `modules` (each module's settings as
     // written) decides it: a module's definition is the project's, and what else its expansion
@@ -161,6 +167,10 @@ fn definition(job: &Job) -> Option<serde_json::Value> {
         module_github_keys,
         matrix_entry,
         matrix_instance,
+        placements,
+        when_placed,
+        placed,
+        placement_digests,
     );
     // Neither serializes: the login by its fields, the matrix job by its definition.
     fields.insert(
@@ -182,7 +192,7 @@ mod tests {
     fn definitions(a: Option<serde_json::Value>, b: Option<serde_json::Value>) -> Definitions {
         let jobs = [("a", a), ("b", b)]
             .into_iter()
-            .map(|(id, definition)| (id.to_string(), (definition, vec![Vec::new(); 4])))
+            .map(|(id, definition)| (id.to_string(), (definition, vec![Vec::new(); 5])))
             .collect();
         Definitions { jobs }
     }
