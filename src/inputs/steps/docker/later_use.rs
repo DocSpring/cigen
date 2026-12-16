@@ -27,7 +27,7 @@ const QUIET_POSTS: &[&str] = &[
 ];
 
 /// The keys a run step may have and still be read here: GitHub's and CircleCI's, apart from
-/// `shell` (read on its own) and `background`.
+/// `shell` (read on its own) and `background`, and cigen's `trust_inputs` (#857).
 const RUN_STEP_KEYS: &[&str] = &[
     "run",
     "name",
@@ -43,6 +43,7 @@ const RUN_STEP_KEYS: &[&str] = &[
     "when",
     "command",
     "shell",
+    "trust_inputs",
 ];
 
 impl Walk<'_> {
