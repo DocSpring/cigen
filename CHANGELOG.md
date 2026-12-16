@@ -2,6 +2,67 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.6.0
+
+### Skipping
+
+- The search for a file that writes `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` follows fewer mere mentions. A file
+  that a `package.json` names only as data (`sideEffects`, `files`, the dependency maps) is searched by its own text,
+  and what it names isn't followed. The same goes for a Markdown file that a Python, Ruby or JavaScript file names in
+  a docstring or a string, unless the file may run it. A step that runs `npm run build` is no longer refused for a
+  writer that only a bundler hint leads to.
+- A container started from a name that `docker tag` gave an image is hashed by the image the tag names (#831). Before,
+  cigen looked the name up in its registry. That failed and ran the job every time, or found an unrelated image, so a
+  job could skip when the image it really ran had moved. A tag that may not have run first adds its source beside the
+  name.
+- The images a step's Docker build pulls are hashed by the digest their registry gives, as a `docker run`'s are (#808).
+  That covers each `FROM`, `COPY --from` and `RUN --mount=…,from=` of the Dockerfile, so `FROM ci:latest` reruns the
+  job when the tag moves. An earlier stage's name and `scratch` aren't looked up. `FROM ${BASE}` reads a global `ARG`'s
+  literal default, or the literal value the build passes with `--build-arg`. Any other variable, and a Dockerfile from
+  standard input, run the job every time. The `# syntax=` frontend image is looked up too.
+- A named build context of the form `docker-image://<image>` is looked up in place of the name it replaces. Before, any
+  named context made the job run every time, as other kinds still do.
+- A compose file's `image:` entries are hashed the same way, and so is the `FROM` of each service's `build:`. Compose
+  pulls a service's `image:` before it builds, so that tag is looked up unless the service's `pull_policy` is `build`
+  or `never`. Every file compose merges is read together, so an override file's `pull_policy` applies.
+- The search for a file that writes `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` reads only the `package.json` scripts
+  a package-manager command runs. `pnpm exec eslint` runs none, and `pnpm run build` runs `build` and its hooks, so a
+  writer that only another script leads to no longer refuses the step. The workspace's member packages and the
+  managers' settings files (`.npmrc`, `.pnpmfile.cjs`, `.yarnrc.yml`) are searched now too.
+
+### Config
+
+- On CircleCI, `changed_from_main: true` runs a job only on branches that change its inputs from `main`, compared
+  with the job's hash when the branch's merge base was pushed to `main`. A deploy that should go out only from branches
+  that change its service no longer needs a workflow of its own (#836).
+- A template or a workflow can set `toolchains` for the jobs that don't set their own (#821). A job's own list replaces
+  its templates' list, and a template's replaces the workflow's. `cigen explain` says where each toolchain came from.
+  `cigen validate` refuses a job whose inherited list leaves out a toolchain one of its steps runs by name
+  (`unlisted_toolchain`), naming the step.
+- On CircleCI, a job's own `triggers:` keeps it to some of its workflow's pipelines: `pushes: ['**', '!main']`
+  for a deploy that never runs on `main`, or `schedules: [nightly]` for a nightly-only report. The setup job leaves the
+  job out of every other pipeline, and the gate doesn't wait for it. GitHub Actions refuses it for now (#827).
+
+### GitHub Actions
+
+- The `rust` module's `toolchain: msrv` installs the crate's minimum supported Rust version, from `rust-version` in
+  `Cargo.toml` (#805). A crate that inherits `rust-version` from its workspace gets the workspace's value, also when the crate is the
+  workspace's root package or names its root with `package.workspace`. cigen reads
+  the version when it hashes the job, so a bump to `rust-version` reruns the job and installs the new version without
+  a regenerate. A `Cargo.toml` with no `rust-version` is an error that names the file.
+
+### CircleCI
+
+- A command's steps may use CircleCI's section tags around a boolean parameter, such as `<<# parameters.wait >>`
+  and the inverted `<<^ parameters.wait >>` (#812). Before, `generate` failed with an error that said to escape the
+  `<<`. cigen reads the step under each value the job's calls pass, so a file only a section names reruns only the
+  jobs that turn the section on. `cigen validate` refuses a section it can't read (`invalid_section_tag`): one that
+  isn't closed, is nested or holds a stray `<<`, one around a parameter that isn't a boolean of the command, one in a
+  job's own steps, and a call that leaves out a section's parameter with no default.
+- A failed plan no longer passes silently after a flag set by a pipeline parameter switched a job on. The setup job
+  continued without that job, and only a flag the commit's subject set made it and `cigen_gate` fail. A flag set
+  either way now does (#828).
+
 ## 0.5.0
 
 ### Upgrading

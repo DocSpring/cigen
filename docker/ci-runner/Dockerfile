@@ -1,6 +1,6 @@
 FROM rust:latest
 
-ARG CIGEN_VERSION=0.5.0
+ARG CIGEN_VERSION=0.6.0
 
 # Install system dependencies required for GitHub Actions runners and cigen builds.
 # We keep this minimal while covering:
