@@ -29,15 +29,15 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        dc0441329ec09b8be0312f89266a0c0cd4be646698103fb310c80b3926f08833  .github/cigen/skip-start/action.yml
+        e338e90fd45445c9a4ab856ef8073ab235d07ef4904cee70a9d85621deb70f30  .github/cigen/skip-start/action.yml
         E
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: migrate-16
-        digest: 5184df58fc8e0595ed86ab63a51a696a4743334045df8b092af1d40a1079e318
+        digest: e4279e4a034e8ffaf670997da584d2c9228d8cbc4c122f9863b80fac361d8d8e
         hash-args: --job migrate --base-dir . --modules-digest eb25c59fe3354d9d --definition-digest 04c5d682fa5ddff4 --matrix "$CIGEN_MATRIX" --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.6.0
+        cigen-version: 0.7.0
         matrix: '{"postgres":"16"}'
     - name: Connect to the job's services
       run: |
@@ -83,15 +83,15 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        dc0441329ec09b8be0312f89266a0c0cd4be646698103fb310c80b3926f08833  .github/cigen/skip-start/action.yml
+        e338e90fd45445c9a4ab856ef8073ab235d07ef4904cee70a9d85621deb70f30  .github/cigen/skip-start/action.yml
         E
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: migrate-17
-        digest: 5184df58fc8e0595ed86ab63a51a696a4743334045df8b092af1d40a1079e318
+        digest: e4279e4a034e8ffaf670997da584d2c9228d8cbc4c122f9863b80fac361d8d8e
         hash-args: --job migrate --base-dir . --modules-digest 3451724d27afa954 --definition-digest 04c5d682fa5ddff4 --matrix "$CIGEN_MATRIX" --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.6.0
+        cigen-version: 0.7.0
         matrix: '{"postgres":"17"}'
     - name: Connect to the job's services
       run: |
@@ -138,15 +138,15 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        dc0441329ec09b8be0312f89266a0c0cd4be646698103fb310c80b3926f08833  .github/cigen/skip-start/action.yml
+        e338e90fd45445c9a4ab856ef8073ab235d07ef4904cee70a9d85621deb70f30  .github/cigen/skip-start/action.yml
         E
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: mysql
-        digest: 5184df58fc8e0595ed86ab63a51a696a4743334045df8b092af1d40a1079e318
+        digest: e4279e4a034e8ffaf670997da584d2c9228d8cbc4c122f9863b80fac361d8d8e
         hash-args: --job mysql --base-dir . --modules-digest 8d1b355f9494931a --definition-digest a1b8461b4ce51a9f --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.6.0
+        cigen-version: 0.7.0
     - name: Connect to the job's services
       run: |
         {
@@ -195,15 +195,15 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        dc0441329ec09b8be0312f89266a0c0cd4be646698103fb310c80b3926f08833  .github/cigen/skip-start/action.yml
+        e338e90fd45445c9a4ab856ef8073ab235d07ef4904cee70a9d85621deb70f30  .github/cigen/skip-start/action.yml
         E
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: test
-        digest: 5184df58fc8e0595ed86ab63a51a696a4743334045df8b092af1d40a1079e318
+        digest: e4279e4a034e8ffaf670997da584d2c9228d8cbc4c122f9863b80fac361d8d8e
         hash-args: --job test --base-dir . --modules-digest 7f59697ba7a2a98a --definition-digest abc38c9f29dacdf3 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.6.0
+        cigen-version: 0.7.0
     - name: Connect to the job's services
       run: |
         {
