@@ -206,7 +206,7 @@ inside a CircleCI `when:` or `unless:` too (`unknown_command`). The error names 
 job or command whose step calls it, and the file. CircleCI's own steps (`checkout`, `setup_remote_docker` and the
 rest), an orb's command (`node/install`) and a name a parameter fills in (`- << parameters.then >>`) aren't looked up.
 
-On CircleCI, a command's step may use CircleCI's section tags around a boolean parameter (unreleased, on main).
+On CircleCI, a command's step may use CircleCI's section tags around a boolean parameter.
 `<<# parameters.wait >>…<</ parameters.wait >>` is the text inside when the call passes `wait: true`, and
 `<<^ parameters.wait >>` opens the inverted section, used when it's false:
 

@@ -727,8 +727,8 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   Ruby backquote or a pipe open (`open("|" + cmd)`) gets the comment-line rule. A file a `package.json` names only under
   a key tools read as data (`sideEffects`, `files`, `browserslist`, `repository`, the dependency maps, `overrides`,
   `resolutions` and `pnpm.overrides`) is searched by its own text and not followed either; one it also names under any
-  other key, such as `scripts`, `main`, `bin` or a tool's settings, is followed (unreleased, on main). A package
-  manager's command reads only the scripts it runs (unreleased, on main): none for `pnpm exec`, `npx` and `dlx`, `build`
+  other key, such as `scripts`, `main`, `bin` or a tool's settings, is followed. A package
+  manager's command reads only the scripts it runs: none for `pnpm exec`, `npx` and `dlx`, `build`
   with `prebuild` and `postbuild` for `pnpm run build`, the lifecycle scripts for `install` or `ci`, and `test`,
   `start`, `pack`, `publish` and `version` likewise. A script those run that runs another by name (`npm run setup`,
   `run-s a b`, `concurrently "npm:a"`) adds that one. A subcommand cigen doesn't know, a script name built from a
@@ -1193,7 +1193,7 @@ app.tar.gz`). Any other artifact (from another run or repository, by a pattern, 
   [moving image tags](/docs/skipping/#moving-image-tags)), the job's own images and
   the image of each container a step starts with `docker run` or `docker create`. So are the images a step's Docker
   build pulls (each `FROM`, `COPY --from` and `RUN --mount` `from=` of its Dockerfile) and a compose file's `image:`
-  entries (unreleased, on main). A private image runs its job every time, unless it's pinned by digest.
+  entries. A private image runs its job every time, unless it's pinned by digest.
 - A tag a container runs from isn't resolved when a script the step runs starts that container. A tag there can move
   to a new image with no change to the hash. Pin those images by digest.
 - Floating Rust channels and the `node` module's loose Node versions are resolved (see
@@ -1251,8 +1251,7 @@ workflows:
 
 ### From a template or the workflow
 
-A [template](/docs/jobs/#templates) or a workflow can set `toolchains` for the jobs that don't set their own (unreleased,
-on main). A job's own list replaces its templates' list, and a template's replaces the workflow's.
+A [template](/docs/jobs/#templates) or a workflow can set `toolchains` for the jobs that don't set their own. A job's own list replaces its templates' list, and a template's replaces the workflow's.
 `cigen explain <job>` says where each toolchain came from.
 
 ```yaml

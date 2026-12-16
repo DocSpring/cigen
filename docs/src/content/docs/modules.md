@@ -209,7 +209,7 @@ It installs with `rustup`, which GitHub's runners and the Rust images ship. On G
 `restore_cache` and `save_cache`, keyed by the
 architecture, the toolchain and `Cargo.lock`.
 
-`toolchain: msrv` (unreleased, on main) installs the crate's minimum supported Rust version, from `rust-version` in
+`toolchain: msrv` installs the crate's minimum supported Rust version, from `rust-version` in
 `Cargo.toml` (the workspace's `[workspace.package]` when the crate inherits it), on GitHub Actions only. cigen reads it
 each time it hashes the job and hands it to the install step, so a bump to `rust-version` reruns the job and installs
 the new version without a regenerate. A `Cargo.toml` with no `rust-version` is an error that names the file.
