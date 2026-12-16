@@ -3376,8 +3376,10 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     artifact; `cigen generate` warns (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`). The unpack still fails closed with "its
     cache entry is gone" as the backstop (`tests/artifacts_restore_os.rs`, `restore_scripts_os_tests.rs`). mockci models this: a Windows restore of a Linux entry needs `enableCrossOsArchive`
     (the version adds `windows-only`), a Windows workspace is `D/a/repo/repo`, an entry from a hosted Linux or macOS job
-    lands three folders up, and a macOS job has `gtar` and a `tar` that refuses `--skip-old-files`, as bsdtar does. Not
-    yet proved on a real Windows or macOS runner beyond the earlier cache probe (cigen-dev/restore-crossos-probe). The
+    lands three folders up, and a macOS job has `gtar` and a `tar` that refuses `--skip-old-files`, as bsdtar does. Proved
+    on real runners in cigen-dev/restore-os-consumers-probe: run 49813554480 ran all three jobs, then run 49815934721,
+    after a change to the tests only, skipped `build`, and `windows-latest` (windows-2025-vs2026) and `macos-latest`
+    (macos-26-arm64) each restored its entry and ran on its outputs. The
     job unpacks: the artifact when it ran, the exact matched entry when the plan skipped it (only over a restored edge,
     `after_checks::restored_needs`, sent as `JobDefinition.restores` and `--restores`), and fails closed when one is
     missing. It first deletes any tar a self-hosted runner kept, compares the restore's `cache-matched-key` with the
