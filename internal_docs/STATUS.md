@@ -1827,9 +1827,16 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     fetching `main` or the history when it must; fork, tag and unplanned hashes get keys nothing is saved under), saves
     each baseline on a push to `main` and then looks one up (`plugins/provider-circleci/src/baseline_steps.rs`, cache
     keys `cigen-baseline-v1-`), and `cigen flags --baselines` adds the matched jobs and the marked jobs that need them to
-    both `off` lists (`src/commit_flags/baseline.rs`; on `main` every marked job). `src/config/changed_from_main.rs`
-    refuses it on GitHub, with a `pass_store` or `always_run`, on a job with no inputs and no marked need, and an
-    unmarked job that needs a marked one.
+    both `off` lists (`src/commit_flags/baseline.rs`; on `main` every marked job). With an HTTP `pass_store` (#837),
+    `cigen baseline --store-url` records and looks up baselines in the store with the setup job's V3 token instead
+    (`src/store/baselines.rs`, keys `cigen-baseline/<scheme>/<generation>/<job>/<commit>/<hash>`, `BaselineKey`, which
+    no pass key can be), and there are no cache steps; no token, a refusal or a broken answer finds none. The reference
+    store records one only from a push to the default branch itself (`Caller::default_branch`, not a listed trusted
+    ref; on CircleCI, checkout and config both from it and no SSH rerun), else 403, and reads baselines from the
+    trusted scope only, never without a token (`crates/passstore/src/store.rs`; conformance cases in
+    `crates/passstore-conformance/src/cases/baselines.rs`). A store-mode job always creates its gate `pass` folder, so
+    `persist_to_workspace` finds it when the job has no token. `src/config/changed_from_main.rs` refuses it on GitHub,
+    with `always_run`, on a job with no inputs and no marked need, and an unmarked job that needs a marked one.
     `cigen flags` also writes `gated` (every gated job), and both lists end with a `# end` line
     (`src/commit_flags/lists.rs`). `cigen plan --circleci-continue --flags-dir` refuses a directory whose `off` or
     `gated` it can't read whole (missing, not a file, not UTF-8, no end line) and an `off` naming a job `gated`
@@ -2080,6 +2087,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   deploys it on each commit; one that doesn't, `main` itself and a
   branch behind a `main` that changed it leave both out; no baseline runs them; a baseline at the same hash is never a
   pass; only `main` saves one; a fork or a tag looks up none; the refusals.
+- `tests/circleci_store_baselines.rs`: the same in an HTTP pass store: `main` records a trusted baseline a branch that
+  changes nothing reads, a branch behind `main` reads its merge base's, a baseline at the same hash is never a pass, a
+  branch writes none even with its config edited to claim `main` (the store answers 403), and no token or a fork runs
+  the jobs.
 - `tests/workflow_triggers.rs`: `triggers:` rendered as GitHub's `on:`, run in mockci (with its tag push and
   `workflow_dispatch` events): pushes and tags start runs only where the patterns select them, `!` included; a
   scheduled run runs every job; a manual run skips unless `cigen_force` is set; a changed input runs its jobs under

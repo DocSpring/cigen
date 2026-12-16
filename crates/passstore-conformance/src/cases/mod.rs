@@ -1,6 +1,7 @@
 //! The protocol's cases, ported from `crates/passstore`'s tests to need nothing but HTTP: each
 //! makes fresh repositories, and asserts only on statuses, bodies and lookups.
 
+mod baselines;
 mod keys;
 mod refusals;
 mod scopes;
@@ -52,6 +53,14 @@ pub const CASES: &[Case] = &[
     (
         "a token's repository wins over the body's",
         tokenless::token_wins,
+    ),
+    (
+        "only a push to the default branch records a baseline",
+        baselines::only_the_default_branch,
+    ),
+    (
+        "a baseline is never a pass, and needs a token",
+        baselines::never_a_pass,
     ),
 ];
 

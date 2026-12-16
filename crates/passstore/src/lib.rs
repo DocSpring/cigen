@@ -24,7 +24,7 @@ mod tokens;
 pub use http::{MAX_HEAD, REQUEST_DEADLINE};
 pub use store::{
     AUDIENCE, CircleciProject, MAX_LOOKUP_KEYS, Pass, RECORDING_EVENTS, Repository, Scope,
-    valid_key,
+    valid_baseline_key, valid_key,
 };
 
 use anyhow::Result;

@@ -7,6 +7,9 @@
 //! (`passes::pass_key` starts `cigen-pass-`), so it can never skip a job as a pass would. The
 //! saves come before the lookups: a branch's pipeline that restored a baseline must not save it
 //! again under its own commit, which a fast-forward merge would put on `main`.
+//!
+//! With an HTTP `pass_store` (#837), the store holds them instead: `cigen baseline --store-url`
+//! records and looks them up itself, and there are no cache steps.
 
 use crate::options::ScheduledSignal;
 use crate::yaml::{run_step, single};
@@ -24,7 +27,11 @@ fn baseline_key(job: &str, file: &str) -> String {
 }
 
 /// The steps, for the marked jobs with inputs (`jobs`, by generated name).
-pub(crate) fn steps(jobs: &[&str], scheduled: ScheduledSignal) -> Vec<Value> {
+pub(crate) fn steps(
+    jobs: &[&str],
+    scheduled: ScheduledSignal,
+    store: Option<&crate::context::Store>,
+) -> Vec<Value> {
     let mut command = format!(
         "set -eu\n{}{}",
         crate::heredoc::read_value("cigen_branch", "pipeline.git.branch"),
@@ -37,9 +44,16 @@ pub(crate) fn steps(jobs: &[&str], scheduled: ScheduledSignal) -> Vec<Value> {
     command.push_str(&format!(
         "out=\"{BASELINE_DIR}\"
 rm -rf \"$out\"
-cigen baseline --out \"$out\" --hash-dir \"${{MOCKCI_TMP:-/tmp}}/cigen/hashes\" --branch \"$cigen_branch\" --tag \"$cigen_tag\" \"$@\" {} || echo \"cigen baseline failed, so every changed_from_main job runs\"
+cigen baseline --out \"$out\" --hash-dir \"${{MOCKCI_TMP:-/tmp}}/cigen/hashes\" --branch \"$cigen_branch\" --tag \"$cigen_tag\"{} \"$@\" {} || echo \"cigen baseline failed, so every changed_from_main job runs\"
 mkdir -p \"$out/keys\" \"$out/save\" \"$out/record\"
 ",
+        store
+            .map(|store| format!(
+                " --store-url '{}' --generation {}",
+                store.url.replace('\'', "'\\''"),
+                store.generation
+            ))
+            .unwrap_or_default(),
         jobs.join(" ")
     ));
     // Each key's file must exist for its `checksum`; a missing one is looked up where nothing is.
@@ -51,6 +65,9 @@ mkdir -p \"$out/keys\" \"$out/save\" \"$out/record\"
         }
     }
     let mut steps = vec![run_step("Find baselines", &command, None)];
+    if store.is_some() {
+        return steps;
+    }
     for job in jobs {
         let mut save = Mapping::new();
         save.insert("name".into(), format!("Record baseline: {job}").into());
