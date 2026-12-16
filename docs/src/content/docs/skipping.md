@@ -987,7 +987,8 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   GitHub Connect never resolves: its jobs run every time, with a warning. Pin such actions by commit SHA to skip them.
 - Each request has 2 seconds, and all of them together 10 seconds of request time (hashing files doesn't count): a
   slow or hung server makes the jobs that use its actions run, and never stalls the plan or fails the hash step. An
-  answer over 1 MB is refused.
+  answer over 1 MB is refused. cigen sends up to 8 requests at once, so a workflow with dozens of actions still
+  resolves them all within the time (unreleased, on main). The order the answers arrive in never changes a hash.
 - If the ref can't be resolved (no network, a missing tag or branch, a name that's both a tag and a branch, or a
   private repository), the hash step warns and the job runs every time, with a hash no other run has. A name that's
   both a tag and a branch is never guessed: GitHub doesn't document which one it runs. Pin such an action by commit.

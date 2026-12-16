@@ -3530,7 +3530,10 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     `action.yml` reaches), so a nested action by tag that moves doesn't rerun the job. A remote Docker action's image
     is resolved (unreleased, on main, #851): `src/hashing/floating/action_images.rs` reads its `action.yml` and
     Dockerfile at the commit (`action/files.rs`, cached by commit, `CIGEN_ACTION_FILES` in tests) and looks up each
-    tag; a file it can't fetch makes the job unhashable. Reusable workflows
+    tag; a file it can't fetch makes the job unhashable. The refs, then the files, are fetched up to 8 at once before
+    hashing (unreleased, on main, #853: `floating::prefetch`, per job and once for a whole plan), each batch's wall
+    time counting once toward the 10 s; hashing reads the caches in order (`tests/parallel_action_lookups.rs`).
+    Reusable workflows
     (`jobs.<id>.uses`) aren't resolved; their callers always run. The runner downloads an action at job start, after the
     plan, so a planned job's hash step asks again: a ref that moved since the plan, or that can't be checked, makes the
     job record no pass (`cigen check-toolchains` reads `actions_moved` from the hash step's file), and it runs again.

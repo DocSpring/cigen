@@ -7,7 +7,10 @@
 //!   takes those actions from github.com through GitHub Connect), cached for the process: a
 //!   plan hashes every job in one, so a big workflow costs one request per distinct action ref.
 //! - Each request has 2 s, and all of them together 10 s of request time: a slow or hung server
-//!   makes the jobs that use its actions run, and never stalls a plan.
+//!   makes the jobs that use its actions run, and never stalls a plan. Before hashing, every
+//!   ref and file a job or plan needs is fetched in batches of 8 at once (#853), each batch's
+//!   wall time counting once, so dozens of actions fit; hashing then reads the caches in order,
+//!   so the order the answers arrive in changes nothing.
 //! - A ref that can't be resolved (no network, a private repository without
 //!   `CIGEN_ACTIONS_TOKEN`, a name that's both a tag and a branch, or neither) hashes a value
 //!   used once, so the job runs, with a warning.
@@ -21,7 +24,7 @@ mod ls_refs;
 use super::{Resolution, Source, fixed, unresolved};
 use ls_refs::Found;
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -36,8 +39,13 @@ const GITHUB: &str = "https://github.com";
 
 /// Each ref's lookup, once per process.
 static LOOKUPS: Mutex<BTreeMap<String, Result<String, String>>> = Mutex::new(BTreeMap::new());
-/// How long this process's requests have taken together, for the overall deadline.
+/// How long this process's requests have taken together, for the overall deadline: a batch
+/// sent in parallel counts its wall time once ([`in_parallel`]).
 static SPENT: Mutex<Duration> = Mutex::new(Duration::ZERO);
+/// When the batch of requests now running in parallel started, if one is.
+static BATCH: Mutex<Option<Instant>> = Mutex::new(None);
+/// How many requests a batch runs at once (#853).
+const AT_ONCE: usize = 8;
 thread_local! {
     /// How many requests this thread sent (tests check a pinned commit sends none).
     static REQUESTS: Cell<usize> = const { Cell::new(0) };
@@ -259,7 +267,7 @@ fn ask_servers(
             token.take().as_deref(),
             timeout,
         );
-        *SPENT.lock().unwrap() += started.elapsed();
+        spend(started);
         match answer {
             Ok(Found::Commit(commit)) => return Ok(commit),
             Ok(Found::Both { tag, branch }) => {
@@ -291,8 +299,67 @@ fn ask_servers(
 /// The time the next request may take: its own limit, or what's left of the time all of this
 /// process's requests may take together. Only time spent in requests counts, not hashing.
 fn time_left() -> Option<Duration> {
-    let left = DEADLINE.checked_sub(*SPENT.lock().unwrap())?;
+    let batch = BATCH.lock().unwrap().map(|started| started.elapsed());
+    let left = DEADLINE.checked_sub(*SPENT.lock().unwrap() + batch.unwrap_or_default())?;
     (!left.is_zero()).then(|| left.min(PER_REQUEST))
+}
+
+/// Counts a request that began at `started` toward the deadline, unless it's part of a batch,
+/// whose wall time counts instead.
+fn spend(started: Instant) {
+    if BATCH.lock().unwrap().is_none() {
+        *SPENT.lock().unwrap() += started.elapsed();
+    }
+}
+
+/// `work` on each of `items`, at most [`AT_ONCE`] at a time, with the batch's wall time counted
+/// once toward the deadline. Each result is in its item's place, whatever order they finish in.
+pub(super) fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let started = Instant::now();
+    *BATCH.lock().unwrap() = Some(started);
+    let next = AtomicUsize::new(0);
+    let results: Mutex<Vec<Option<R>>> = Mutex::new(items.iter().map(|_| None).collect());
+    std::thread::scope(|scope| {
+        for _ in 0..AT_ONCE.min(items.len()) {
+            scope.spawn(|| {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = items.get(index) else { break };
+                    let result = work(item);
+                    results.lock().unwrap()[index] = Some(result);
+                }
+            });
+        }
+    });
+    *BATCH.lock().unwrap() = None;
+    *SPENT.lock().unwrap() += started.elapsed();
+    (results.into_inner().unwrap().into_iter())
+        .map(|result| result.expect("every item was worked on"))
+        .collect()
+}
+
+/// Looks up every ref in `keys` (`owner/repo@ref`) that isn't a commit, its plan's or one
+/// already looked up, in parallel (#853), so hashing them in turn afterwards sends no request.
+pub(super) fn prefetch_refs(keys: &BTreeSet<String>) {
+    if std::env::var(STAND_IN_VAR).is_ok_and(|url| !url.is_empty()) {
+        return;
+    }
+    let planned = PLANNED.with(|current| current.borrow().clone());
+    let pending: Vec<(&str, &str, &str)> = (keys.iter())
+        .filter(|key| !planned.contains_key(*key))
+        .filter(|key| !LOOKUPS.lock().unwrap().contains_key(*key))
+        .filter_map(|key| {
+            let (repository, reference) = key.rsplit_once('@')?;
+            (!is_commit(reference)).then_some((key.as_str(), repository, reference))
+        })
+        .collect();
+    in_parallel(&pending, |(key, repository, reference)| {
+        cached(key, repository, reference)
+    });
 }
 
 #[cfg(test)]

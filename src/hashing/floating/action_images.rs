@@ -9,7 +9,7 @@
 //!   run every time.
 //! - When the ref itself can't be resolved, the action's own pin already makes the job run.
 
-use super::action::{commit_of, files};
+use super::action::{commit_of, files, in_parallel};
 use super::{Resolution, Source, fixed, image, unresolved};
 
 /// The `toolchain` of the pin for a remote action's images.
@@ -73,6 +73,31 @@ pub(super) fn resolve(uses: &str, source: &Source) -> Resolution {
             resolution
         }
     }
+}
+
+/// Reads the files of every action in `uses` (`owner/repo[/path]@ref`) at its commit, in
+/// parallel (#853), so resolving their pins afterwards sends no request. Run after the refs are
+/// looked up: a ref that can't be resolved is left to its pin.
+pub(super) fn prefetch(uses: &[&str]) {
+    let mut targets = std::collections::BTreeSet::new();
+    for uses in uses {
+        let Some((path, reference)) = uses.split_once('@') else {
+            continue;
+        };
+        let mut parts = path.splitn(3, '/');
+        let (Some(owner), Some(repo)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        let repository = format!("{owner}/{repo}");
+        let directory = parts.next().unwrap_or("").trim_end_matches('/').to_string();
+        if let Some(commit) = commit_of(&format!("{repository}@{reference}")) {
+            targets.insert((repository, commit, directory));
+        }
+    }
+    let targets: Vec<_> = targets.into_iter().collect();
+    in_parallel(&targets, |(repository, commit, directory)| {
+        let _ = images(repository, commit, directory);
+    });
 }
 
 /// The image references a tag lookup applies to (digest-pinned ones left out) that the action

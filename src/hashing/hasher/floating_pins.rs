@@ -25,6 +25,7 @@ impl JobHasher<'_, '_> {
         let mut node_releases = BTreeMap::new();
         let mut release_outputs = BTreeMap::new();
         let mut own_rust_channels = BTreeMap::new();
+        crate::hashing::floating::prefetch(pins);
         for pin in pins {
             let before = crate::hashing::floating::used_once_count();
             let resolution = crate::hashing::floating::resolve(pin);
