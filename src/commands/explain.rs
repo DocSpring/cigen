@@ -51,6 +51,7 @@ pub fn explain_command(args: ExplainArgs) -> Result<()> {
         None,
         None,
         args.matrix.as_deref(),
+        None,
         &args.pipeline.parse()?,
     )?;
     let missing = lockfile_notes(&args.base_dir, args.config.as_deref(), &args.job)?;

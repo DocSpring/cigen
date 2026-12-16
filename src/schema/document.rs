@@ -88,6 +88,11 @@ pub struct ConfigDocument {
     /// step that installs Node for actions, under `act` only
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub act: Option<super::ActConfig>,
+
+    /// CircleCI only: how the setup job chooses each job's placement, the form it runs in (a
+    /// job's `placements:`)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placements: Option<super::PlacementsConfig>,
     /// Commit flags: a text in the built commit's subject that makes more run, by name:
     /// `{ run_all: { subject: '[run all]', effect: rerun } }`
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

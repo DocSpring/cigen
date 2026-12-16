@@ -482,6 +482,16 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   `src/orchestrator/after_checks.rs`). `generate` and `validate` warn about an `after_all` job that added nothing
   (`after_all_waits_for_nothing`) and `gates: false` in a workflow with no `after_all` job (`gates_false_unseen`).
   `gates: false` leaves out only the job that sets it, not the jobs that need it. Tests: `tests/after_all.rs`.
+- **Placements** (`placements:`, `when_placed:`, #863, unreleased, on main, CircleCI only): a job's other forms, by
+  placement name (`schema/job_placements.rs`). `config/placements.rs` `place` swaps the job for its form: the form's
+  `needs`, `after`, `steps` and `circleci` replace the job's, `needs` takes the job's own in as well for the hash
+  (`Job.placed_needs` holds the form's own, for `requires`), and `Job.placed` puts the placement's name in the
+  definition. `cigen hash --placement` places before hashing. `generate` writes each form's digest
+  (`Job.placement_digests`, from a placed copy of the config) and each form as a job definition of its own,
+  `<job>__<placement>` (`convert.rs` `placed_forms`, `JobDefinition.placement`), with no workflow entry, gate check or
+  recorder. `check` refuses what a form can't do (`invalid_placement`). Not yet: the setup job running the command and
+  `cigen plan --circleci-continue` pointing the entry at the form, `force_default`, `when_placed` and
+  `CIGEN_PLACED_JOBS`. Tests: `tests/placements.rs`.
 - **Waiting whatever the result** (`after_all: finished`, `after: { jobs, when: finished }`, #846, unreleased, on
   main): `src/config/finished.rs` reads both forms before the job is parsed, writes back the plain `after_all: true` and
   `after` list, and sets `Job.after_finished` and `gates: false`. Its `check` refuses `inputs`, `skip`,

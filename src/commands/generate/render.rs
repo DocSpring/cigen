@@ -110,6 +110,18 @@ pub(super) fn render(
             .expect("a job of the config")
             .definition_digest = Some(digest);
     }
+    // Each placed form's (#863), as `cigen hash --placement` reads it.
+    let placed: Vec<(String, String)> = (config.jobs.iter())
+        .flat_map(|(id, job)| (job.placements.keys()).map(move |name| (id.clone(), name.clone())))
+        .collect();
+    for (id, placement) in placed {
+        let mut placed_config = config.clone();
+        cigen::config::placements::place(&mut placed_config, &id, &placement)?;
+        let digest = cigen::hashing::definition::definition_digest(&placed_config, &id)?;
+        (config.jobs.get_mut(&id).expect("a job of the config"))
+            .placement_digests
+            .insert(placement, digest);
+    }
     // Each step set aside (`strict_inputs: false`) and each `trust_inputs` that covers nothing.
     for (code, warning) in &config.input_warnings {
         cigen::report::warn(code, warning.clone(), format!("warning: {warning}"));

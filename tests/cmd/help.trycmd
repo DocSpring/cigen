@@ -134,6 +134,8 @@ Options:
           The job's definition digest when its CI config was generated. When the config now gives another, the workflow is older than the config: the job's hash is a value used once, so it runs and records no pass a later run uses, with a warning to regenerate (#671)
       --matrix <MATRIX>
           The job's matrix entry as JSON, for a job that runs a matrix: GitHub's own (`${{ toJSON(matrix) }}`) or a cigen `matrix:`, whose job is then hashed as that entry's instance runs it. It goes into the hash, so each entry has its own hash and pass marker
+      --placement <PLACEMENT>
+          The placement whose form of the job to hash (its `placements:`, #863). Each form has a hash, and so a pass, of its own
       --pipeline-value <NAME=VALUE>
           A pipeline value, as CircleCI filled it in (`pipeline.parameters.suite=quick`). The first `=` ends the name; the value is the rest, whatever it holds
       --uses-pipeline-value <JOB=NAME>
@@ -148,10 +150,10 @@ Options:
           As `--expect`, for the hash `--unit-output` writes: the planner hashes a matrix job without an entry
       --node-releases <NODE_RELEASES>
           The Node releases the planner resolved this job's loose Node versions to, as JSON (`{"22": "v22.12.0"}`). The job hashes and installs those rather than a release published since. Empty means no plan
-      --rust-channels <RUST_CHANNELS>
-          The checksums the planner resolved this job's Rust channels to, as JSON (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so only the plan needs to reach the dist server. Empty means no plan. Without it, `--job` reads `CIGEN_RUST_CHANNELS`
   -v, --verbose...
           Enable verbose output (use -vv for debug output)
+      --rust-channels <RUST_CHANNELS>
+          The checksums the planner resolved this job's Rust channels to, as JSON (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so only the plan needs to reach the dist server. Empty means no plan. Without it, `--job` reads `CIGEN_RUST_CHANNELS`
       --export-env <EXPORT_ENV>
           Give the job's later steps each of its command inputs with `name:` as that environment variable, holding the output its hash covers less one trailing newline (empty when the command failed): `github` appends them to `$GITHUB_ENV`, `bash` exports them in `$BASH_ENV` (CircleCI) [possible values: github, bash]
       --toolchains <FILE>

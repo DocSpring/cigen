@@ -49,6 +49,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
         runner_speedups: top.runner_speedups,
         local_clone: top.local_clone,
         act: top.act,
+        placements: top.placements,
         flags,
         github: top.github,
         circleci: top.circleci,
@@ -258,6 +259,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     errors.extend(super::job_triggers::check(&config));
     errors.extend(super::changed_from_main::check(&config));
     errors.extend(super::finished::check(&config));
+    errors.extend(super::placements::check(&config));
     errors.extend(super::github_keys::check(&config));
     errors.extend(super::flags::check(&config));
     errors.extend(config.validate(&broken));

@@ -46,6 +46,7 @@ pub fn config_to_proto(
             .jobs
             .iter()
             .map(|(id, job)| job_to_proto(config, &skip_flows, id, job, provider))
+            .chain(placed_forms(config, provider))
             .collect(),
         caches: BTreeMap::new(),
         runners: BTreeMap::new(),
@@ -262,6 +263,7 @@ fn job_to_proto(
         changed_from_main: job.changed_from_main,
         left_out_unless: left_out_unless.clone(),
         after_finished: job.after_finished,
+        placement: job.placed.clone().unwrap_or_default(),
         artifacts: job
             .artifacts
             .iter()
@@ -299,6 +301,30 @@ fn job_to_proto(
 /// A GitHub job that waits for its `after` jobs whatever their result (#846): it runs unless the
 /// run was cancelled, once each job it `needs` (consumes from) passed, and when its own `if`
 /// holds.
+/// Each job's placed forms (`placements:`, #863), as jobs of their own named `<job>__<placement>`
+/// that stand for the job: needing the form's own `needs`, and converted from the config with the
+/// job placed, as `cigen hash --placement` reads it, so the form's steps decide its skip flow.
+fn placed_forms<'a>(
+    config: &'a schema::CigenConfig,
+    provider: &'a str,
+) -> impl Iterator<Item = JobDefinition> + 'a {
+    config.jobs.iter().flat_map(move |(id, job)| {
+        job.placements.keys().map(move |placement| {
+            let mut placed = config.clone();
+            crate::config::placements::place(&mut placed, id, placement)
+                .expect("a placement the job defines");
+            let skip_flows = crate::skip_flow::SkipFlows::new(&placed);
+            let job = &placed.jobs[id];
+            let mut definition = job_to_proto(&placed, &skip_flows, id, job, provider);
+            definition.id = crate::config::placements::form_id(id, placement);
+            if let Some(needs) = &job.placed_needs {
+                definition.needs = needs.clone();
+            }
+            definition
+        })
+    })
+}
+
 fn finished_condition(job: &schema::Job, extra: &mut BTreeMap<String, String>) {
     let mut clauses = vec!["!cancelled()".to_string()];
     clauses.extend(
