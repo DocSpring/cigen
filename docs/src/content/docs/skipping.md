@@ -898,9 +898,11 @@ run first leaves the container running either image, so both are looked up.
   and so does a Dockerfile from standard input (`-f -`). BuildKit's `# syntax=` frontend image, which parses the whole
   file, is looked up too; a `BUILDKIT_SYNTAX` build argument, which replaces it, runs the job every time.
 - A named build context (`--build-context`, the action's `build-contexts`, compose's `additional_contexts`) replaces
-  the `FROM` or `--from` of its name. A `docker-image://` context is looked up by digest. Any other kind (a folder, a
-  Git URL, `target:`, `oci-layout://`) runs the job every time, and so does `docker buildx bake`, whose targets are in
-  bake files cigen doesn't read.
+  the `FROM` or `--from` of its name. A `docker-image://` context is looked up by digest. A folder in the project is
+  hashed, and a Dockerfile that only copies literal paths from it narrows the hash to those paths, as
+  [inputs](/inputs/) describes (unreleased, on main). A compose `additional_contexts` folder and any other kind (a Git URL, `target:`,
+  `oci-layout://`) run the job every time, and so does `docker buildx bake`, whose targets are in bake files cigen
+  doesn't read.
 - A compose file's `image:` entries are looked up as well (unreleased, on main), and so are the `FROM` of each
   service's `build:`. Every file the command merges is read: the override file beside the default one, each `-f`, and
   `COMPOSE_FILE`. A file with `extends` or `include` runs the job every time. Compose pulls a service's `image:` even beside a `build:`, and builds only when the pull fails,

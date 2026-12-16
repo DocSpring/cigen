@@ -25,6 +25,9 @@ pub(in crate::inputs::steps) struct BuildArgs {
     /// `additional_contexts`): each name with its value as written. A `FROM` or `--from` of the
     /// name reads the context in place of an image or a stage.
     pub contexts: BTreeMap<String, String>,
+    /// The walk hashes each named context that is a project folder ([`is_folder`]) itself
+    /// (`docker::named_contexts`, #835): [`images`] leaves those out.
+    pub folders_hashed: bool,
     /// Why cigen can't read the build's arguments at all, if it can't.
     pub unreadable: Option<String>,
 }
@@ -56,6 +59,17 @@ impl BuildArgs {
     }
 }
 
+/// Whether a named context's `value` is a local folder: no scheme (`docker-image://`,
+/// `oci-layout://`, a URL), no Git remote and no `target:`. Whether it's in the project is the
+/// walk's to find.
+pub(in crate::inputs::steps) fn is_folder(value: &str) -> bool {
+    !value.contains("://")
+        && !value.starts_with("target:")
+        && !value.starts_with("git@")
+        && !value.ends_with(".git")
+        && !value.contains('#')
+}
+
 /// The scheme of a named context that is an image (`docker-image://ci:latest`).
 const IMAGE_CONTEXT: &str = "docker-image://";
 
@@ -79,6 +93,7 @@ pub(in crate::inputs::steps) fn images(text: &str, file: &str, args: &BuildArgs)
     for (name, value) in &args.contexts {
         match value.strip_prefix(IMAGE_CONTEXT) {
             Some(image) => found.extend(pulled(literal(image), file, &BTreeSet::new())),
+            None if args.folders_hashed && is_folder(value) => {}
             None => found.push(RunImage::Unreadable(format!(
                 "`{name}={value}`, a named build context cigen doesn't follow"
             ))),
@@ -380,6 +395,9 @@ fn heredoc_ends(text: &str) -> Vec<(String, bool)> {
     }
     ends
 }
+
+mod narrow;
+pub(in crate::inputs::steps) use narrow::copied_from;
 
 #[cfg(test)]
 mod tests;

@@ -145,14 +145,14 @@ fn the_dockerfiles_own_ignore_file_is_an_input() {
 #[test]
 fn a_build_cigen_cannot_read_always_runs() {
     for step in [
-        "    run: docker buildx build --build-context assets=docker -t x img\n",
-        "    run: docker buildx build --build-context=assets=docker img\n",
+        "    run: docker buildx build --build-context assets=missing -t x img\n",
+        "    run: docker buildx build --build-context=assets=https://example.com/a.git img\n",
         "    run: docker build github.com/owner/repo\n",
         "    run: docker build missing\n",
         "    run: docker buildx bake\n",
-        "    uses: docker/build-push-action@v6\n    with:\n      context: img\n      build-contexts: base=docker\n",
+        "    uses: docker/build-push-action@v6\n    with:\n      context: img\n      build-contexts: base=missing\n",
         // GitHub matches the action and its inputs in any case (#668).
-        "    uses: Docker/Build-Push-Action@v6\n    with:\n      Context: img\n      Build-Contexts: base=docker\n",
+        "    uses: Docker/Build-Push-Action@v6\n    with:\n      Context: img\n      Build-Contexts: base=target:other\n",
     ] {
         let repo = fixture(step);
         // Each is refused from the config (`strict_inputs`), a context that isn't in the project
