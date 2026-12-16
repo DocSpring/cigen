@@ -182,3 +182,40 @@ fn the_same_build_twice_in_one_workflow_is_refused() {
         "{error}"
     );
 }
+
+/// Both copies run a module: with the same settings they're the same build, and settings that
+/// differ in either copy are two images under one tag.
+#[test]
+fn a_module_setting_counts() {
+    let with = |prefix: &str, components: &str| {
+        builds(prefix).replacen(
+            "        env: { BUILD_KIND: tools }",
+            &format!(
+                "        modules:\n          - rust: {{ components: [{components}] }}\n        env: {{ BUILD_KIND: tools }}"
+            ),
+            1,
+        )
+    };
+    let rust = |config: &str| {
+        let repo = repo(config);
+        repo.write(
+            "Cargo.toml",
+            "[package]\nname = \"tools\"\nversion = \"0.1.0\"\n",
+        )
+        .write("Cargo.lock", "version = 4\n")
+        .write("src/main.rs", "fn main() {}\n");
+        repo
+    };
+    rust(&config(&with("", "clippy"), &with("maint_", "clippy")))
+        .try_generate()
+        .expect("the same module settings in both copies");
+    for (ci, maintenance) in [("clippy", "rustfmt"), ("rustfmt", "clippy")] {
+        let error = rust(&config(&with("", ci), &with("maint_", maintenance)))
+            .try_generate()
+            .unwrap_err();
+        assert!(
+            error.contains("both push"),
+            "{ci} and {maintenance}: {error}"
+        );
+    }
+}
