@@ -554,7 +554,9 @@ can set `local_clone` so its checkout borrows from a mirror there, while the job
   isn't `<job>=<placement>`, names a form the job doesn't have, or places a job twice is ignored. Each case prints a
   warning in the setup job, and the jobs involved run as written.
 - **`force_default`:** cigen declares this boolean pipeline parameter. A pipeline started with it set to `true` runs
-  every job as written, without running the command.
+  every job as written, without running the command. Jobs can read it as `<< pipeline.parameters.<name> >>` (unreleased,
+  on main), so a job that starts the pipeline again can pass it on. `circleci: { parameters }` mustn't declare a
+  parameter of the same name.
 - **`when_placed:`** a job with `when_placed: [home]` runs only when some job was placed under `home`, and is left out
   of the pipeline otherwise (the gate doesn't wait for it). It gets the placed jobs' names, sorted and
   space-separated, in `CIGEN_PLACED_JOBS`. Use it for a job that watches the placed jobs, or cleans up after them.

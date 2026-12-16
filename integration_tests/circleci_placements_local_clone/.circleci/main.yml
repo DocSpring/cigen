@@ -3,6 +3,15 @@
 # Regenerate with: cigen generate
 #
 version: '2.1'
+parameters:
+  skip_cache:
+    type: boolean
+    default: false
+    description: Run every job, even those that already passed with the same inputs
+  force_cloud:
+    type: boolean
+    default: false
+    description: Run every job in its default form, whatever the placements command says
 orbs:
   continuation: circleci/continuation@2.0.2
 commands:

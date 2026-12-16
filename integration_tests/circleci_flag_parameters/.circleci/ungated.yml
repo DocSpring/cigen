@@ -16,6 +16,10 @@ parameters:
     type: boolean
     default: false
     description: Sets the commit flag `weekly`, as its text in a commit's subject does
+  skip_cache:
+    type: boolean
+    default: false
+    description: Run every job, even those that already passed with the same inputs
 orbs:
   continuation: circleci/continuation@2.0.2
 commands:
