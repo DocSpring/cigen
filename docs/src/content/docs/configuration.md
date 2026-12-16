@@ -297,7 +297,7 @@ Everything under `workflows.<name>` other than `jobs`:
 | `runner_speedups`        | The workflow's jobs' [runner speedups](/docs/runner-speedups/), changing the top-level setting key by key                                                                                                                              |
 | `local_clone`            | The workflow's jobs' [local clone](/docs/local-clone/), changing the top-level setting key by key                                                                                                                                      |
 | `planner`                | With `skip: planner`, the workflow's own planner settings: each key it sets (`runs_on`, `checkout`) wins over the top-level `planner:`'s, and `gate_name` names the gate's check. See [skipping](/docs/skipping/#the-planners-runner). |
-| `toolchains`             | The toolchains each job that sets none of its own (or through a template) hashes the files of (unreleased, on main). See [toolchains](/docs/inputs/#from-a-template-or-the-workflow).                                                  |
+| `toolchains`             | The toolchains each job that sets none of its own (or through a template) hashes the files of. See [toolchains](/docs/inputs/#from-a-template-or-the-workflow).                                                                        |
 | `runs_on`                | GitHub only: the runner of each job that names none of its own, in place of `ubuntu-latest`. See [jobs](/docs/jobs/#a-workflows-runner).                                                                                               |
 
 A GitHub workflow without an `on:` runs on pull requests and on pushes to `main`.
@@ -387,7 +387,7 @@ CircleCI, which runs on a pull request's branch too.
 
 ### A job's triggers
 
-On CircleCI, a job's own `triggers:` keeps it to some of its workflow's pipelines (unreleased, on main). It takes the
+On CircleCI, a job's own `triggers:` keeps it to some of its workflow's pipelines. It takes the
 workflow's keys, with `schedules` as a list of the workflow's schedule names. A kind of pipeline the job's `triggers:`
 leaves out (pushes, tags, pull requests, schedules or runs started by hand) doesn't run it:
 
@@ -442,8 +442,7 @@ GitHub Actions doesn't support a job's `triggers:` yet: it's an error there.
 
 ### Jobs for branches that change something
 
-On CircleCI, `changed_from_main: true` runs a job only on branches that change its inputs from `main` (unreleased, on
-main). It suits a service that deploys from a feature branch only when the branch changes it:
+On CircleCI, `changed_from_main: true` runs a job only on branches that change its inputs from `main`. It suits a service that deploys from a feature branch only when the branch changes it:
 
 ```yaml
 # cigen.yml
