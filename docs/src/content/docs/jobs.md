@@ -543,6 +543,8 @@ Here `hold` and `deploy` each wait for `lint` and `test`. `after_all` leaves out
 - jobs with `gates: false`, which only report on the run (`notify`). It covers only the job that sets it: a job that
   needs `notify` is still waited for, unless it sets `gates: false` too;
 - CircleCI approval jobs, and other `after_all` jobs (`deploy` waits for `hold` only because it needs it);
+- [`when_placed`](/docs/configuration/#placements) jobs, which pipelines that place nothing leave out (unreleased, on
+  main);
 - jobs that wait for this one, directly or through others (`smoke`), which would make a cycle;
 - jobs the job already has in `needs` or `after`.
 

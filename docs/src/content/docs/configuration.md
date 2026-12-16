@@ -557,6 +557,7 @@ it, its name and `inputs` included.
 - **`when_placed:`** a job with `when_placed: [home]` runs only when some job was placed under `home`, and is left out
   of the pipeline otherwise (the gate doesn't wait for it). It gets the placed jobs' names, sorted and
   space-separated, in `CIGEN_PLACED_JOBS`. Use it for a job that watches the placed jobs, or cleans up after them.
+  No job may wait for it, and [`after_all`](/docs/jobs/#after_all) leaves it out.
 - **What's generated:** each form is a job definition of its own, `<job>__<placement>` (`test__home`), hashed with
   `cigen hash --job test --placement home`. It has no workflow entry: the setup job puts it in the job's place.
 - **Refused** (`invalid_placement`): forms without the top-level `placements:`, providers other than CircleCI, a name
