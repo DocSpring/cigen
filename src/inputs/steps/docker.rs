@@ -329,3 +329,21 @@ impl Walk<'_> {
         }
     }
 }
+
+/// The images the Dockerfile `text` (at `file`) pulls when built with no build arguments, as a
+/// local Docker action's is (known problem 44): each `FROM`, `COPY --from` and `RUN
+/// --mount=from=` image and the `# syntax=` frontend, or why one can't be read.
+pub(in crate::inputs) fn dockerfile_references(
+    text: &str,
+    file: &str,
+) -> Vec<Result<String, String>> {
+    (dockerfile::images(text, file, &dockerfile::BuildArgs::default()).into_iter())
+        .map(|found| match found {
+            runs::RunImage::Reference(reference) if runs::is_literal(&reference) => Ok(reference),
+            runs::RunImage::Reference(reference) => Err(format!(
+                "`{file}` pulls `{reference}`, an image cigen can't see"
+            )),
+            runs::RunImage::Unreadable(why) => Err(why),
+        })
+        .collect()
+}
