@@ -15,6 +15,7 @@
 //!   plan's hash and the job's are the same even if a ref moves in between.
 
 mod by_key;
+pub(super) mod files;
 mod ls_refs;
 
 use super::{Resolution, Source, fixed, unresolved};
@@ -80,6 +81,21 @@ pub fn key(uses: &str) -> Option<String> {
     let mut parts = name.split('/');
     let (owner, repository) = (parts.next()?, parts.next()?);
     (!is_commit(reference)).then(|| format!("{owner}/{repository}@{reference}"))
+}
+
+/// The commit an action ref (`owner/repo@ref`) points to, as the job's own pin resolves it (its
+/// plan's commit, or the server's answer, cached), without a warning of its own: `None` when it
+/// can't be resolved, which that pin already makes the job run for.
+pub(super) fn commit_of(key: &str) -> Option<String> {
+    let (repository, reference) = key.rsplit_once('@')?;
+    if is_commit(reference) {
+        return Some(reference.to_string());
+    }
+    let planned = PLANNED.with(|current| current.borrow().get(key).cloned());
+    if let Some(commit) = planned.filter(|commit| is_commit(commit)) {
+        return Some(commit);
+    }
+    cached(key, repository, reference).ok()
 }
 
 /// How many requests this thread has sent to resolve action refs.

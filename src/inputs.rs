@@ -57,8 +57,8 @@ use packages::package_manager;
 use paths::words;
 pub(crate) use paths::{leaves_outside, project_path, refusal_hint};
 use std::path::Path;
-pub(crate) use steps::github_matrix_values;
 pub use steps::{UNLISTED_RELEASE_CODE, unlisted_releases};
+pub(crate) use steps::{dockerfile_references, github_matrix_values};
 pub use unplaced::{refusals, unplaced_directories, unplaced_instances};
 
 /// Toolchain version files, hashed into every job that has them in its project root.
@@ -230,6 +230,9 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     derived
         .floating
         .extend(named.images.into_iter().map(FloatingPin::image));
+    derived
+        .floating
+        .extend(named.remote.into_iter().map(FloatingPin::action_images));
     // The images the steps start containers from, as the job's own image is (#807).
     derived
         .floating

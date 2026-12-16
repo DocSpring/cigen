@@ -57,9 +57,8 @@ mod through_links;
 mod trusted;
 mod value;
 pub(in crate::inputs) use actions::RUNS_WRITTEN_ACTION;
-pub(in crate::inputs) use docker::{
-    build_arg_at, dockerfile_references, moving as moving_images, run_image_at,
-};
+pub(crate) use docker::dockerfile_references;
+pub(in crate::inputs) use docker::{build_arg_at, moving as moving_images, run_image_at};
 
 /// The step `step` of the command `name` with each string that holds CircleCI section tags
 /// (#812) replaced by its texts under each value `job`'s calls give, one per line, so what a

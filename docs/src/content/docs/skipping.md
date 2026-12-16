@@ -1004,6 +1004,15 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
 - `uses: docker://alpine:3` in a step is an image: its tag is resolved like [an image tag](#moving-image-tags). So
   are a local Docker action's images (unreleased, on main): its `image: docker://`, and each image its Dockerfile
   builds on.
+- A Docker action from another repository runs an image that can move while the action's commit stays: its
+  `action.yml` may say `image: docker://alpine:3`, or name a Dockerfile that builds `FROM alpine:3` (unreleased, on main).
+  So cigen reads the action's `action.yml` at the commit it hashed, and its Dockerfile if it names one, and resolves
+  each image's tag the same way. A commit's files never change, so each is fetched once per run. The fetch goes to the
+  run's own server first (`<server>/<owner>/<repo>/raw/<commit>/<path>`, with `CIGEN_ACTIONS_TOKEN`), then to
+  `raw.githubusercontent.com`, within the same time limits as the ref lookups. A JavaScript or composite action needs
+  no image lookup, and neither does an image pinned by digest. If a file can't be fetched or read, the job runs every
+  time, with a warning: this applies to every action from another repository, pinned by commit or not, since cigen
+  can't tell a Docker action without its `action.yml`.
 - Not covered: the `uses:` inside a remote composite action. cigen hashes the commit the action's own ref points to,
   and so its `action.yml`, but not the actions that `action.yml` uses by tag in turn, which can move by themselves. A
   job that calls a reusable workflow (`jobs.<id>.uses`) always runs, so its refs don't matter. The actions cigen's
@@ -1015,7 +1024,9 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
 - `CIGEN_ACTION_REFS_FILE` points at a `file://` JSON object of `owner/repo@ref` to commit (`"*"` for any other ref)
   that stands in for every server. Tests use it. It's honoured in real runs too, as is `CIGEN_ACTION_REFS` (the plan's
   hand-off): a workflow `env:` that sets either freezes the commit of every action it names, and those jobs keep
-  skipping when their refs move. Don't set them outside tests.
+  skipping when their refs move. Don't set them outside tests. `CIGEN_ACTION_FILES` does the same for the actions'
+  files: a `file://` JSON object of `owner/repo@commit` to an object of path to text (`"*"` for any other commit, by
+  file name).
 
 ## Command inputs
 

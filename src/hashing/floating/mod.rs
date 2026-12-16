@@ -12,6 +12,7 @@
 //!   with `--no-resolve` (`Source::Fixed`).
 
 mod action;
+mod action_images;
 mod cargo_tool;
 mod channel;
 mod context;
@@ -36,6 +37,7 @@ pub use action::{
     moved_since_plan, resolved_an_action_ref_itself, take_resolved_action_refs,
     with_planned_action_refs,
 };
+pub use action_images::ACTION_IMAGES;
 pub use cargo_tool::{CARGO_TOOL, check as check_cargo_tool};
 pub use channel::from_file as rust_channel_from_file;
 pub use channel::from_text as rust_channel_from_text;
@@ -142,6 +144,17 @@ impl FloatingPin {
         Self {
             toolchain: ACTION.to_string(),
             channel: key,
+            output: None,
+            host: None,
+        }
+    }
+
+    /// The images a Docker action from another repository runs (`owner/repo[/path]@ref`, as
+    /// written), looked up by digest at the commit its ref points to (#851).
+    pub fn action_images(uses: String) -> Self {
+        Self {
+            toolchain: ACTION_IMAGES.to_string(),
+            channel: uses,
             output: None,
             host: None,
         }
@@ -277,6 +290,9 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
     }
     if toolchain == ACTION {
         return action::resolve(channel, &source);
+    }
+    if toolchain == ACTION_IMAGES {
+        return action_images::resolve(channel, &source);
     }
     match source {
         Source::Live => planned::live_rust(channel),

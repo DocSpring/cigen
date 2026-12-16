@@ -975,5 +975,5 @@ read CircleCI.
 | `CIGEN_RUST_DIST_URL` | Where floating Rust channels are resolved. Default `https://static.rust-lang.org`.                                                                           |
 | `CIGEN_NODE_DIST_URL` | Where loose Node versions are resolved (its `index.json`). Default `https://nodejs.org/dist`.                                                                |
 | `CIGEN_RUST_CHANNELS` | The Rust manifests a planner resolved, for `cigen hash --rust-channels`.                                                                                     |
-| `CIGEN_ACTIONS_TOKEN` | A token that can read private or internal action repositories, sent to the run's own server when resolving an action's tag or branch.                        |
+| `CIGEN_ACTIONS_TOKEN` | A token that can read private or internal action repositories, sent to the run's own server when resolving an action's tag or branch, or fetching its files. |
 | `CIGEN_ACTION_REFS`   | The commits a planner resolved the job's actions' tags and branches to, as `owner/repo@ref` → commit. Set by the generated hash step; don't set it yourself. |

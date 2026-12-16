@@ -27,6 +27,7 @@ fn cli_coverage() {
     // Stand-in image digests, so no case asks a real registry.
     cases.env("CIGEN_IMAGE_DIGESTS", support::image_digests_url());
     cases.env("CIGEN_ACTION_REFS_FILE", support::action_refs_url());
+    cases.env("CIGEN_ACTION_FILES", support::action_files_url());
     // Refresh the snapshots after an intended change with
     // `TRYCMD=overwrite cargo test --test cli -- cli_coverage`, and review the diff.
     cases.case("tests/cmd/*.trycmd");

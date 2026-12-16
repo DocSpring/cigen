@@ -38,6 +38,9 @@ pub(super) struct Named<'a> {
     pub actions: BTreeSet<String>,
     /// Images steps run by `uses: docker://…`, which resolve to the digest their tag points to
     pub images: BTreeSet<String>,
+    /// Actions from other repositories as written (`owner/repo[/path]@ref`), whose files at
+    /// their commit may name an image to look up (#851)
+    pub remote: BTreeSet<String>,
     /// Action directories already read, so actions that use each other end
     visited: BTreeSet<PathBuf>,
     /// Where the job's checkout puts the project (`checkout: { path: src }`), so `./src/x` is
@@ -54,6 +57,7 @@ impl<'a> Named<'a> {
             unhashable: Vec::new(),
             actions: BTreeSet::new(),
             images: BTreeSet::new(),
+            remote: BTreeSet::new(),
             visited: BTreeSet::new(),
             checkout: None,
         }
@@ -190,6 +194,7 @@ impl<'a> Named<'a> {
                     // A full commit is exact, and its text is hashed with the step.
                     self.actions
                         .extend(crate::hashing::floating::action_key(uses));
+                    self.remote.insert(uses.to_string());
                     return Ok(());
                 }
                 None => {
