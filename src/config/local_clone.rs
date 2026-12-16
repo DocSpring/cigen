@@ -23,6 +23,13 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
         if let Some(setting) = &job.local_clone {
             levels.push((job_path(id, job), setting));
         }
+        for (placement, form) in &job.placements {
+            if let Some(setting) = &form.local_clone {
+                let mut at = job_path(id, job);
+                at.extend(["placements".into(), placement.clone()]);
+                levels.push((at, setting));
+            }
+        }
     }
     for (mut at, setting) in levels {
         at.push("local_clone".into());
@@ -40,12 +47,18 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
     for (id, job) in &config.jobs {
         let workflow_name = job.workflow.as_deref().unwrap_or("ci");
         let workflow = config.workflows.get(workflow_name);
-        let resolved = ResolvedLocalClone::resolve([
-            config.local_clone.as_ref(),
-            workflow.and_then(|w| w.local_clone.as_ref()),
-            job.local_clone.as_ref(),
-        ]);
-        if resolved.is_none() {
+        let resolved = |own: Option<&LocalCloneSetting>| {
+            ResolvedLocalClone::resolve([
+                config.local_clone.as_ref(),
+                workflow.and_then(|w| w.local_clone.as_ref()),
+                own,
+            ])
+            .is_some()
+        };
+        // The job as written, or any of its forms, which change only its own setting
+        let any_form = (job.placements.values())
+            .any(|form| form.local_clone.is_some() && resolved(form.local_clone.as_ref()));
+        if !resolved(job.local_clone.as_ref()) && !any_form {
             continue;
         }
         let mut at = job_path(id, job);

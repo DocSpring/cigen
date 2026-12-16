@@ -69,6 +69,9 @@ pub fn placed_job(job: &Job, placement: &str, form: &PlacedForm) -> Job {
     if let Some(circleci) = &form.circleci {
         placed.circleci = Some(circleci.clone());
     }
+    if let Some(local_clone) = &form.local_clone {
+        placed.local_clone = Some(local_clone.clone());
+    }
     placed.placements = BTreeMap::new();
     placed.placed = Some(placement.to_string());
     placed.definition_digest = job.placement_digests.get(placement).cloned();
