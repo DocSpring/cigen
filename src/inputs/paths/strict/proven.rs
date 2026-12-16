@@ -87,7 +87,7 @@ impl Parser<'_> {
         prints: bool,
     ) -> bool {
         (words.iter().enumerate()).any(|(index, word)| {
-            !known_place(words, index, self.readable_logs())
+            !known_place(words, index, &self.known())
                 && self.builds_a_path(word, !word.assignment && !prints)
         }) || (redirects.iter()).any(|r| self.builds_a_path(&r.target, r.reads))
     }
@@ -108,14 +108,75 @@ pub(super) const READERS: &[&str] = &["cat", "grep", "egrep", "fgrep", "head", "
 /// "$RUNNER_TEMP/out"`), or one of the step's `logs` given to a program that only reads
 /// ([`READERS`]: `grep -q x "$RUNNER_TEMP/up.log"`). What a reader prints is checked where it
 /// goes, as any command's is.
-pub(super) fn known_place(words: &[Word], index: usize, logs: &[String]) -> bool {
+pub(super) fn known_place(words: &[Word], index: usize, known: &Known) -> bool {
+    let logs = known.logs;
     let Some(lead) = words.iter().position(|word| !word.assignment) else {
         return false;
     };
     let reader = words[lead].literal && READERS.contains(&words[lead].text.as_str());
     let log = || temporary_name(&words[index]).is_some_and(|name| logs.contains(&name));
     index > lead
-        && (project_script(&words[lead]) && temporary_path(&words[index]) || reader && log())
+        && (project_script(&words[lead]) && temporary_path(&words[index])
+            || reader && log()
+            || image_reference(words, lead, index, known.inputs))
+}
+
+/// What a step's words may name that cigen knows: the logs it may read back, and the job's
+/// named command inputs (#806), whose values the hash covers.
+pub(super) struct Known<'a> {
+    pub logs: &'a [String],
+    pub inputs: &'a std::collections::BTreeSet<String>,
+}
+
+impl Parser<'_> {
+    pub(super) fn known(&self) -> Known<'_> {
+        Known {
+            logs: self.readable_logs(),
+            inputs: &self.rules.command_inputs,
+        }
+    }
+}
+
+/// Whether `words[index]` is an image reference of a command that only moves images between
+/// the engine and a registry (`docker pull "ci:$TAG"`, #806): a registry names no file or
+/// script. Only one bash keeps as one word counts: an expansion outside quotes may split into
+/// options. The image a `run` or `create` starts, and a build's `--build-arg` value (which a
+/// `FROM` may read), count when each expansion in them is one of the job's named command
+/// `inputs` (`"ci:${BASE_TAG}"`): the hash fills it in and looks it up.
+fn image_reference(
+    words: &[Word],
+    lead: usize,
+    index: usize,
+    inputs: &std::collections::BTreeSet<String>,
+) -> bool {
+    let program = &words[lead];
+    let word = &words[index];
+    if !program.literal || word.split || word.glob || word.braced {
+        return false;
+    }
+    let name = program.text.rsplit('/').next().unwrap_or(&program.text);
+    let args: Vec<&str> = (words[lead + 1..].iter())
+        .map(|word| word.text.as_str())
+        .collect();
+    let at = index - lead - 1;
+    crate::inputs::steps::moving_images(name, &args)
+        .is_some_and(|(_, positions)| positions.contains(&at))
+        || (crate::inputs::steps::run_image_at(name, &args) == Some(at)
+            || crate::inputs::steps::build_arg_at(name, &args, at))
+            && command_inputs_only(word, inputs)
+}
+
+/// Whether each expansion in `word` is `$NAME` or `${NAME}` for one of `inputs`.
+fn command_inputs_only(word: &Word, inputs: &std::collections::BTreeSet<String>) -> bool {
+    (word.expansions.iter()).all(|range| {
+        let text = &word.text[range.clone()];
+        let name = (text
+            .strip_prefix("${")
+            .and_then(|rest| rest.strip_suffix('}')))
+        .or_else(|| text.strip_prefix('$'))
+        .unwrap_or_default();
+        inputs.contains(name)
+    })
 }
 
 /// Whether `word` is a path cigen can name under the runner's temporary directory: a literal
@@ -145,10 +206,10 @@ pub(super) fn temporary_name(word: &Word) -> Option<String> {
 }
 
 /// The words of `rest`, the end of `words`, that aren't a [`known_place`].
-pub(super) fn unknown(words: &[Word], rest: &[Word], logs: &[String]) -> Vec<Word> {
+pub(super) fn unknown(words: &[Word], rest: &[Word], known: &Known) -> Vec<Word> {
     let offset = words.len() - rest.len();
     (rest.iter().enumerate())
-        .filter(|(index, _)| !known_place(words, offset + index, logs))
+        .filter(|(index, _)| !known_place(words, offset + index, known))
         .map(|(_, word)| word.clone())
         .collect()
 }

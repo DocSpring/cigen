@@ -146,3 +146,27 @@ fn an_expression_with_braces_in_a_literal_is_read_whole() {
         pins[0].channel
     );
 }
+
+/// A step's image made of a command input's value (#806) is filled in with what the command
+/// printed, and looked up as written once filled.
+#[test]
+fn a_command_inputs_value_fills_an_image_reference() {
+    let context = |value: Option<&str>| ImageContext {
+        commands: [("BASE_TAG".to_string(), value.map(str::to_string))].into(),
+        ..Default::default()
+    };
+    let pin =
+        |value, reference: &str| with_image_context(context(value), || super::pin("t", reference));
+    assert_eq!(
+        channels(&[pin(Some("v3"), "example/ci:base-${BASE_TAG}")]),
+        [image("example/ci:base-v3")]
+    );
+    // `${{ }}` is GitHub's, not a command input.
+    assert!(super::fill_in_commands("ci:${{ matrix.v }}", &context(None).commands).is_ok());
+    // A command not run leaves the reference as written.
+    assert_eq!(
+        channels(&[pin(None, "example/ci:${BASE_TAG}")]),
+        [image("example/ci:${BASE_TAG}")]
+    );
+    assert!(super::fill_in_commands("ci:${OTHER}", &context(Some("v3")).commands).is_err());
+}

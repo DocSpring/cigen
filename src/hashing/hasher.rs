@@ -184,9 +184,12 @@ impl<'a, 'f> JobHasher<'a, 'f> {
 
         // The job's images are filled in with its own matrix entry and pipeline values.
         let pipeline_values = self.pipeline.used_by(job_id)?;
+        // Its command inputs fill in an image reference made of them (#806).
+        let commands = self.resolve_commands(job_id, &job.inputs)?;
         let context = super::floating::ImageContext {
             github_entry,
             pipeline: pipeline_values.clone(),
+            commands: commands.values(),
         };
         let derived = derive::derived(config, job_id, base_dir, context)?;
         // A file git can't give makes this job's hash a value used once (`hasher/tolerating.rs`).
@@ -251,7 +254,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         self.mix_floating(&unreadable, &mut hasher, &mut also_hashed);
 
         // What each command input printed (#242): a new output changes the hash.
-        let command_env = self.mix_commands(job_id, &job.inputs, &mut hasher, &mut also_hashed)?;
+        let command_env = self.mix_commands(commands, &mut hasher, &mut also_hashed);
 
         // The jobs it needs as generated, its stage's included, each by its whole hash.
         let job_needs = self.needs_of(job_id)?;

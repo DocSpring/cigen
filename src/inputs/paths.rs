@@ -60,6 +60,9 @@ pub(super) struct Rules {
     circleci: Option<Vec<String>>,
     /// The job runs in a container on GitHub Actions, where `RUNNER_TEMP` is `/__w/_temp`.
     pub(super) container: bool,
+    /// The names of the job's command inputs with `name:` (#806): an image reference made of
+    /// them is one the hash fills in.
+    pub(super) command_inputs: std::collections::BTreeSet<String>,
 }
 
 impl Rules {
@@ -85,6 +88,7 @@ impl Rules {
         Self {
             circleci,
             container: false,
+            command_inputs: Default::default(),
         }
     }
 

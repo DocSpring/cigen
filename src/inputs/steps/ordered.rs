@@ -98,7 +98,10 @@ impl Walk<'_> {
         if crate::inputs::trust::branch(step).is_some() {
             return self.branch(step, &origin, starts);
         }
+        self.step_text = step.to_string();
+        self.later_step(&step.to_string());
         self.as_origin(origin, |walk| walk.value(step, starts))?;
+        self.env_file_mentioned |= crate::inputs::paths::mentions_env_file(&self.step_text);
         match called_command(config, step) {
             Some(name) if !self.reading.iter().any(|reading| reading == name) => {
                 self.command_steps(config, name, calls, starts)

@@ -57,6 +57,7 @@ mod through_links;
 mod trusted;
 mod value;
 pub(in crate::inputs) use actions::RUNS_WRITTEN_ACTION;
+pub(in crate::inputs) use docker::{build_arg_at, moving as moving_images, run_image_at};
 
 /// The step `step` of the command `name` with each string that holds CircleCI section tags
 /// (#812) replaced by its texts under each value `job`'s calls give, one per line, so what a
@@ -136,6 +137,15 @@ pub(super) struct Walk<'a> {
     tags: docker::Tags,
     /// The tags of the script whose builds are being read (`docker::docker_builds`).
     step_tags: docker::Tags,
+    /// The first command in the job that pulled or tagged an image by a reference cigen can't
+    /// see (`docker::later_use`, #806).
+    unseen_pull: Option<String>,
+    /// The step being read, as written in the config (JSON), for its raw text
+    /// (`docker::command_values`, `docker::later_use`).
+    step_text: String,
+    /// An earlier step's raw text mentions an environment file (`$GITHUB_ENV`, `$BASH_ENV`),
+    /// which may give a command input's variable another value (`docker::command_values`).
+    env_file_mentioned: bool,
     /// How many of the mappings being read are a step that may not run, or may fail with the job
     /// going on (`if:`, `continue-on-error`, a CircleCI `when:`): a build in one doesn't count
     /// for `built_images`.
@@ -203,6 +213,9 @@ impl<'a> Walk<'a> {
             built_images: BTreeSet::new(),
             tags: Default::default(),
             step_tags: Default::default(),
+            unseen_pull: None,
+            step_text: String::new(),
+            env_file_mentioned: false,
             conditional: 0,
             trusted: BTreeSet::new(),
             policy: Policy::default(),
@@ -256,6 +269,10 @@ impl<'a> Walk<'a> {
         }
         self.job_containers(config, job);
         self.rules.container = job.runs_in_github_container();
+        self.rules.command_inputs = (config.command_inputs(&job.inputs).unwrap_or_default())
+            .into_iter()
+            .filter_map(|input| input.name)
+            .collect();
         self.matrix = matrix::values(job.github.as_ref());
         self.checkout = super::checkout_path::checkout_dir(job);
         self.resolved_env = (crate::modules::resolved_env(config, job).into_iter())

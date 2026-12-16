@@ -672,7 +672,19 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   context as a download) and each compose service's `image:` (unless `pull_policy`, the last of every file the
   command merges, is `build` or `never`, since compose pulls before it builds) and its `build:`'s Dockerfile
   (`compose/services.rs::images`, over all the command's files at once) are pinned the same way (#808,
-  `tests/build_image_digests.rs`), the same for a compose command's services (`docker compose
+  `tests/build_image_digests.rs`); a build follows `docker tag` names as a run does, a tag in its own script as one that
+  may have run (`Walk::step_tags`); a reference made of the job's named command inputs (`"ci:${BASE_TAG}"`, #806)
+  counts as seen while nothing in the job sets the name again (job env, an earlier step's raw text naming an
+  environment file, the step's raw text holding the name other than expanded): the walk marks it
+  (`docker/command_values.rs`), the strict reader accepts it in a run's image position and as a `--build-arg` value (`strict/proven.rs`; the walk
+  marks build-arg values only, which a `FROM` reads through `dockerfile::expand`), and the
+  hash resolves the job's command inputs before deriving and fills it in (`ImageContext::commands`,
+  `images::fill_in_commands`); `pull`, `push`, `tag` and `manifest inspect` accept any double-quoted reference
+  (`docker/moving.rs`: known options only, the reference count checked), and a pull or tag by a reference cigen can't
+  see makes the job unhashable when anything later may run an image (`docker/later_use.rs`, `Walk::unseen_pull`: a
+  later command in the step naming a container tool that isn't a moving one, a later step's raw text naming one, or a
+  file the step runs reaching one, searched by `env_files::scan` with `Target::Containers`)
+  (`tests/unseen_image_pulls.rs`), the same for a compose command's services (`docker compose
   run|up|create|watch|build`, `docker-compose`, `podman compose`, `podman-compose`, `nerdctl compose`, inside `sh -c`
   and `$( )` too: the compose file and its override, which become inputs, and every bind-mount source (short syntax
   split as `-v` is, so a drive's colon stays in the source), build context, Dockerfile, `env_file`, `configs` or

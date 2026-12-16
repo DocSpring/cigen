@@ -39,6 +39,39 @@ pub(super) fn writes(text: &str) -> bool {
     mentions_env_file(text) || lower.contains("::add-path::") || lower.contains("::set-env ")
 }
 
+/// What a search looks for in each file it reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::inputs::steps) enum Target {
+    /// A write of an environment file ([`writes`]).
+    EnvWrites,
+    /// A container tool named as a word ([`names_containers`], #806): after a pull of an image
+    /// cigen can't see, a file that may run one may run that image.
+    Containers,
+}
+
+/// The words that name a tool that runs or builds images.
+const CONTAINER_WORDS: &[&str] = &["docker", "podman", "nerdctl", "compose", "buildx"];
+
+/// Whether `text` holds one of [`CONTAINER_WORDS`] as a word: between characters that aren't
+/// letters, digits or `_` (`docker-compose` holds two).
+pub(in crate::inputs::steps) fn names_containers(text: &str) -> bool {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .any(|word| {
+            CONTAINER_WORDS
+                .iter()
+                .any(|tool| word.eq_ignore_ascii_case(tool))
+        })
+}
+
+impl Target {
+    fn matches(self, text: &str) -> bool {
+        match self {
+            Target::EnvWrites => writes(text),
+            Target::Containers => names_containers(text),
+        }
+    }
+}
+
 pub(super) struct Scan<'r> {
     pub root: &'r Path,
     seen: BTreeSet<String>,
@@ -57,6 +90,8 @@ pub(super) struct Scan<'r> {
     /// Files the step's own script only reads (#775): not followed from its text, though one a
     /// file it runs reaches still is.
     only_read: BTreeSet<String>,
+    /// What the search looks for.
+    target: Target,
 }
 
 impl<'r> Scan<'r> {
@@ -79,7 +114,16 @@ impl<'r> Scan<'r> {
                 .unwrap_or_default(),
             moved: BTreeSet::new(),
             only_read: BTreeSet::new(),
+            target: Target::EnvWrites,
         }
+    }
+
+    /// The search, looking for `target` in place of an environment file's write. Its answers
+    /// are cached apart.
+    pub fn looking_for(mut self, target: Target) -> Self {
+        self.target = target;
+        self.context = format!("{target:?}\n{}", self.context);
+        self
     }
 
     /// The search, leaving out `files` where the step's own script names them (#775).
@@ -114,7 +158,11 @@ impl<'r> Scan<'r> {
                 return false;
             }
             self.dirs.extend(new);
-            self.context = self.dirs.iter().cloned().collect::<Vec<_>>().join("\n");
+            let dirs = self.dirs.iter().cloned().collect::<Vec<_>>().join("\n");
+            self.context = match self.target {
+                Target::EnvWrites => dirs,
+                target => format!("{target:?}\n{dirs}"),
+            };
             self.seen.clear();
         }
     }
@@ -221,7 +269,7 @@ impl<'r> Scan<'r> {
                 writes: true,
                 ..Facts::default()
             };
-            if views.iter().any(|text| writes(text)) {
+            if views.iter().any(|text| self.target.matches(text)) {
                 return refused;
             }
             let (mut next, mut mentioned, mut runner_next, mut dirs) = (

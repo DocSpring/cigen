@@ -197,6 +197,30 @@ fn image_in(words: &[&str]) -> Option<RunImage> {
 
 /// The first word after a run's options.
 fn image(program: &str, args: &[&str]) -> RunImage {
+    match image_at(program, args) {
+        Ok(index) => RunImage::Reference(args[index].to_string()),
+        Err(why) => RunImage::Unreadable(why),
+    }
+}
+
+/// The index in `args`, the words after `program` (`docker`, `podman` or `nerdctl`), of the
+/// image a `run` or `create` starts, when cigen reads every option before it (#806).
+pub(in crate::inputs) fn run_image_at(program: &str, args: &[&str]) -> Option<usize> {
+    if !super::globals::is_tool(program) {
+        return None;
+    }
+    let rest = super::globals::after_globals(program, args).ok()?;
+    let skip = match rest {
+        ["run" | "create", ..] => 1,
+        ["container", "run" | "create", ..] => 2,
+        _ => return None,
+    };
+    let at = args.len() - rest.len() + skip;
+    image_at(program, &args[at..]).ok().map(|index| at + index)
+}
+
+/// The index of the first word after a run's options, or why cigen can't tell which it is.
+fn image_at(program: &str, args: &[&str]) -> Result<usize, String> {
     let mut index = 0;
     while let Some(arg) = args.get(index).copied() {
         index += 1;
@@ -204,7 +228,7 @@ fn image(program: &str, args: &[&str]) -> RunImage {
             break;
         }
         if !arg.starts_with('-') || arg == "-" {
-            return RunImage::Reference(arg.to_string());
+            return Ok(index - 1);
         }
         let known = if let Some((name, _)) = arg.split_once('=').filter(|_| arg.starts_with("--")) {
             RUN_FLAGS.contains(&name) || RUN_VALUES.contains(&name)
@@ -219,14 +243,14 @@ fn image(program: &str, args: &[&str]) -> RunImage {
             short(&arg[1..], &mut index)
         };
         if !known {
-            return RunImage::Unreadable(format!(
+            return Err(format!(
                 "`{program} run {arg}`, an option cigen doesn't know, so it can't tell which word is the image"
             ));
         }
     }
     match args.get(index) {
-        Some(image) => RunImage::Reference(image.to_string()),
-        None => RunImage::Unreadable(format!("`{program} run` with no image")),
+        Some(_) => Ok(index),
+        None => Err(format!("`{program} run` with no image")),
     }
 }
 
@@ -257,10 +281,11 @@ impl Walk<'_> {
     /// looked up, as the registry has another image by that name or none. Only a build that
     /// surely ran first counts ([`Order`]): otherwise the run pulls the tag.
     pub(in crate::inputs::steps) fn docker_runs(&mut self, tokens: &[String], errexit: bool) {
-        let all = self.with_substitutions(tokens);
+        let all = self.command_values_marked(self.with_substitutions(tokens));
         // The script's own words, then the text of its `$( )` and `sh -c`, which run somewhere
         // in it: a build or tag there doesn't count, and a run there counts only earlier steps'.
         let (own, inner) = all.split_at(tokens.len());
+        self.later_uses(own, inner);
         let earlier = self.built_images.clone();
         let earlier_tags = self.tags.clone();
         let mut order = Order::new(errexit && self.conditional == 0);
@@ -349,7 +374,8 @@ impl Walk<'_> {
     pub(super) fn run_image(&mut self, found: RunImage) {
         match found {
             RunImage::Reference(reference) if is_literal(&reference) => {
-                self.images.insert(reference);
+                self.images
+                    .insert(super::command_values::unmarked(&reference));
             }
             RunImage::Reference(reference) => {
                 self.unplaced.insert(format!(

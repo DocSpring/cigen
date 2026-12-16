@@ -6,53 +6,11 @@
 
 mod support;
 
-use std::path::Path;
 use support::container_mounts::{repo_for, write};
-
-/// `cigen hash --job test` with `tag`'s digest set to `digest`; every other reference resolves
-/// to one fixed digest.
-fn hash_with(root: &Path, tag: &str, digest: char) -> String {
-    let file = root.join(".git/digests.json");
-    let digests = serde_json::json!({
-        tag: format!("sha256:{}", digest.to_string().repeat(64)),
-        "*": format!("sha256:{}", "f".repeat(64)),
-    });
-    std::fs::write(&file, digests.to_string()).unwrap();
-    let output = support::cigen()
-        .current_dir(root)
-        .env("CIGEN_IMAGE_DIGESTS", format!("file://{}", file.display()))
-        .args(["hash", "--job", "test"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    String::from_utf8(output.stdout).unwrap()
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum Moved {
-    /// The hash changes when the tag moves: the job reruns.
-    Reruns,
-    /// The hash stays: the tag isn't something the job depends on.
-    Same,
-    /// The hash differs every time: the job always runs.
-    Unhashable,
-}
+use support::image_digests::{Moved, when_moves};
 
 fn when_the_tag_moves(command: &str, provider: &str) -> Moved {
     when_moves(&repo_for(command, provider), "example/ci:latest")
-}
-
-/// What the job's hash does when `tag` moves to a new image.
-fn when_moves(dir: &tempfile::TempDir, tag: &str) -> Moved {
-    let before = hash_with(dir.path(), tag, 'a');
-    if before != hash_with(dir.path(), tag, 'a') {
-        return Moved::Unhashable;
-    }
-    if before == hash_with(dir.path(), tag, 'b') {
-        Moved::Same
-    } else {
-        Moved::Reruns
-    }
 }
 
 #[test]
