@@ -56,6 +56,8 @@ impl Named<'_> {
                 self.cannot(uses, "names a directory with no action.yml");
             } else if let Some(why) = escape::files_escape(self.root, relative, "")? {
                 self.cannot(uses, &why);
+            } else {
+                self.docker_images(uses, relative, "Dockerfile")?;
             }
             return Ok(());
         };
@@ -81,9 +83,41 @@ impl Named<'_> {
             self.cannot(uses, &why);
             return Ok(());
         }
+        // A Docker action runs an image: one it names, or the one its Dockerfile builds on.
+        if runs.get("using").and_then(|using| using.as_str()) == Some("docker")
+            && let Some(image) = runs.get("image").and_then(|image| image.as_str())
+        {
+            match image.strip_prefix("docker://") {
+                Some(reference) => {
+                    self.images.insert(reference.to_string());
+                }
+                None => self.docker_images(uses, relative, image)?,
+            }
+        }
         match runs.get("steps") {
             Some(steps) => self.steps(steps)?,
             None => self.strings(&runs)?,
+        }
+        Ok(())
+    }
+
+    /// The images the Docker action `uses` (in `relative`) builds its Dockerfile `file` from
+    /// (known problem 44): each looked up by digest, as a step's own build's are (#808), so a
+    /// moved tag reruns the job. One cigen can't read makes the job unhashable.
+    fn docker_images(&mut self, uses: &str, relative: &str, file: &str) -> Result<()> {
+        let path = Path::new(relative).join(file.trim_start_matches("./"));
+        let shown = path.to_string_lossy().replace('\\', "/");
+        let Some(text) = crate::tree::read_to_string(self.root, &path)? else {
+            self.cannot(uses, "names a Dockerfile that isn't in its directory");
+            return Ok(());
+        };
+        for found in crate::inputs::steps::dockerfile_references(&text, &shown) {
+            match found {
+                Ok(reference) => {
+                    self.images.insert(reference);
+                }
+                Err(why) => self.cannot(uses, &format!("builds on {why}")),
+            }
         }
         Ok(())
     }

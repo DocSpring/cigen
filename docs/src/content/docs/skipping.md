@@ -1001,7 +1001,9 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   as usual but records no pass, with a warning naming the action and both commits, and runs again next time. That
   leaves a tag that moves away and back within the seconds between the job's start and its hash step, and, without the
   planner, one that moves within those seconds. Pin the action by commit SHA to close it.
-- `uses: docker://alpine:3` in a step is an image: its tag is resolved like [an image tag](#moving-image-tags).
+- `uses: docker://alpine:3` in a step is an image: its tag is resolved like [an image tag](#moving-image-tags). So
+  are a local Docker action's images (unreleased, on main): its `image: docker://`, and each image its Dockerfile
+  builds on.
 - Not covered: the `uses:` inside a remote composite action. cigen hashes the commit the action's own ref points to,
   and so its `action.yml`, but not the actions that `action.yml` uses by tag in turn, which can move by themselves. A
   job that calls a reusable workflow (`jobs.<id>.uses`) always runs, so its refs don't matter. The actions cigen's

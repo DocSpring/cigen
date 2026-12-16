@@ -3574,10 +3574,12 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     CI, but its hash and skip flow read only the `needs:` it wrote, so a change to an earlier stage's job left it
     skipping on a stale result, in CI and in `cigen replay`. The hasher, the skip flow and replay now read each job's
     needs as generated, stage needs included (`orchestrator::generated_needs`; `tests/stage_needs_hashed.rs`).
-44. A local Docker action is hashed by its files, not by the image they name: a Dockerfile `FROM` without a digest, or
-    `image: docker://x:tag` in its `action.yml`, can start running a new image with no change to the hash. Pin the
-    image by digest to make an upgrade change the hash. (A step's own `uses: docker://x:tag` resolves its tag, as an
-    image tag does; see 39.)
+44. Resolved (unreleased, on main): a local Docker action was hashed by its files, not by the image they name, so a
+    Dockerfile `FROM` without a digest, or `image: docker://x:tag` in its `action.yml`, could start running a new image
+    with no change to the hash. Now `Named::docker_images` (`src/inputs/named/directory.rs`) looks up the
+    `docker://` image and every image the Dockerfile pulls (`steps::dockerfile_references`, #808's reader, with no
+    build arguments) by digest, beside the action's files; one it can't read makes the job unhashable. A step's own
+    `uses: docker://x:tag` already resolved its tag (see 39). Tests: `tests/docker_action_images.rs`.
 45. Resolved (PR #133): cigen's own CI missed inputs its jobs read, so each of these would have skipped with the file
     changed. `clippy` (`--all-targets`) didn't hash the tests or `.clippy.toml`. `test` didn't hash what `include_str!`
     compiles in (the modules' `SKILL.md`, the CircleCI provider's `shallow_checkout.yml`), `install.sh`, the scripts and
