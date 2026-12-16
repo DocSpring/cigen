@@ -218,6 +218,13 @@ No key is both kinds, so a pass lookup never reads a baseline. A server that doe
 
 The conformance tool checks both (`crates/passstore-conformance/src/cases/baselines.rs`).
 
+The store doesn't yet check that a baseline's commit is the commit the push was for. A push job on the default branch
+could record a baseline under another commit, and a branch whose merge base is that commit would then skip against it.
+Only a job that can already write trusted passes can do this, so it's no new privilege. On GitHub the OIDC token
+carries `sha`, and #849 covers binding the key's commit to it. A CircleCI OIDC token (V3) names the project, pipeline
+and branch, but no commit, so a CircleCI store can't make that check from the token alone. It would have to look the
+pipeline's commit up in CircleCI's API, which needs credentials a store shouldn't hold.
+
 Over HTTP, JSON both ways. The client is configured with a base URL and no host is hard-coded: paths are relative to
 it (VisualCI will serve something like `https://api.visualci.com/cigen/`).
 
