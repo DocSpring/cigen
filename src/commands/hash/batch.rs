@@ -38,6 +38,15 @@ pub fn job_hashes(
     };
     // As `job_hash` loads it, so a planner's hash is the one `cigen hash --job` gives.
     let config = cigen::config::load_for_hashing(&config_path, &root)?;
+    // Every action the jobs use from another repository, looked up at once (#853).
+    let mut steps = Vec::new();
+    for job in (jobs.iter()).filter_map(|job| config.jobs.get(&job.config_id)) {
+        steps.extend(serde_json::to_value(&job.steps));
+    }
+    for command in config.commands.values() {
+        steps.extend(serde_json::to_value(&command.steps));
+    }
+    cigen::hashing::floating::prefetch_steps(&steps);
     let mut file_hasher = FileHasher::new(None);
     // A file's digest holds the checkout's settings, so Windows jobs share their own cache.
     let mut windows_hasher = FileHasher::for_hosted_windows();

@@ -9,7 +9,7 @@
 //! - Each request shares the 2 s and 10 s limits of the ref lookups; an answer over 1 MB is
 //!   refused.
 
-use super::{GITHUB, SPENT, TOKEN_VAR, time_left};
+use super::{GITHUB, TOKEN_VAR, spend, time_left};
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -94,7 +94,7 @@ fn fetch(repository: &str, commit: &str, path: &str) -> Result<Option<String>, S
         };
         let started = Instant::now();
         let answer = get(&url, token.take().as_deref(), timeout);
-        *SPENT.lock().unwrap() += started.elapsed();
+        spend(started);
         match answer {
             Ok(Some(text)) => return Ok(Some(text)),
             Ok(None) => {}

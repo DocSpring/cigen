@@ -244,6 +244,73 @@ pub(in crate::hashing) fn current_source() -> Source {
     SOURCE.with(|current| current.borrow().clone())
 }
 
+/// Sends, in parallel (#853), the requests resolving `pins` would send one at a time: each
+/// action's ref, then each remote action's files at its commit. The answers fill the caches
+/// that [`resolve`] reads, so the result is the same whatever order they arrive in, and many
+/// actions fit the time all of the requests may take together. Only a live source asks.
+pub fn prefetch(pins: &[FloatingPin]) {
+    if !matches!(current_source(), Source::Live) {
+        return;
+    }
+    let mut keys: std::collections::BTreeSet<String> = (pins.iter())
+        .filter(|pin| pin.toolchain == ACTION)
+        .map(|pin| pin.channel.clone())
+        .collect();
+    let remote: Vec<&str> = (pins.iter())
+        .filter(|pin| pin.toolchain == ACTION_IMAGES)
+        .map(|pin| pin.channel.as_str())
+        .collect();
+    keys.extend(remote.iter().filter_map(|uses| action_key(uses)));
+    action::prefetch_refs(&keys);
+    action_images::prefetch(&remote);
+}
+
+/// [`prefetch`] for every action from another repository that `steps` (a config's jobs' and
+/// commands' steps, as JSON) use, for a plan that hashes many jobs: one batch for all of them,
+/// not one a job. A `uses:` with a parameter or an expression in it is left to its job.
+pub fn prefetch_steps(steps: &[serde_json::Value]) {
+    fn collect(value: &serde_json::Value, into: &mut std::collections::BTreeSet<String>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                for (key, value) in map {
+                    match (key.as_str(), value.as_str()) {
+                        ("uses", Some(uses)) if is_remote_uses(uses) => {
+                            into.insert(uses.to_string());
+                        }
+                        _ => collect(value, into),
+                    }
+                }
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|item| collect(item, into)),
+            _ => {}
+        }
+    }
+    let mut uses = std::collections::BTreeSet::new();
+    steps.iter().for_each(|value| collect(value, &mut uses));
+    let pins: Vec<FloatingPin> = (uses.into_iter())
+        .flat_map(|uses| {
+            let ref_pin = action_key(&uses).map(FloatingPin::action);
+            ref_pin
+                .into_iter()
+                .chain([FloatingPin::action_images(uses)])
+        })
+        .collect();
+    prefetch(&pins);
+}
+
+/// Whether `uses` names an action in another repository by a literal ref.
+fn is_remote_uses(uses: &str) -> bool {
+    let Some((name, reference)) = uses.split_once('@') else {
+        return false;
+    };
+    !reference.is_empty()
+        && !uses.contains("<<")
+        && !uses.contains("${{")
+        && name.split('/').count() >= 2
+        && (name.split('/'))
+            .all(|part| !part.is_empty() && part != "." && part != ".." && part != "$")
+}
+
 /// What `pin` resolves to now, from the thread's source.
 pub fn resolve(pin: &FloatingPin) -> Resolution {
     let source = SOURCE.with(|current| current.borrow().clone());
