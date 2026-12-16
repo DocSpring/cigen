@@ -1,8 +1,6 @@
 ---
 title: Polars
-description:
-  Polars' Rust and Python CI ported to cigen in 53% less YAML, with the Python wheels built once for the whole test
-  matrix. Replayed over 300 commits, it used 9.7% fewer job-minutes than Polars' own path filters.
+description: Polars' Rust and Python CI ported to cigen in 53% less YAML. One job builds the wheels for the whole Python test matrix. Over 300 commits it used 9.7% fewer job-minutes than Polars' path filters.
 project: pola-rs/polars
 repository: https://github.com/pola-rs/polars
 commit: 71a2952bb78adee35f80ed4e6dd183b8aee5ceca
