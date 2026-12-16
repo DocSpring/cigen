@@ -31,6 +31,7 @@ pub(crate) fn flags_step(
     config_flag: &str,
     flag_parameters: &std::collections::BTreeMap<String, String>,
     pipeline: Option<(ScheduledSignal, &[String])>,
+    baselines: bool,
 ) -> Value {
     let end = cigen::commit_flags::lists::END;
     let parameters: String = flag_parameters
@@ -46,11 +47,15 @@ pub(crate) fn flags_step(
         Some(pipeline) => (pipeline_args(pipeline), " \"$@\""),
         None => (String::new(), ""),
     };
+    let baselines = match baselines {
+        true => format!(" --baselines \"{}\"", crate::baseline_steps::BASELINE_DIR),
+        false => String::new(),
+    };
     let command = format!(
         "set -eu
 rm -rf \"{FLAGS_DIR}\"
 parameters=\"\"
-{parameters}{pipeline}if ! cigen flags --out \"{FLAGS_DIR}\"{config_flag}{described} $parameters; then
+{parameters}{pipeline}if ! cigen flags --out \"{FLAGS_DIR}\"{config_flag}{described}{baselines} $parameters; then
   echo \"WARNING: cigen flags failed, so no job waiting for a commit flag runs, and this setup job fails after continuing\"
   rm -rf \"{FLAGS_DIR}\"
   mkdir -p \"{FLAGS_DIR}/none\"

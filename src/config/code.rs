@@ -119,6 +119,10 @@ error_codes! {
     /// A workflow `triggers:` that isn't valid: a bad filter pattern or cron, an empty list, or
     /// one set with a GitHub `on:` or on a provider that doesn't render it
     InvalidTriggers,
+    /// A `changed_from_main:` cigen can't decide: on GitHub Actions or with a `pass_store`, on a
+    /// job with `always_run`, on a job with no inputs that needs no marked job, or a job that
+    /// needs a marked job without the mark
+    InvalidChangedFromMain,
     /// A module that isn't in the registry
     UnknownModule,
     /// A module parameter the module doesn't take
@@ -236,6 +240,7 @@ mod tests {
         "invalid_runner_speedups",
         "invalid_local_clone",
         "invalid_triggers",
+        "invalid_changed_from_main",
         "unknown_module",
         "unknown_module_parameter",
         "invalid_module",

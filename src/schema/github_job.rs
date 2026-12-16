@@ -119,6 +119,7 @@ const CIGEN_JOB_KEYS: &[&str] = &[
     "strict_inputs",
     "toolchains",
     "triggers",
+    "changed_from_main",
     "trust_inputs",
     "when_skipped",
 ];

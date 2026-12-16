@@ -87,10 +87,23 @@ pub(crate) fn build_setup_job(
             .map(|(workflow, _)| workflow.clone())
             .collect();
         let limited = context.schema.jobs.iter().any(|job| job.limited);
+        // `changed_from_main:` (#836): the jobs with inputs have baselines; the rest follow them.
+        let marked: Vec<&str> = (context.schema.jobs.iter())
+            .filter(|job| job.changed_from_main && planned.iter().any(|p| p.id == job.id))
+            .map(|job| job.id.as_str())
+            .collect();
+        let baselines = context.schema.jobs.iter().any(|job| job.changed_from_main);
+        if baselines {
+            steps.extend(crate::baseline_steps::steps(
+                &marked,
+                context.scheduled_signal,
+            ));
+        }
         steps.push(flag_steps::flags_step(
             &context.config_flag,
             &context.schema.flag_parameters,
             limited.then_some((context.scheduled_signal, manual.as_slice())),
+            baselines,
         ));
         steps.push(flag_steps::flagged_plan_step(
             context.scheduled_signal,

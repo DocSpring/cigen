@@ -440,6 +440,51 @@ in the nightly schedule.
 
 GitHub Actions doesn't support a job's `triggers:` yet: it's an error there.
 
+### Jobs for branches that change something
+
+On CircleCI, `changed_from_main: true` runs a job only on branches that change its inputs from `main` (unreleased, on
+main). It suits a service that deploys from a feature branch only when the branch changes it:
+
+```yaml
+# cigen.yml
+provider: circleci
+workflows:
+  ci:
+    jobs:
+      build_gateway:
+        image: cimg/base:current
+        inputs: ['gateway/**']
+        changed_from_main: true
+        steps:
+          - run: ./gateway/build-and-push.sh
+      deploy_gateway:
+        image: cimg/base:current
+        needs: [build_gateway]
+        changed_from_main: true
+        steps:
+          - run: ./gateway/deploy.sh
+```
+
+A branch that changes `gateway/` runs both jobs on each of its commits. Other branches leave them out, and so does
+`main` itself.
+
+- **Compared with the branch's merge base:** each push to `main` records the job's hash for that commit, a baseline,
+  whether or not the job runs there. A branch's setup job finds its merge base with `main` and leaves the job out when
+  its hash matches the baseline recorded there. A branch behind a `main` that has since changed `gateway/` still has the
+  gateway it started from, so it leaves the jobs out rather than deploy an older gateway.
+- **Followers:** a marked job with no inputs follows the marked jobs it needs. `deploy_gateway` is left out with
+  `build_gateway`. A job that needs a marked job, or runs in the image one builds, must be marked too.
+- **Passes as usual:** a marked job that runs still skips on a pass. A deploy that only uses what the build pushed
+  can put the build in `after` instead of `needs`, so a later commit reuses the branch's build and still deploys.
+- **A baseline is never a pass:** it's kept under a cache key of its own, and only a push to `main` writes one.
+- **Every doubt runs the jobs:** a fork's or a tag's pipeline, a merge base git can't find (the setup job fetches
+  `main`, and the history in a shallow clone), a commit `main` never recorded, or a hash `cigen plan` couldn't work
+  out. If the setup job can't continue as planned, it fails rather than pass without a job that should have run.
+- **Left out, not skipped,** as with a [job's `triggers:`](#a-jobs-triggers): the gate doesn't wait for it.
+
+Baselines live in CircleCI's cache, so a config with a `pass_store` refuses `changed_from_main`, and so does GitHub
+Actions.
+
 ## Provider blocks
 
 Anything only one provider understands goes in a `github:` or `circleci:` block: at the top level, in a workflow, or in

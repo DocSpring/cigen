@@ -1790,6 +1790,14 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `ungated.yml` leaves them out and a failed plan where one should run is lost. `src/config/job_triggers.rs` checks
     that they only narrow the workflow's `triggers:` and that a job's `needs` and `built_by` are within them. GitHub
     Actions refuses them.
+    `changed_from_main:` (#836, unreleased, on main) leaves a job out unless its hash differs from its baseline at the
+    branch's merge base with `main`. The setup job runs `cigen baseline` (`src/commands/baseline.rs`: the merge base,
+    fetching `main` or the history when it must; fork, tag and unplanned hashes get keys nothing is saved under), saves
+    each baseline on a push to `main` and then looks one up (`plugins/provider-circleci/src/baseline_steps.rs`, cache
+    keys `cigen-baseline-v1-`), and `cigen flags --baselines` adds the matched jobs and the marked jobs that need them to
+    both `off` lists (`src/commit_flags/baseline.rs`; on `main` every marked job). `src/config/changed_from_main.rs`
+    refuses it on GitHub, with a `pass_store` or `always_run`, on a job with no inputs and no marked need, and an
+    unmarked job that needs a marked one.
     `cigen flags` also writes `gated` (every gated job), and both lists end with a `# end` line
     (`src/commit_flags/lists.rs`). `cigen plan --circleci-continue --flags-dir` refuses a directory whose `off` or
     `gated` it can't read whole (missing, not a file, not UTF-8, no end line) and an `off` naming a job `gated`
@@ -2036,6 +2044,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   and the nightly schedule don't, with the gate green in each; a left-out job records no pass; a failing limited job
   fails only the pipelines that take it; `cigen flags` with no pipeline leaves every limited job out; a failed plan where
   one should run fails the setup job and the gate; the narrowing, `needs`, `built_by` and GitHub refusals.
+- `tests/circleci_changed_from_main.rs`: `changed_from_main:` in mockci: a branch that changes the gateway builds and
+  deploys it on each commit; one that doesn't, `main` itself and a
+  branch behind a `main` that changed it leave both out; no baseline runs them; a baseline at the same hash is never a
+  pass; only `main` saves one; a fork or a tag looks up none; the refusals.
 - `tests/workflow_triggers.rs`: `triggers:` rendered as GitHub's `on:`, run in mockci (with its tag push and
   `workflow_dispatch` events): pushes and tags start runs only where the patterns select them, `!` included; a
   scheduled run runs every job; a manual run skips unless `cigen_force` is set; a changed input runs its jobs under
