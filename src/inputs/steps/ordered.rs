@@ -2,10 +2,10 @@
 //!
 //! What a step leaves behind (a write cigen can't name, a file that sets the environment, git
 //! hooks) refuses only the steps after it, so a command's steps are read at the call, from the
-//! job's own steps or another command's: a command used last in the job is read last (#595). A
-//! command the steps name elsewhere (inside a `when:`, in a parameter's value) is read after
-//! every step, once more before them too, so what it leaves behind reaches every step either
-//! way: over-refusing is the safe side.
+//! job's own steps or another command's, or inside a `when:` or `unless:` there (#855): a command
+//! used last in the job is read last (#595). A command the steps name elsewhere (in a parameter's
+//! value) is read after every step, once more before them too, so what it leaves behind reaches
+//! every step either way: over-refusing is the safe side.
 
 use super::{Starts, Walk, parameters};
 use crate::inputs::trust::{Owner, called_command, step_origin};
@@ -97,7 +97,7 @@ impl Walk<'_> {
         starts: &Starts,
     ) -> Result<()> {
         if crate::inputs::trust::branch(step).is_some() {
-            return self.branch(step, &origin, starts);
+            return self.branch(config, step, &origin, calls, starts);
         }
         self.read_step(step, origin, starts)?;
         match called_command(config, step) {
@@ -127,12 +127,13 @@ impl Walk<'_> {
 
     /// A CircleCI `when:` or `unless:` step (#768): its condition read as the step's, and each
     /// step inside read as one of its own, so a `trust_inputs` beside a `run:` there covers that
-    /// step alone. A command called inside is read with those named elsewhere
-    /// ([`Self::steps_in_order`]), not here.
+    /// step alone. A command called inside is read there, where it runs (#855).
     fn branch(
         &mut self,
+        config: &CigenConfig,
         step: &Value,
         origin: &crate::inputs::trust::Origin,
+        calls: &[Value],
         starts: &Starts,
     ) -> Result<()> {
         let Some((name, steps)) = crate::inputs::trust::branch(step) else {
@@ -148,7 +149,7 @@ impl Walk<'_> {
         let mut read = Ok(());
         for (index, inner) in steps.iter().enumerate() {
             let inner_origin = crate::inputs::trust::branch_origin(origin, name, index, inner);
-            read = self.branch(inner, &inner_origin, starts);
+            read = self.step(config, inner, inner_origin, calls, starts);
             if read.is_err() {
                 break;
             }
@@ -184,7 +185,8 @@ impl Walk<'_> {
     }
 }
 
-/// The commands the job's steps call as steps, directly or through the commands they call.
+/// The commands the job's steps call as steps, directly, inside a `when:` or `unless:`, or through
+/// the commands they call.
 fn called_in_order(
     config: &CigenConfig,
     job: &Job,
@@ -195,6 +197,10 @@ fn called_in_order(
         .filter_map(|step| serde_json::to_value(step).ok())
         .collect();
     while let Some(step) = pending.pop() {
+        if let Some((_, inner)) = crate::inputs::trust::branch(&step) {
+            pending.extend(inner.iter().cloned());
+            continue;
+        }
         if let Some(name) = called_command(config, &step)
             && commands.contains(name)
             && called.insert(name.to_string())

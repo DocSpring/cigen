@@ -1518,8 +1518,8 @@ added after you generate) makes the job's hash a value used once, so the job run
 ### A step blamed for what it left behind
 
 Steps are read in the order they run, a command's steps where the job calls it, so a command the job uses last is read
-last. A command named elsewhere than as a step (inside a `when:`, in a parameter's value) is read
-both before and after every step. When a step is refused only because an earlier one left something cigen can't
+last. That holds inside a CircleCI `when:` or `unless:` too (unreleased, on main). A command named elsewhere than as a
+step (in a parameter's value) is read both before and after every step. When a step is refused only because an earlier one left something cigen can't
 follow, the refusal is blamed on that earlier step, where `trust_inputs` goes: a write to a file cigen can't name
 (`cp a.json a-${{ job.check_run_id }}.json`), a script that writes `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, or git
 hooks it may have installed. The error quotes the write cigen couldn't name and names the later step.

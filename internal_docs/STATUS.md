@@ -3232,9 +3232,9 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    job hashes (a symbolic link, a local action cigen can't place, both read from the project's files: `inputs::refusals`
    with a root) makes the hash a value used once under `strict_inputs`. A refusal no step or key can hold (in a parallel
    group, a command parameter's default) has `Fix::Nothing`: only `strict_inputs: false` or a rewrite. Steps are read in
-   the order they run (`steps/ordered.rs`): a command's steps where the job calls it, so a command used last is read
-   last; one named elsewhere than as a step (inside a `when:`, in a parameter's value) is read both before and after
-   every step. A step refused only for what an earlier step left (a write cigen can't name, a named file that writes
+   the order they run (`steps/ordered.rs`): a command's steps where the job calls it, inside a CircleCI `when:` or
+   `unless:` too (#855, `tests/when_command_order.rs`), so a command used last is read last; one named elsewhere than as
+   a step (in a parameter's value) is read both before and after every step. A step refused only for what an earlier step left (a write cigen can't name, a named file that writes
    `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, git hooks it may have installed) is blamed on every earlier step that
    left it, in one pass, each an error saying "cigen can't follow what it leaves for later steps" that quotes the write
    cigen couldn't name and names the later step (`steps/origins.rs`, #595 fixed). Each step's own leftovers are recorded
