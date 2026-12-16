@@ -13,7 +13,8 @@
 
 use super::condition::{configured_condition, decides_itself};
 use super::install::{
-    cigen_from, on_hosted_macos, on_hosted_windows, runner_platforms, runs_in_container,
+    cigen_from, on_hosted_linux, on_hosted_macos, on_hosted_windows, runner_platforms,
+    runs_in_container,
 };
 use super::matrix::runs_github_matrix;
 use super::producers::{needs_of, producers};
@@ -73,6 +74,19 @@ fn in_container(job: &JobDefinition) -> bool {
         || (!job.image.trim().is_empty() && crate::schema::is_container_image(&job.image))
 }
 
+/// Whether `job` can unpack the entry of `producer` (one that saves its own record) when the plan
+/// skips it. A Windows or macOS job reads the entry where a GitHub-hosted Linux producer's layout
+/// puts it, so it can only from a producer on such a runner (`on_hosted_linux`). Elsewhere the
+/// tar would land in another folder: the job still takes the run artifact, and the producer runs
+/// whenever the job does.
+pub fn unpacks_from(job: &JobDefinition, producer: &JobDefinition) -> bool {
+    match unpacks_on(job) {
+        None => false,
+        Some(Unpacker::Linux) => true,
+        Some(Unpacker::Windows | Unpacker::MacOs) => on_hosted_linux(producer),
+    }
+}
+
 /// The jobs of a workflow, as the planner reads them.
 pub struct Graph<'a, 'b> {
     pub jobs: &'a [JobDefinition],
@@ -120,12 +134,13 @@ impl<'a> Graph<'a, '_> {
             .collect()
     }
 
-    /// The producers `job` restores where the plan skips them: those it takes the outputs of
-    /// and takes nothing else from (its `restores`).
+    /// The producers `job` restores where the plan skips them: those it takes the outputs of,
+    /// takes nothing else from (its `restores`), and can read the entry of (`unpacks_from`).
     pub fn restored(&self, job: &JobDefinition) -> Vec<&'a JobDefinition> {
         self.receives(job)
             .into_iter()
             .filter(|producer| job.restores.contains(&producer.id))
+            .filter(|producer| unpacks_from(job, producer))
             .collect()
     }
 }

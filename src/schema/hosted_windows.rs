@@ -32,6 +32,20 @@ pub fn hosted_macos(
     hosted_only(runs_on, image, container, strategy, hosted_macos_label)
 }
 
+/// Whether every run of a job is on a GitHub-hosted Linux runner (`ubuntu-latest`,
+/// `ubuntu-24.04`, `ubuntu-24.04-arm`): one such label, filled in from each entry of its
+/// `strategy.matrix`, and no container. Its workspace (`/home/runner/work/<repo>/<repo>`) is three
+/// folders under its home, so an entry it saves under `~/` lands where a Windows or macOS job
+/// reads it. A self-hosted or vendor runner's layout is its owner's, so it isn't one.
+pub fn hosted_linux(
+    runs_on: Option<&Value>,
+    image: &str,
+    container: bool,
+    strategy: Option<&Value>,
+) -> bool {
+    hosted_only(runs_on, image, container, strategy, hosted_linux_label)
+}
+
 /// Whether every run of a job is on one label `hosted` accepts, and not in a container.
 fn hosted_only(
     runs_on: Option<&Value>,
@@ -52,6 +66,22 @@ fn hosted_only(
     entries
         .iter()
         .all(|entry| matches!(fill_matrix(&runner, entry).as_slice(), [label] if hosted(label)))
+}
+
+/// Whether `label` names a GitHub-hosted Linux image: `ubuntu-latest` or `ubuntu-<yy.mm>`, with
+/// `-arm` for GitHub's Arm64 images.
+fn hosted_linux_label(label: &str) -> bool {
+    let lower = label.trim().to_ascii_lowercase();
+    let Some(rest) = lower.strip_prefix("ubuntu-") else {
+        return false;
+    };
+    let image = rest.strip_suffix("-arm").unwrap_or(rest);
+    image == "latest"
+        || image.split_once('.').is_some_and(|(year, month)| {
+            [year, month]
+                .iter()
+                .all(|part| part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_digit()))
+        })
 }
 
 /// Whether `label` names a GitHub-hosted macOS image: `macos-latest` or `macos-<version>`, with
@@ -181,5 +211,35 @@ mod tests {
             Some("{matrix: {os: [macos-15, ubuntu-latest]}}")
         ));
         assert!(!hosted_macos(Some(&parse("macos-15")), "", true, None));
+    }
+
+    /// Only GitHub's own Linux images count as hosted: a self-hosted runner's workspace is
+    /// elsewhere under its home.
+    #[test]
+    fn only_github_hosted_linux_labels_are_hosted_linux() {
+        let parse = |text: &str| serde_yaml::from_str::<Value>(text).unwrap();
+        let hosted = |runs_on: &str| hosted_linux(Some(&parse(runs_on)), "", false, None);
+        for label in [
+            "ubuntu-latest",
+            "ubuntu-24.04",
+            "Ubuntu-22.04",
+            "ubuntu-24.04-arm",
+        ] {
+            assert!(hosted(label), "{label}");
+        }
+        for runs_on in [
+            "ubuntu",
+            "ubuntu-24",
+            "ubuntu-24.04-large",
+            "[self-hosted, linux]",
+            "[ubuntu-latest, gpu]",
+            "{group: linux-big}",
+            "${{ vars.RUNNER }}",
+            "depot-ubuntu-24.04",
+            "linux",
+        ] {
+            assert!(!hosted(runs_on), "{runs_on}");
+        }
+        assert!(!hosted_linux(Some(&parse("ubuntu-latest")), "", true, None));
     }
 }

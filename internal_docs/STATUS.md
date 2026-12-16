@@ -3370,9 +3370,11 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     where `actions/cache` puts a hosted Linux producer's `~/.cache` (its paths are relative to the workspace), and the
     run artifact through `cygpath -u "$RUNNER_TEMP"`. A macOS job unpacks with `gtar`. Both carry the four steps inline
     with their own dialect (`restore_scripts::unpack_on`), so Linux jobs' steps and the shared files don't change. A
-    producer off a GitHub-hosted Linux runner saves from another layout, so on Windows or macOS the tar lands
-    elsewhere and the unpack fails closed with "its cache entry is gone" (`tests/artifacts_restore_os.rs`,
-    `restore_scripts_os_tests.rs`). mockci models this: a Windows restore of a Linux entry needs `enableCrossOsArchive`
+    producer off a GitHub-hosted Linux runner (`schema::hosted_linux`: `ubuntu-latest` or `ubuntu-<yy.mm>`, with
+    `-arm`) saves from another layout, so on Windows or macOS the tar would land elsewhere. `Graph::restored` leaves
+    that edge out (`restored::unpacks_from`), so the producer runs whenever the job does and the job takes the run
+    artifact; `cigen generate` warns (`GITHUB_ARTIFACTS_HANDED_TO_NO_JOB`). The unpack still fails closed with "its
+    cache entry is gone" as the backstop (`tests/artifacts_restore_os.rs`, `restore_scripts_os_tests.rs`). mockci models this: a Windows restore of a Linux entry needs `enableCrossOsArchive`
     (the version adds `windows-only`), a Windows workspace is `D/a/repo/repo`, an entry from a hosted Linux or macOS job
     lands three folders up, and a macOS job has `gtar` and a `tar` that refuses `--skip-old-files`, as bsdtar does. Not
     yet proved on a real Windows or macOS runner beyond the earlier cache probe (cigen-dev/restore-crossos-probe). The

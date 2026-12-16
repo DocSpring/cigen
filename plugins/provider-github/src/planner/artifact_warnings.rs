@@ -27,17 +27,29 @@ impl Planning<'_> {
                 ));
             }
             let taken: Vec<&str> = self.receives(job).iter().map(|p| p.id.as_str()).collect();
+            // A Windows or macOS job reads a skipped producer's entry only from a GitHub-hosted
+            // Linux runner: from any other, it takes the run artifact and the producer runs.
+            for producer in self.receives(job) {
+                let need = &producer.id;
+                if job.restores.contains(need)
+                    && !cigen::planning::restored::unpacks_from(job, producer)
+                {
+                    warnings.push(warning(
+                        workflow,
+                        &job.id,
+                        format!(
+                            "job `{}` runs on Windows or macOS, where a skipped producer's cache entry lands where the job reads it only from a GitHub-hosted Linux runner (`ubuntu-latest`, `ubuntu-24.04`), and `{need}` doesn't run on one, so `{need}` runs whenever `{}` does to hand its outputs on",
+                            job.id, job.id
+                        ),
+                        &format!("run `{need}` on a GitHub-hosted Linux runner, or run `{}` on Linux", job.id),
+                    ));
+                }
+            }
             for need in job.needs.iter().filter(|need| self.saves_own_record(need)) {
                 if taken.contains(&need.as_str()) {
                     continue;
                 }
-                let reason = if job.extra.contains_key("uses") {
-                    "it calls a reusable workflow"
-                } else if cigen::planning::restored::unpacks_on(job).is_some() {
-                    "its `if` decides for itself"
-                } else {
-                    "it doesn't run outside a container on a Linux runner or a GitHub-hosted Windows or macOS one"
-                };
+                let (reason, fix) = self.why_not_taken(job);
                 warnings.push(warning(
                     workflow,
                     &job.id,
@@ -45,11 +57,26 @@ impl Planning<'_> {
                         "job `{}` needs `{need}`, which lists `artifacts:`, but {reason}, so it runs without `{need}`'s outputs, and `{need}` runs whenever it does",
                         job.id
                     ),
-                    "run the job outside a container, on a Linux runner or a GitHub-hosted Windows or macOS one, with an `if` that doesn't decide for itself",
+                    &fix,
                 ));
             }
         }
         warnings
+    }
+
+    /// Why `job` takes no outputs from `need`, a producer that saves its own record, and the fix.
+    fn why_not_taken(&self, job: &JobDefinition) -> (String, String) {
+        let general = "run the job outside a container, on a Linux runner or a GitHub-hosted Windows or macOS one, with an `if` that doesn't decide for itself".to_string();
+        if job.extra.contains_key("uses") {
+            return ("it calls a reusable workflow".into(), general);
+        }
+        if cigen::planning::restored::unpacks_on(job).is_none() {
+            return (
+                "it doesn't run outside a container on a Linux runner or a GitHub-hosted Windows or macOS one".into(),
+                general,
+            );
+        }
+        ("its `if` decides for itself".into(), general)
     }
 
     /// Why job `job`, which lists `artifacts:`, saves no pass record of its own.

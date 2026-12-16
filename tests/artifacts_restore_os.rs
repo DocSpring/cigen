@@ -174,25 +174,29 @@ fn an_entry_without_an_output_fails_the_dependent() {
     }
 }
 
-/// A producer on a self-hosted Linux runner saves its entry from another layout, so on Windows
-/// and macOS the tar lands in another folder: the job fails with "its cache entry is gone",
-/// never a silent rebuild. A Linux job still restores it.
+/// A producer on a self-hosted Linux runner saves its entry from another folder layout, which a
+/// Windows or macOS job can't read: the plan runs the producer whenever such a job runs (the job
+/// takes the run artifact), and `cigen generate` warns. A Linux job still restores it. (Where cigen can't tell, the unpack fails
+/// closed with "its cache entry is gone": `restore_scripts_os_tests.rs`.)
 #[test]
-fn a_producer_off_hosted_linux_fails_a_windows_or_macos_job_closed() {
+fn a_producer_off_hosted_linux_runs_for_a_windows_or_macos_job() {
     if support::case_folding::planned_skips_refused() {
         return;
     }
     for image in RUNNERS {
         let (repo, mut sim) = started("[self-hosted, linux]", image);
         let report = run(&mut sim, &push(&change(&repo, "tests/more.txt", "1\n")));
-        let log = unpack_error(&report);
-        for says in [
-            "its cache entry (cigen/1/0/build/",
-            ") is gone",
-            "A Windows or macOS job finds the entry only when build runs on a GitHub-hosted Linux runner",
-        ] {
-            assert!(log.contains(says), "{image}: lacks {says:?}:\n{log}");
-        }
+        green(&report);
+        assert_eq!(ran(&report), ["build", "test"], "{image}: {report}");
+        assert!(
+            test_log(&report).contains("dist holds version one"),
+            "{image}: {report}"
+        );
+        let warnings = generate_warnings(&repo);
+        assert!(
+            warnings.contains("`build` doesn't run on one, so `build` runs whenever `test` does"),
+            "{image}: {warnings}"
+        );
     }
 
     let (repo, mut sim) = started("[self-hosted, linux]", "ubuntu-latest");
@@ -216,4 +220,19 @@ fn a_macos_job_unpacks_with_gtar() {
         test_log(&report).contains("dist holds version one"),
         "{report}"
     );
+}
+
+/// What `cigen generate` prints for the fixture.
+fn generate_warnings(repo: &FixtureRepo) -> String {
+    let output = support::cigen()
+        .args(["generate", "--config", ".cigen"])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
 }

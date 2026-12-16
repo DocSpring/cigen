@@ -537,9 +537,9 @@ them, and cigen builds the same design on each provider's own cache, never a cac
   one restores with `enableCrossOsArchive`, and its unpack reads the tar from that path, through `cygpath -u` (GNU
   tar reads `D:` as a remote host), as it must the run artifact's `$RUNNER_TEMP`. On macOS, whose `tar` is bsdtar
   without `--skip-old-files`, it unpacks with `gtar`. The producer must be on a GitHub-hosted Linux runner, whose
-  workspace is three folders under its home: anywhere else the tar lands elsewhere and the unpack fails with "its
-  cache entry is gone", never a silent rebuild. Tests: a producer that isn't on a hosted Linux runner fails closed, and
-  macOS unpacks with `gtar`.
+  workspace is three folders under its home: anywhere else the tar lands elsewhere. cigen sees both runners when it
+  generates, so for such a pair the producer runs whenever the job does and `cigen generate` warns; the unpack still
+  fails with "its cache entry is gone" as the backstop, never a silent rebuild.
 
 Tests (as for every skip change): evict the producer's entry and assert the producer runs; store an entry without one
 output and assert the dependent fails with the message; change an input and assert the producer runs.

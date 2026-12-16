@@ -1379,10 +1379,12 @@ which a container without zstd wouldn't.
 A job that takes the outputs runs outside a container, on a Linux runner or a GitHub-hosted Windows or macOS one
 (`windows-latest`, `macos-15` and the like) (unreleased, on main). A Windows job restores the Linux entry with
 `enableCrossOsArchive`. There the tar lands three folders above the workspace (`D:\.cache`), and the job reads it from
-that folder. A macOS job unpacks with `gtar`, because its `tar` is bsdtar. Both need the producer on a GitHub-hosted
-Linux runner. A self-hosted producer saves the entry from another folder layout, so on Windows or macOS the tar lands
-in the wrong folder. The job then fails with "its cache entry is gone" and names that cause. The producer never
-reruns behind your back.
+that folder. A macOS job unpacks with `gtar`, because its `tar` is bsdtar. Both read the entry only from a producer on
+a GitHub-hosted Linux runner (`ubuntu-latest`, `ubuntu-24.04`, `ubuntu-24.04-arm`). A producer anywhere else
+(self-hosted, a runner group, a runner chosen by an expression) saves the entry from another folder layout, so the tar
+would land in the wrong folder. For such a pair, `build` runs whenever the Windows or macOS job runs, the job takes
+`build`'s run artifact, and `cigen generate` warns. If the tar is still missing at run time, the job fails with "its
+cache entry is gone" and names that cause.
 
 A job in a container gets no outputs. So does a self-hosted Windows or macOS job, or one whose `if:` decides for
 itself. The producer then runs whenever that job runs. `cigen generate` warns about each such job

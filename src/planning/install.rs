@@ -69,6 +69,27 @@ pub fn on_hosted_windows(job: &JobDefinition) -> bool {
     )
 }
 
+/// Whether every run of `job` is on a GitHub-hosted Linux runner (`schema::hosted_linux`). A job
+/// with no `runs-on` and no image runs on `ubuntu-latest`.
+pub fn on_hosted_linux(job: &JobDefinition) -> bool {
+    let strategy = job
+        .extra
+        .get("strategy")
+        .map(|value| serde_yaml::from_str(value).unwrap_or_else(|_| Value::String(value.clone())));
+    let runs_on = runs_on(job);
+    let image = if runs_on.is_none() && job.image.trim().is_empty() {
+        "ubuntu-latest"
+    } else {
+        &job.image
+    };
+    schema::hosted_linux(
+        runs_on.as_ref(),
+        image,
+        runs_in_container(job),
+        strategy.as_ref(),
+    )
+}
+
 /// Whether every run of `job` is on a GitHub-hosted macOS runner (`schema::hosted_macos`).
 pub fn on_hosted_macos(job: &JobDefinition) -> bool {
     let strategy = job

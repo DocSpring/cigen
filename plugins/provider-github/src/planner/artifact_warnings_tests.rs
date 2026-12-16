@@ -94,3 +94,70 @@ fn a_job_whose_if_decides_for_itself_takes_no_outputs() {
         "{messages:?}"
     );
 }
+
+/// A Windows or macOS job reads a producer's entry where a GitHub-hosted Linux runner's layout
+/// puts it, so a producer on any other Linux runner (self-hosted, a group, an expression) runs
+/// whenever the job does, and `cigen generate` says why.
+#[test]
+fn a_windows_or_macos_job_takes_outputs_only_from_a_hosted_linux_producer() {
+    for consumer in ["windows-latest", "macos-latest"] {
+        for (producer, takes) in [
+            ("ubuntu-latest", true),
+            ("ubuntu-24.04-arm", true),
+            ("[self-hosted, linux]", false),
+            ("{group: linux-big, labels: [linux]}", false),
+            ("${{ vars.RUNNER }}", false),
+        ] {
+            let mut jobs = build_and_test();
+            jobs[0].extra.insert("runs-on".into(), producer.into());
+            jobs[1].extra.insert("runs-on".into(), consumer.into());
+            jobs[1].restores = vec!["build".into()];
+            let planning = Planning::new(&jobs, None, "cigen_gate".into())
+                .unwrap()
+                .unwrap();
+            let messages = messages(&jobs);
+            if takes {
+                assert!(messages.is_empty(), "{producer} → {consumer}: {messages:?}");
+                assert_eq!(
+                    planning.restored(&jobs[1]).len(),
+                    1,
+                    "{producer} → {consumer}"
+                );
+                continue;
+            }
+            // The job never restores the entry, so the producer runs whenever it does.
+            assert!(
+                planning.restored(&jobs[1]).is_empty(),
+                "{producer} → {consumer}"
+            );
+            // A producer cigen can't see the runner of may save no record at all: then the
+            // warning is about the producer instead.
+            if !planning.saves_own_record("build") {
+                continue;
+            }
+            // It still takes the run artifact.
+            assert_eq!(
+                planning.receives(&jobs[1]).len(),
+                1,
+                "{producer} → {consumer}"
+            );
+            assert_eq!(
+                planning.receives(&jobs[1]).len(),
+                1,
+                "{producer} → {consumer}"
+            );
+            assert_eq!(messages.len(), 1, "{producer} → {consumer}: {messages:?}");
+            assert!(
+                messages[0].contains("runs on Windows or macOS, where a skipped producer's cache entry lands where the job reads it only from a GitHub-hosted Linux runner"),
+                "{messages:?}"
+            );
+        }
+        // A Linux job still takes a self-hosted producer's outputs.
+        let mut jobs = build_and_test();
+        jobs[0]
+            .extra
+            .insert("runs-on".into(), "[self-hosted, linux]".into());
+        jobs[1].restores = vec!["build".into()];
+        assert!(messages(&jobs).is_empty(), "{consumer}");
+    }
+}

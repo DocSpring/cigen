@@ -99,6 +99,33 @@ fn windows_fails_closed_when_the_entry_lands_elsewhere() {
     assert!(!scratch.repo().join("public/app.js").exists());
 }
 
+/// On macOS, too, an entry from a producer off a GitHub-hosted Linux runner lands outside the home,
+/// and the job fails closed. cigen plans such a producer to run when it can tell; this is the
+/// backstop for a runner it can't.
+#[test]
+fn macos_fails_closed_when_the_entry_lands_elsewhere() {
+    let scratch = Scratch::new();
+    let gnu = format!("#!/bin/sh\nexec {} \"$@\"\n", which("tar").display());
+    let path = tools(&scratch, &[("gtar", &gnu)]);
+    old_tar(&scratch, "home/elsewhere/.cache/cigen/outputs/build.tar");
+    let output = unpack_on(
+        &scratch,
+        Unpacker::MacOs,
+        &path,
+        true,
+        "cigen/1/0/build/h1/1-1",
+    );
+    assert!(!output.status.success(), "{output:?}");
+    says(
+        &output,
+        "but its cache entry (cigen/1/0/build/h1/1-1) is gone",
+    );
+    says(
+        &output,
+        "A Windows or macOS job finds the entry only when build runs on a GitHub-hosted Linux runner",
+    );
+}
+
 /// On macOS the unpack runs `gtar`: the image's `tar` is bsdtar, without `--skip-old-files`.
 #[test]
 fn macos_unpacks_with_gtar() {
