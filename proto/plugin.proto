@@ -202,7 +202,7 @@ message JobDefinition {
   bool when_skipped_checkout = 36;      // `when_skipped: { checkout: true }`: the stand-in checks the repository out first
   repeated Step when_skipped_steps = 37; // The stand-in's steps
   RunnerSpeedups runner_speedups = 40;  // GitHub only: the machine settings the job's first step applies (`runner_speedups:`); unset elsewhere
-  LocalClone local_clone = 41;          // GitHub only: the mirrors the job's checkout borrows objects from on a self-hosted runner (`local_clone:`); unset when off
+  LocalClone local_clone = 41;          // The mirrors the job's checkout borrows objects from on a self-hosted runner (`local_clone:`); unset when off
   string refused = 38;                  // A job with no skip flow because of a step cigen refuses (one that runs every time anyway, `always_run`): that step, where it is and why (`cigen::inputs::trust::first_refused`); empty otherwise
   string definition_digest = 39;        // The job's definition digest when generated (#671), passed to `cigen hash --definition-digest`
   bool rust_channels = 42;              // Whether the job's modules float a Rust channel, whose manifest a plan hands it (`CIGEN_RUST_CHANNELS`)

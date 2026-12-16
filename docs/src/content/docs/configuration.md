@@ -156,7 +156,7 @@ steps:
 | `unclaimed`       | Globs of files no job needs, on purpose. See [unclaimed files](/docs/inputs/#unclaimed-files).                                                                                                                                                                   |
 | `strict_inputs`   | `false` sets aside the steps cigen can't read all of, with a warning, rather than failing `generate`. Default `true`; a workflow or job may set its own. See [trusting a step](/docs/inputs/#strict_inputs).                                                     |
 | `runner_speedups` | GitHub only: the machine settings cigen applies first thing on a GitHub-hosted Linux runner (`nodiscard`, `git`, `apt`, `docker`, `docker_ram_disk`). `false` turns them off; a mapping changes the keys it names. See [runner speedups](/docs/runner-speedups/) |
-| `local_clone`     | GitHub only: on self-hosted runners, the folder of mirrors each checkout borrows objects from, or `{ path, timeout }`; `false` turns it off. See [local clone](/docs/local-clone/)                                                                               |
+| `local_clone`     | On self-hosted runners, the folder of mirrors each checkout borrows objects from, or `{ path, timeout }`; `false` turns it off. See [local clone](/docs/local-clone/)                                                                                            |
 | `services`        | Service containers jobs can name. See [jobs](/docs/jobs/#services).                                                                                                                                                                                              |
 | `commands`        | Reusable steps. See [steps and commands](/docs/steps-and-commands/).                                                                                                                                                                                             |
 | `templates`       | Settings several jobs share, which a job takes with `extends`. See [jobs](/docs/jobs/#templates).                                                                                                                                                                |
@@ -538,8 +538,9 @@ workflows:
               - run: ./test --processes 12
 ```
 
-A form's `needs`, `after`, `steps` and `circleci` each replace the job's own whole. Anything else stays as the job wrote
-it, its name and `inputs` included.
+A form's `needs`, `after`, `steps`, `circleci` and [`local_clone`](/docs/local-clone/#on-circleci) each replace the
+job's own whole. Anything else stays as the job wrote it, its name and `inputs` included. A form on a self-hosted runner
+can set `local_clone` so its checkout borrows from a mirror there, while the job's other forms clone as usual.
 
 - **A hash of its own:** a form runs other steps, so it hashes as the job with the form's keys and the placement's
   name, and a pass under one placement never skips the job under another. Its hash takes in the job's own `needs` as

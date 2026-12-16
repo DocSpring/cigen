@@ -173,7 +173,7 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner_speedups: Option<super::RunnerSpeedupsSetting>,
 
-    /// On a self-hosted GitHub runner, the folder of mirrors the checkout borrows objects from:
+    /// On a self-hosted runner, the folder of mirrors the checkout borrows objects from:
     /// changes the workflow's and the project's `local_clone` key by key (`false` turns it off)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_clone: Option<super::LocalCloneSetting>,
