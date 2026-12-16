@@ -1,4 +1,4 @@
-image: rust:latest
+image: mirror.gcr.io/library/rust:latest
 
 steps:
   - run:

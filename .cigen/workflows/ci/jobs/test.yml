@@ -1,7 +1,7 @@
 # The suite runs in three shards, each a third of the tests by nextest's hash partition, run in
 # parallel on the runner's cores (cargo test runs one test binary at a time: 24 minutes in one
 # job). Each shard skips on its own: one that failed reruns alone.
-image: rust:latest
+image: mirror.gcr.io/library/rust:latest
 matrix:
   shard: ["1", "2", "3"]
 inputs:
