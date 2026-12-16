@@ -34,7 +34,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         },
         Parameter {
             name: "package_manager",
-            default: "`uv` with a `uv.lock` in `path`, else `pip` with a `requirements.txt`",
+            default: "`uv` with a `uv.lock` in `path`, else `pip` with a `requirements.txt` or with `install: false`",
             meaning: "`uv` or `pip`",
         },
         Parameter {
@@ -79,7 +79,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         },
         Parameter {
             name: "cache",
-            default: "`true`",
+            default: "`install`'s value",
             meaning: "cache the package manager's downloads",
         },
         Parameter {
@@ -131,8 +131,8 @@ struct Params {
     only_groups: Vec<String>,
     #[serde(default)]
     requirements: Option<Vec<String>>,
-    #[serde(default = "yes")]
-    cache: bool,
+    #[serde(default)]
+    cache: Option<bool>,
     #[serde(default = "dot")]
     path: String,
     #[serde(default)]
@@ -184,10 +184,17 @@ fn load_python(params: &Mapping, context: &Context) -> Result<Python> {
     let params: Params = parse_params(params)?;
     let path = module_path(&params.path, root)?;
     let version = version::python(root, &path, params.version.as_deref())?;
-    let manager = version::manager(root, &path, params.package_manager.as_deref())?;
-    if params.cache && !params.install {
+    let manager = version::manager(
+        root,
+        &path,
+        params.package_manager.as_deref(),
+        params.install,
+    )?;
+    // The cache holds what the install downloads, so a job that installs nothing caches nothing.
+    let cache = params.cache.unwrap_or(params.install);
+    if cache && !params.install {
         bail!(
-            "`cache: true` caches what the install downloads; set `install: true`, or `cache: false`"
+            "`cache: true` caches what the install downloads; set `install: true`, or drop `cache`"
         );
     }
     for (name, set) in [
@@ -270,7 +277,7 @@ fn load_python(params: &Mapping, context: &Context) -> Result<Python> {
         all_extras: params.all_extras,
         only_groups: params.only_groups,
         requirements,
-        cache: params.cache,
+        cache,
         save_branch: SaveBranch::parse(params.save_branch.as_deref(), None)?,
         also,
         unhashable,

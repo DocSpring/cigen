@@ -656,7 +656,7 @@ workflows:
 | Parameter         | Default                                                                                                                         | Meaning                                                                                                |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `version`         | what `.python-version` in `path` or the nearest folder above it says, else `requires-python` in `pyproject.toml`, else an error | a Python version (`3.12`, `3.12.8`) or a PEP 440 specifier (`>=3.12`)                                  |
-| `package_manager` | `uv` with a `uv.lock` in `path`, else `pip` with a `requirements.txt`                                                           | `uv` or `pip`                                                                                          |
+| `package_manager` | `uv` with a `uv.lock` in `path`, else `pip` with a `requirements.txt` or with `install: false`                                  | `uv` or `pip`                                                                                          |
 | `uv_version`      | `required-version` in the nearest `uv.toml` or `[tool.uv]`, else `latest`                                                       | the uv version (`0.13.13`, `0.13.x`, `>=0.13`, `latest`)                                               |
 | `install`         | `true`                                                                                                                          | install the dependencies                                                                               |
 | `groups`          | `[]`                                                                                                                            | with uv, dependency groups to install too (`--group`), such as `[test]`                                |
@@ -665,9 +665,12 @@ workflows:
 | `all_extras`      | `false`                                                                                                                         | with uv, install every optional dependency (`--all-extras`); not with `extras`                         |
 | `only_groups`     | `[]`                                                                                                                            | with uv, install only these dependency groups, without the project (`--only-group`); not with `groups` |
 | `requirements`    | `[requirements.txt]`                                                                                                            | with pip, the requirements files to install, relative to `path`                                        |
-| `cache`           | `true`                                                                                                                          | cache the package manager's downloads                                                                  |
+| `cache`           | `install`'s value                                                                                                               | cache the package manager's downloads                                                                  |
 | `path`            | `.`                                                                                                                             | the directory holding `pyproject.toml` or the requirements files                                       |
 | `save_branch`     | the repository's default branch                                                                                                 | the only branch that saves the download cache; other branches restore it. `"*"`: every branch saves    |
+
+`install: false` installs Python alone, for a job that runs its own installs (unreleased, on main). It needs no
+`uv.lock` or `requirements.txt` and caches nothing.
 
 It uses `actions/setup-python` and, with uv, `astral-sh/setup-uv`, both pinned to commits. A loose version (`3.12`,
 `>=3.12`, a uv `0.13.x`) is hashed as the newest stable release it takes in, and the job installs that release, so a new

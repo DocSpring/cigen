@@ -31,7 +31,7 @@ jobs:
   `uv pip compile` output). A loose one (`pytest>=8`) makes the job run every time, and the module installs with
   `--no-deps` and runs `pip check`, so a dependency the files leave out fails the job. `pip check` doesn't see an
   extra's dependencies (`requests[socks]` without `PySocks` passes): list them too, as `pip-compile` does.
-- Don't add an install step; set `install: false` and `cache: false` for a job that only needs Python.
+- Don't add an install step; set `install: false` for a job that only needs Python. It needs no lockfile and caches nothing.
 - For a project that isn't at the repository root, set `path:` to its directory.
 - Don't add `pyproject.toml`, `uv.lock`, requirements files or `.python-version` to `inputs`: the module adds them.
   Declare the job's sources.

@@ -132,3 +132,56 @@ fn the_uv_flags_are_refused_with_pip() {
         assert!(refused(params, &dir).contains("for uv"), "{params}");
     }
 }
+
+fn names(steps: &[Step]) -> Vec<String> {
+    steps
+        .iter()
+        .map(|step| match step {
+            Step::Run(run) => run.name.clone().unwrap_or_default(),
+            Step::Uses(uses) => uses.name.clone().unwrap_or_default(),
+            _ => String::new(),
+        })
+        .collect()
+}
+
+/// `install: false` alone installs Python and nothing else, in a project with no lockfile and no
+/// `requirements.txt`, as polars' jobs do before their own `uv pip install` (#869).
+#[test]
+fn install_false_needs_no_lockfile_and_caches_nothing() {
+    let dir = project(&[
+        (".python-version", "3.13\n"),
+        ("pyproject.toml", "[project]\nname = \"demo\"\n"),
+    ]);
+    let params: Mapping = serde_yaml::from_str("{install: false}").unwrap();
+    let python = load_python(&params, &Context::project(dir.path())).unwrap();
+    let resolved = python.resolved();
+    assert_eq!(resolved["cache"], false);
+    assert_eq!(resolved["package_manager"], "pip");
+    assert_eq!(resolved["version"], "3.13");
+    assert!(
+        python
+            .inputs()
+            .iter()
+            .any(|input| input.trim_start_matches('/') == ".python-version"),
+        "{:?}",
+        python.inputs()
+    );
+    assert_eq!(
+        names(&steps("{install: false}", &dir)),
+        ["Set up Python"],
+        "only setup-python: no uv, no cache restore"
+    );
+
+    // A cache needs an install to fill it.
+    assert!(refused("{install: false, cache: true}", &dir).contains("`cache: true`"));
+    // An install still needs a file that says what to install.
+    assert!(refused("{}", &dir).contains("there's no `uv.lock` or `requirements.txt`"));
+}
+
+/// With a `uv.lock`, `install: false` still sets up uv, and caches nothing unless asked.
+#[test]
+fn install_false_with_uv_caches_nothing_by_default() {
+    let dir = project(&[(".python-version", "3.13\n"), ("uv.lock", "version = 1\n")]);
+    let names = names(&steps("{install: false}", &dir));
+    assert_eq!(names, ["Set up Python", "Set up uv"]);
+}

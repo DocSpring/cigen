@@ -32,6 +32,14 @@ pub fn pip_files(params: &str) -> FixtureRepo {
     repo
 }
 
+/// A project with neither a lockfile nor a requirements file: `pyproject.toml` and
+/// `.python-version`, generated.
+pub fn bare_fixture(params: &str) -> FixtureRepo {
+    let repo = project(params);
+    repo.generate();
+    repo
+}
+
 /// The config, `pyproject.toml`, `.python-version` and a source file.
 fn project(params: &str) -> FixtureRepo {
     let repo = FixtureRepo::new();
