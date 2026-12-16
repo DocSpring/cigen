@@ -362,6 +362,14 @@ same script the parent's tag comes from), or from a build argument its steps pas
 Two build jobs that would push one reference (the same `name` and a tag without `{hash}` that comes out the same) are
 an error. `cigen generate` warns when a job runs on one architecture in an image built on the other.
 
+The exception is the same build in two workflows (unreleased, on main). `built_by` stays inside a workflow, so a
+second workflow whose jobs run in the same image needs its own build jobs. They may push the same reference when each
+is the same job as the other workflow's: the whole definition as expanded, with only the id and the workflow
+different. The jobs each one needs and the build of its own image must be the same in turn. Write them with one
+template or Starlark function and a prefix on the ids. Each workflow then builds the image, or finds it already
+pushed, before its own jobs run in it. Any difference (an env var, a step, a build argument, a job one of them needs)
+is still the error: two images under one tag would let a job skip on a pass made with the other image.
+
 If your registry deletes old images while the build job's pass is still recorded, the build skips and the jobs that run
 in its image fail to pull. Run a pipeline with the `skip_cache` parameter set to `true`: every job runs, the build
 included.
