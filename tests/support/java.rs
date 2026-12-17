@@ -26,6 +26,13 @@ pub fn fixture(params: &str) -> FixtureRepo {
 
 /// The project for `provider`, its job in `image`, generated.
 pub fn fixture_for(provider: &str, image: &str, params: &str) -> FixtureRepo {
+    let repo = files_for(provider, image, params);
+    repo.generate();
+    repo
+}
+
+/// The project `fixture_for` generates, not generated.
+pub fn files_for(provider: &str, image: &str, params: &str) -> FixtureRepo {
     let repo = FixtureRepo::new();
     repo.write(".cigen/config.yml", &format!("provider: {provider}\n"))
         .write(
@@ -39,8 +46,7 @@ pub fn fixture_for(provider: &str, image: &str, params: &str) -> FixtureRepo {
         .write("lib/pom.xml", &module_pom("lib"))
         .write("app/pom.xml", &module_pom("app"))
         .write("lib/src/Greeting.txt", "hello from the first lib\n")
-        .write("app/src/App.txt", "app\n")
-        .generate();
+        .write("app/src/App.txt", "app\n");
     repo
 }
 

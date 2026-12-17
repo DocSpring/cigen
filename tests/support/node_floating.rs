@@ -6,6 +6,13 @@ use cigen_mockci::Simulator;
 use std::path::Path;
 
 pub fn fixture(provider: &str, image: &str) -> FixtureRepo {
+    let repo = files(provider, image);
+    repo.generate();
+    repo
+}
+
+/// The project `fixture` generates: Node 22 from `.nvmrc`, not generated.
+pub fn files(provider: &str, image: &str) -> FixtureRepo {
     let repo = FixtureRepo::new();
     repo.write(".cigen/config.yml", &format!("provider: {provider}\n"))
         .write(
@@ -16,8 +23,7 @@ pub fn fixture(provider: &str, image: &str) -> FixtureRepo {
         )
         .write(".nvmrc", "22\n")
         .write("package.json", "{ \"name\": \"demo\" }\n")
-        .write("src/index.js", "export const one = 1;\n")
-        .generate();
+        .write("src/index.js", "export const one = 1;\n");
     repo
 }
 
