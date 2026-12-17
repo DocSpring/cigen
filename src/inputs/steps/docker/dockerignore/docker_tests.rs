@@ -23,6 +23,7 @@ const FILES: &[&str] = &[
     "x/a/b",
     "target/debug/z",
     "dir with space/f",
+    "a/tmp/t",
 ];
 
 /// Every form cigen reads.
@@ -45,6 +46,14 @@ const CASES: &[&str] = &[
     "\u{feff}# comment\n\n  \ntarget\n",
     "dir with space\n",
     "  docs  \n",
+    // `!` exceptions (#901): the last matching pattern decides, and a pattern matches the
+    // directories holding a path too.
+    "*\n!a\n",
+    "*\n!a\na/tmp\n",
+    "docs\n!docs/deep/y.md\n",
+    "!docs/x.md\ndocs\n",
+    "*.md\n!README.md\n",
+    "*\n!a/x\n!src/gen/b.rs\n",
 ];
 
 /// Whether Docker can build here. CI's `docker_ignore` job sets `CIGEN_REQUIRE_DOCKER`, so a

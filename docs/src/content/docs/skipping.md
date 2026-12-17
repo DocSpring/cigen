@@ -1674,7 +1674,8 @@ another variable included. An entry with no reason, or one naming a variable the
 So is `label_env` in a config that generates for GitHub Actions, which doesn't read it yet.
 The variable's name stays in the hash, so adding or renaming it reruns the job once.
 
-A job that skips sends nothing to the service. CircleCI has no `when_skipped` stand-in yet to report the skip.
+A job that skips sends nothing to the service. To report the skip, give the job a
+[`when_skipped`](/docs/jobs/#when_skipped) stand-in.
 
 ### An HTTP pass store on CircleCI
 

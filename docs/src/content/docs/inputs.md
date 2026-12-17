@@ -389,9 +389,11 @@ On top of the job's `inputs`, a job's hash covers:
   the step's or the job's `env` with no other value of it in the job. A plain `docker build` may run on either
   builder, so a file counts unless both readings leave it out. To narrow by the Dockerfile's own file, use
   `docker buildx build` or set `DOCKER_BUILDKIT=1`. The ignore file and
-  the Dockerfile always count. cigen reads plain paths, `*`, `?`, a `**` that is a whole path segment, `#` comment
-  lines and blank lines. If the file holds anything else, the whole context counts, as it does with no ignore file: a
-  `!` exception, a character class (`[…]`), a `\` escape, `..`, or a `#` after spaces. So does a build with more than
+  the Dockerfile always count. cigen reads plain paths, `*`, `?`, a `**` that is a whole path segment, `!` exceptions,
+  `#` comment lines and blank lines. As in Docker, a pattern matches a file or any folder holding the file, and the last
+  pattern that matches decides, so `*` followed by `!app` leaves in only `app`. If the file holds anything else, the
+  whole context counts, as it does with no ignore file: a character class (`[…]`), a `\` escape, `..`, a `#` after
+  spaces, or a `!` that isn't the first character of its line. So does a build with more than
   one context or Dockerfile. `cigen explain` names the ignore file that narrowed each context, or the line it didn't
   read. cigen refuses the step when it can't read the build: a context or Dockerfile that is a variable, an
   expression, a glob, a URL or Git remote (`github.com/…`, `git@…`, a `#ref`), out of the project, or a context that
