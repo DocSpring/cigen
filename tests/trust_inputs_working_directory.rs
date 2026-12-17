@@ -124,6 +124,11 @@ fn a_hash_that_starts_no_comment_keeps_the_directory_after_it() {
         "echo ${x#y} pkg",
         "echo $# pkg",
         "cat <<EOF > list\n# pkg\nEOF",
+        "echo $'a # b' pkg",
+        "echo $\"a # b\" pkg",
+        "echo `echo hi #x` pkg",
+        "echo \"$(echo \"a # b\")\" pkg",
+        "echo $(( 16#ff )) pkg",
     ] {
         let script = format!("{named}\n{REFUSED}");
         assert_eq!(

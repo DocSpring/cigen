@@ -50,12 +50,33 @@ fn stripped(text: &str) -> Option<String> {
                 word_start = false;
             }
             '$' => {
-                let end = match chars.get(at + 1) {
-                    Some('{') => closing_brace(&chars, at + 2)?,
+                let end = match (chars.get(at + 1), chars.get(at + 2)) {
+                    (Some('{'), _) => closing_brace(&chars, at + 2)?,
+                    // `$'a\'b'`: a quote whose backslashes escape, `\'` included.
+                    (Some('\''), _) => closing_ansi_quote(&chars, at + 2)?,
+                    (Some('"'), _) => closing_double_quote(&chars, at + 2)?,
+                    // Arithmetic, where `#` is a base (`16#ff`), never a comment.
+                    (Some('('), Some('(')) => closing_arithmetic(&chars, at + 3, '(', ')')?,
+                    (Some('['), _) => closing_arithmetic(&chars, at + 2, '[', ']')?,
                     // `$#`, `$$`, `$?` and the rest: a parameter, never a comment.
-                    Some(next) if !next.is_whitespace() && *next != '(' => at + 1,
+                    (Some(next), _) if !next.is_whitespace() && *next != '(' => at + 1,
                     _ => at,
                 };
+                out.extend(&chars[at..=end]);
+                at = end + 1;
+                word_start = false;
+            }
+            // An arithmetic command, `(( x = 16#ff ))`: copied whole, as `$((` is.
+            '(' if chars.get(at + 1) == Some(&'(') => {
+                let end = closing_arithmetic(&chars, at + 2, '(', ')')?;
+                out.extend(&chars[at..=end]);
+                at = end + 1;
+                word_start = false;
+            }
+            // A command substitution in backticks ends at the next backtick, comment or not:
+            // copied whole.
+            '`' => {
+                let end = closing_backtick(&chars, at + 1)?;
                 out.extend(&chars[at..=end]);
                 at = end + 1;
                 word_start = false;
@@ -80,7 +101,7 @@ fn stripped(text: &str) -> Option<String> {
                 at = end;
                 word_start = false;
             }
-            c if c.is_whitespace() || ";&|()<>`".contains(c) => {
+            c if c.is_whitespace() || ";&|()<>".contains(c) => {
                 out.push(c);
                 at += 1;
                 word_start = true;
@@ -100,15 +121,112 @@ fn find(chars: &[char], from: usize, end: impl Fn(char) -> bool) -> Option<usize
     (from..chars.len()).find(|&at| end(chars[at]))
 }
 
-/// Where the double-quoted string starting at `from` ends: its closing `"`.
+/// Where the double-quoted string starting at `from` ends: its closing `"`, past the
+/// substitutions inside it, which may hold quotes of their own (`"$(echo "a")"`).
 fn closing_double_quote(chars: &[char], from: usize) -> Option<usize> {
     let mut at = from;
     while at < chars.len() {
         match chars[at] {
-            '\\' => at += 2,
+            '\\' => at += 1,
             '"' => return Some(at),
+            '`' => at = closing_backtick(chars, at + 1)?,
+            '$' => match chars.get(at + 1) {
+                Some('{') => at = closing_brace(chars, at + 2)?,
+                Some('(') if chars.get(at + 2) == Some(&'(') => {
+                    at = closing_arithmetic(chars, at + 3, '(', ')')?;
+                }
+                Some('(') => at = closing_substitution(chars, at + 2)?,
+                _ => {}
+            },
+            _ => {}
+        }
+        at += 1;
+    }
+    None
+}
+
+/// Where the `$'` quote whose body starts at `from` ends: its closing `'`, past `\'`.
+fn closing_ansi_quote(chars: &[char], from: usize) -> Option<usize> {
+    let mut at = from;
+    while at < chars.len() {
+        match chars[at] {
+            '\\' => at += 2,
+            '\'' => return Some(at),
             _ => at += 1,
         }
+    }
+    None
+}
+
+/// Where the backtick substitution whose body starts at `from` ends: the next backtick a
+/// backslash doesn't escape.
+fn closing_backtick(chars: &[char], from: usize) -> Option<usize> {
+    let mut at = from;
+    while at < chars.len() {
+        match chars[at] {
+            '\\' => at += 2,
+            '`' => return Some(at),
+            _ => at += 1,
+        }
+    }
+    None
+}
+
+/// Where the arithmetic whose body starts at `from` ends: the `close` that closes it, twice for
+/// `((`, counting `open` and `close` inside.
+fn closing_arithmetic(chars: &[char], from: usize, open: char, close: char) -> Option<usize> {
+    let needed = if open == '(' { 2 } else { 1 };
+    let mut depth = 0usize;
+    let mut at = from;
+    while at < chars.len() {
+        let c = chars[at];
+        if c == open {
+            depth += 1;
+        } else if c == close {
+            if depth == 0 {
+                if needed == 1 {
+                    return Some(at);
+                }
+                return (chars.get(at + 1) == Some(&close)).then_some(at + 1);
+            }
+            depth -= 1;
+        }
+        at += 1;
+    }
+    None
+}
+
+/// Where the `$(` substitution whose body starts at `from` ends: its closing `)`, past quotes,
+/// nested substitutions and the comments inside it. A `case` inside (whose patterns end in `)`)
+/// leaves the reading unsure.
+fn closing_substitution(chars: &[char], from: usize) -> Option<usize> {
+    let mut depth = 1;
+    let mut at = from;
+    let mut word_start = true;
+    while at < chars.len() {
+        let c = chars[at];
+        match c {
+            '\\' => at += 1,
+            '\'' => at = find(chars, at + 1, |c| c == '\'')?,
+            '"' => at = closing_double_quote(chars, at + 1)?,
+            '`' => at = closing_backtick(chars, at + 1)?,
+            '#' if word_start => {
+                at = find(chars, at, |c| c == '\n')?;
+                word_start = true;
+                continue;
+            }
+            'c' if word_start && chars[at..].starts_with(&['c', 'a', 's', 'e']) => return None,
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            _ => {}
+        }
+        word_start = c.is_whitespace() || ";&|()<>".contains(c);
+        at += 1;
     }
     None
 }
@@ -231,6 +349,15 @@ mod tests {
             "x=#a pkg",
             "cat <<EOF\n# pkg\nEOF\necho z",
             "cat <<-'EOF'\n\t# pkg\n\tEOF\necho z",
+            "echo $'a # b' pkg",
+            "echo $'a\\' # b' pkg",
+            "echo $\"a # b\" pkg",
+            "echo `echo hi #x` pkg",
+            "echo \"$(echo \"a # b\")\" pkg",
+            "echo \"`echo \\\"a # b\\\"`\" pkg",
+            "echo $(( 16#ff )) pkg",
+            "(( x = 2 #c\n)) pkg",
+            "echo $[ 2 #c ] pkg",
         ] {
             assert_eq!(strip(text), text, "{text:?}");
         }
@@ -243,6 +370,9 @@ mod tests {
             "echo \"open # pkg",
             "echo ${open # pkg",
             "cat <<EOF\n# pkg\n",
+            "echo `open # pkg",
+            "echo \"$(case x in a) b;; esac) # pkg\"",
+            "echo $(( 1 # pkg",
         ] {
             assert_eq!(strip(text), text, "{text:?}");
         }
