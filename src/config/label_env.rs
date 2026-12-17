@@ -3,6 +3,7 @@
 //! (`hashing::hasher::job_json`, and the CircleCI provider's pipeline-value scan), so an entry
 //! that names no variable of the job's `env:`, or gives no reason, is an error: the first would
 //! label nothing, and the second would drop a value from the hash with no one vouching for it.
+//! Only CircleCI reads it so far: a config that generates for GitHub Actions refuses it.
 
 use super::code::ErrorCode;
 use super::error::ConfigError;
@@ -16,6 +17,18 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
     let mut errors = Vec::new();
     for (id, job) in &config.jobs {
         let workflow = job.workflow.as_deref().unwrap_or_default();
+        if !job.label_env.is_empty() && config.providers.iter().any(|provider| provider == "github")
+        {
+            errors.push(
+                ConfigError::new(
+                    ErrorCode::InvalidValue,
+                    format!("job `{id}` has `label_env`, which only CircleCI supports so far, and this config generates for GitHub Actions"),
+                )
+                .at(&["workflows", workflow, "jobs", id, KEY])
+                .suggest("Remove `label_env`, or generate this config for CircleCI only."),
+            );
+            continue;
+        }
         for (name, reason) in &job.label_env {
             let at = ["workflows", workflow, "jobs", id, KEY, name];
             if !job.env.contains_key(name) {
@@ -76,6 +89,23 @@ mod tests {
             assert!(
                 errors.contains("gives `NONCE` no reason"),
                 "{reason}: {errors}"
+            );
+        }
+    }
+
+    #[test]
+    fn github_refuses_it() {
+        for providers in ["github", "[circleci, github]"] {
+            let yaml = format!(
+                "provider: {providers}\nworkflows:\n  ci:\n    jobs:\n      test:\n        inputs: ['src/**']\n        env: {{ NONCE: x }}\n        label_env: {{ NONCE: a label }}\n        steps:\n          - run: make\n"
+            );
+            let errors = match crate::config::from_str(&yaml) {
+                Ok(_) => String::new(),
+                Err(errors) => errors.to_string(),
+            };
+            assert!(
+                errors.contains("only CircleCI supports so far"),
+                "{providers}: {errors}"
             );
         }
     }

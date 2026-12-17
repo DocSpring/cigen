@@ -188,7 +188,7 @@ pub struct Job {
     /// The job's `env` variables whose values only label its output (a results service's build
     /// nonce), each with the reason: the variable's name, then why the job's work never reads the
     /// value. Their values leave the job's hash, so a `<< pipeline.id >>` there doesn't stop the
-    /// job skipping. Everything else in the job still counts as before
+    /// job skipping. Everything else in the job still counts as before. CircleCI only, so far
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(with = "BTreeMap<String, String>")]
     pub label_env: BTreeMap<String, serde_yaml::Value>,

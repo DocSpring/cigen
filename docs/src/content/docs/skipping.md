@@ -1671,6 +1671,7 @@ The variable's value leaves the job's hash, and the job skips on its pass again.
 `trust_inputs`: if a step's result does depend on the value, a pass with one value skips a run with another. Only the
 listed variables change. A pipeline value anywhere else in the job counts as before, the same value in a step or
 another variable included. An entry with no reason, or one naming a variable the job's `env` doesn't set, is an error.
+So is `label_env` in a config that generates for GitHub Actions, which doesn't read it yet.
 The variable's name stays in the hash, so adding or renaming it reruns the job once.
 
 A job that skips sends nothing to the service. CircleCI has no `when_skipped` stand-in yet to report the skip.
