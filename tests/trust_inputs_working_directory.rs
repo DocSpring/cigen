@@ -97,13 +97,14 @@ fn such_a_step_at_the_root_or_that_may_move_hashes_every_directory_it_may_be_in(
 /// A refused line, so the step is read as trusted rather than followed.
 const REFUSED: &str = "printf 'export M=%q\\n' \"$M\" >> \"$BASH_ENV\"";
 
-/// A comment's punctuation isn't a word of the step: `(first line only).` splits to `.` in the
+/// A comment's or a message's punctuation isn't a word of the step: `(first line only).` splits to `.` in the
 /// raw text, and that once made every tracked file an input of a trusted step at the root.
 #[test]
 fn a_period_in_a_trusted_steps_comment_names_no_directory() {
     for comment in [
         "# Write it (first line only).",
         "echo m # (first line only).",
+        "echo \"the cache has $n checkout(s).\"",
     ] {
         let script = format!("{comment}\n{REFUSED}");
         assert_eq!(

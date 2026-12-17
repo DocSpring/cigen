@@ -19,6 +19,33 @@ pub(super) fn strip(text: &str) -> Cow<'_, str> {
     }
 }
 
+/// `text` with each `.` that ends a sentence after a parenthesis (`checkout(s).`, `(only).`) made
+/// a space. Split on its punctuation, such prose leaves the word `.`, the step's own directory.
+/// bash never reads a `.` right after `)` as a word of its own: `(cmd).` doesn't parse, and in a
+/// string (`"$(cmd)."`) the `.` is part of a longer word.
+pub(super) fn sentence_periods(text: &str) -> Cow<'_, str> {
+    let chars: Vec<char> = text.chars().collect();
+    let ends = |at: usize| {
+        chars
+            .get(at)
+            .is_none_or(|c| c.is_whitespace() || "\"'`;|&)".contains(*c))
+    };
+    let mut out: Option<String> = None;
+    for (at, c) in chars.iter().enumerate() {
+        let period = *c == '.' && at > 0 && chars[at - 1] == ')' && ends(at + 1);
+        if period && out.is_none() {
+            out = Some(chars[..at].iter().collect());
+        }
+        if let Some(out) = &mut out {
+            out.push(if period { ' ' } else { *c });
+        }
+    }
+    match out {
+        Some(out) => Cow::Owned(out),
+        None => Cow::Borrowed(text),
+    }
+}
+
 fn stripped(text: &str) -> Option<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
@@ -241,6 +268,14 @@ fn closing_brace(chars: &[char], from: usize) -> Option<usize> {
             '\\' => at += 1,
             '\'' => at = find(chars, at + 1, |c| c == '\'')?,
             '"' => at = closing_double_quote(chars, at + 1)?,
+            // A substitution in a default (`${x:-$(echo })}`) may hold a `}` of its own.
+            '`' => at = closing_backtick(chars, at + 1)?,
+            '$' if chars.get(at + 1) == Some(&'(') => {
+                at = match chars.get(at + 2) {
+                    Some('(') => closing_arithmetic(chars, at + 3, '(', ')')?,
+                    _ => closing_substitution(chars, at + 2)?,
+                };
+            }
             '{' => depth += 1,
             '}' => {
                 depth -= 1;
@@ -320,7 +355,31 @@ fn body_end(
 
 #[cfg(test)]
 mod tests {
-    use super::strip;
+    use super::{sentence_periods, strip};
+
+    #[test]
+    fn a_period_after_a_parenthesis_is_prose() {
+        let cases = [
+            (
+                "echo \"has $n checkout(s).\"",
+                "echo \"has $n checkout(s) \"",
+            ),
+            ("echo 'gem(s).'", "echo 'gem(s) '"),
+            ("x (only).", "x (only) "),
+        ];
+        for (text, want) in cases {
+            assert_eq!(sentence_periods(text), want, "{text:?}");
+        }
+        for text in [
+            "pip install -e .",
+            "echo \"$(pwd).bak\" .",
+            "git clone . /tmp/src",
+            "cd \"$(dirname \"$0\")/..\"",
+            "echo {.,src}",
+        ] {
+            assert_eq!(sentence_periods(text), text, "{text:?}");
+        }
+    }
 
     #[test]
     fn a_comment_where_bash_starts_one_is_taken_out() {
@@ -358,6 +417,8 @@ mod tests {
             "echo $(( 16#ff )) pkg",
             "(( x = 2 #c\n)) pkg",
             "echo $[ 2 #c ] pkg",
+            "echo ${x:-$(echo }) #a} pkg",
+            "echo ${x:-`echo }` #a} pkg",
         ] {
             assert_eq!(strip(text), text, "{text:?}");
         }
