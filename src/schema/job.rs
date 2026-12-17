@@ -185,6 +185,14 @@ pub struct Job {
     #[schemars(with = "BTreeMap<String, String>")]
     pub trust_inputs: BTreeMap<String, serde_yaml::Value>,
 
+    /// The job's `env` variables whose values only label its output (a results service's build
+    /// nonce), each with the reason: the variable's name, then why the job's work never reads the
+    /// value. Their values leave the job's hash, so a `<< pipeline.id >>` there doesn't stop the
+    /// job skipping. Everything else in the job still counts as before
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(with = "BTreeMap<String, String>")]
+    pub label_env: BTreeMap<String, serde_yaml::Value>,
+
     /// `in_job` takes the job out of its workflow's planner (`skip: planner`), so it checks its
     /// own pass after it starts, as without a planner
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -23,6 +23,7 @@ mod github_keys;
 mod inline_commands;
 mod input_matches;
 pub mod job_triggers;
+mod label_env;
 mod layout;
 mod local_clone;
 mod lower;
