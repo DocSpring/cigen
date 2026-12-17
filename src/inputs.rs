@@ -117,6 +117,9 @@ pub struct Derived {
     /// The project's submodules, relative to the root: those among `files` are hashed by their
     /// pins (`DerivedFile`'s `submodule pin`).
     pub submodules: Vec<String>,
+    /// How each Docker build's context was read: the `.dockerignore` that narrowed it, or why
+    /// its whole context counts (#894). Not hashed: the files are.
+    pub docker_contexts: Vec<String>,
 }
 
 /// How the providers render a top-level service's definition, hashed with it: bumped when one
@@ -237,6 +240,7 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     derived
         .floating
         .extend((walk.images.iter()).map(|reference| images::pin(job_id, reference)));
+    derived.docker_contexts = walk.docker_contexts.iter().cloned().collect();
     let mut files = named.files;
     files.extend(walk.files);
     let step_dirs = walk.dirs;

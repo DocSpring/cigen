@@ -64,6 +64,10 @@ pub struct DerivedInputs {
     /// became of it: trusted (`trust_inputs`), set aside (`strict_inputs: false`) or refused
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub refusals: Vec<crate::inputs::trust::Refusal>,
+    /// How each Docker build's context was read: the `.dockerignore` that narrowed it, or why
+    /// its whole context counts
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub docker_contexts: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]

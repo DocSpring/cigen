@@ -83,4 +83,8 @@ pub(super) fn push(out: &mut String, job: &JobHash, missing: &[MissingLockfile])
     for (note, _) in missing.iter().zip(&noted).filter(|(_, noted)| !**noted) {
         out.push_str(&format!("  note: {}\n", note.note()));
     }
+    // Which `.dockerignore` narrowed each Docker build's context, or why it counts whole (#894).
+    for note in &derived.docker_contexts {
+        out.push_str(&format!("  Docker build: {note}\n"));
+    }
 }

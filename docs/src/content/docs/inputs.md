@@ -382,9 +382,18 @@ On top of the job's `inputs`, a job's hash covers:
   `-f` file are looked up from each directory the step may be in, as other paths are, the step's start included: `cd img && docker build .` hashes the whole project, while
   `docker build img` hashes only `img`. The action's are looked up from
   the workspace: no `context` (the commit's tree) or `.` is the whole project, and `{{defaultContext}}:img` is `img`.
-  cigen doesn't read `.dockerignore`: every file under the context counts, so editing one the build ignores still
-  reruns the job, and a given Dockerfile's own ignore file (`docker/App.Dockerfile.dockerignore`, which BuildKit reads
-  in its place) is hashed too. cigen refuses the step when it can't read the build: a context or Dockerfile that is a variable, an
+  A build's `.dockerignore` narrows its context, so a file it leaves out doesn't rerun the job. BuildKit reads the
+  Dockerfile's own ignore file (`docker/App.Dockerfile.dockerignore` beside `docker/App.Dockerfile`), else the
+  context's. The legacy builder reads only the context's. cigen counts a build as BuildKit when it's
+  `docker buildx build` or `docker/build-push-action`, or when `DOCKER_BUILDKIT=1` comes before the command or is in
+  the step's or the job's `env` with no other value of it in the job. A plain `docker build` may run on either
+  builder, so a file counts unless both readings leave it out. To narrow by the Dockerfile's own file, use
+  `docker buildx build` or set `DOCKER_BUILDKIT=1`. The ignore file and
+  the Dockerfile always count. cigen reads plain paths, `*`, `?`, a `**` that is a whole path segment, `#` comment
+  lines and blank lines. If the file holds anything else, the whole context counts, as it does with no ignore file: a
+  `!` exception, a character class (`[…]`), a `\` escape, `..`, or a `#` after spaces. So does a build with more than
+  one context or Dockerfile. `cigen explain` names the ignore file that narrowed each context, or the line it didn't
+  read. cigen refuses the step when it can't read the build: a context or Dockerfile that is a variable, an
   expression, a glob, a URL or Git remote (`github.com/…`, `git@…`, a `#ref`), out of the project, or a context that
   isn't in the project from any directory the step may be in (one an earlier step makes), `docker buildx bake` (its
   contexts are in a file cigen doesn't read), a named context (`--build-context`, the action's `build-contexts`) that
