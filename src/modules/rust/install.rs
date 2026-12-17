@@ -9,13 +9,15 @@ use super::{Rust, Toolchain};
 use crate::schema::{RunCommand, RunStep, Step};
 use std::collections::BTreeMap;
 
-/// The program a component puts on the toolchain, run with `--version` to check it installed.
-/// A component with none (`rust-src`, `llvm-tools`) isn't checked.
+/// The command a component puts on the toolchain, run with `--version` to check it installed.
+/// A component with none (`rust-src`, `llvm-tools`) isn't checked. Miri's goes through cargo:
+/// `cargo-miri` run by itself exits 1 ("called without RUSTC set"), and `cargo miri --version`
+/// prints the version without setting Miri's sysroot up.
 const TOOLS: &[(&str, &str)] = &[
     ("clippy", "cargo-clippy"),
     ("rustfmt", "rustfmt"),
     ("rust-analyzer", "rust-analyzer"),
-    ("miri", "cargo-miri"),
+    ("miri", "cargo miri"),
 ];
 
 /// The toolchain a toolchain file names, as rustup reports it (`stable-x86_64-unknown-linux-gnu`).
