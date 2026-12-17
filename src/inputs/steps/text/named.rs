@@ -19,14 +19,20 @@ impl Walk<'_> {
         dirs: &BTreeSet<String>,
         script: bool,
     ) {
-        let raw = words(text);
         let shell = tokens.iter().flat_map(|token| words(token));
         // A whole shell word too: a quoted name may hold a space (`"tools/a b.sh"`).
         let whole = tokens.iter().map(String::as_str);
-        let named: BTreeSet<&str> = raw.chain(shell).chain(whole).collect();
+        let spoken: BTreeSet<&str> = shell.chain(whole).collect();
         if let Some(here) = unread {
+            // The directories leave the comments out: one ending `only).` splits to `.`, which
+            // would make every tracked file an input of a step at the root.
+            let uncommented = super::comments::strip(text);
+            let mut named = spoken.clone();
+            named.extend(words(&uncommented));
             self.unread_directories(root, &named, dirs, here);
         }
+        let mut named = spoken;
+        named.extend(words(text));
         // A file the script only reads (`cp .env.test .env.development`) isn't run, so what
         // its text names isn't searched for an environment file write (#775).
         let read = if script {
