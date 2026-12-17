@@ -1632,6 +1632,7 @@ What to know:
             - run: npm test
   ```
 
+- **A pipeline value that only labels output** can leave the job's hash: see [below](#pipeline-values-that-only-label-output).
 - **Each instance of a cigen `matrix:` job** skips on its own, as on GitHub Actions: its hash step and the setup job
   both hash it with its entry (`cigen hash --matrix`), so changing one entry's value or inputs reruns only that
   instance. A job that needs the matrix job reruns when any instance does, and keeps every instance it needs.
@@ -1641,6 +1642,39 @@ What to know:
   different: if the setup job can't download the release or its checksum doesn't match, the setup job fails, nothing
   continues, and the gate never reports, so the required check waits until you rerun the pipeline. Every job installs
   the same release to hash itself, so continuing without it would only fail later.
+
+### Pipeline values that only label output
+
+Some jobs pass a pipeline value only as a label for where their results go. A visual test job might send its
+screenshots to a review service under `<< pipeline.id >>`, so that a rerun of the failed jobs adds to the first run's
+build. The tests never read it, but the value differs in every pipeline, so the job would never skip. List such a
+variable under the job's `label_env`, with the reason:
+
+```yaml
+# cigen.yml
+provider: circleci
+workflows:
+  ci:
+    jobs:
+      visual_tests:
+        image: cimg/node:current
+        inputs: ['src/**']
+        env:
+          RESULTS_NONCE: << pipeline.id >>
+        label_env:
+          RESULTS_NONCE: the review service's build nonce; the tests never read it
+        steps:
+          - run: npm run test:visual
+```
+
+The variable's value leaves the job's hash, and the job skips on its pass again. You vouch for the reason, as with
+`trust_inputs`: if a step's result does depend on the value, a pass with one value skips a run with another. Only the
+listed variables change. A pipeline value anywhere else in the job counts as before, the same value in a step or
+another variable included. An entry with no reason, or one naming a variable the job's `env` doesn't set, is an error.
+So is `label_env` in a config that generates for GitHub Actions, which doesn't read it yet.
+The variable's name stays in the hash, so adding or renaming it reruns the job once.
+
+A job that skips sends nothing to the service. CircleCI has no `when_skipped` stand-in yet to report the skip.
 
 ### An HTTP pass store on CircleCI
 

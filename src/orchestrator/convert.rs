@@ -271,6 +271,7 @@ fn job_to_proto(
         after_finished: job.after_finished,
         placement: job.placed.clone().unwrap_or_default(),
         when_placed: job.when_placed.clone(),
+        label_env: job.label_env.keys().cloned().collect(),
         artifacts: job
             .artifacts
             .iter()
