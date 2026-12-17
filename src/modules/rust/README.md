@@ -92,7 +92,7 @@ a toolchain file it runs `rustup toolchain install`, then `rustup update --no-se
 rustup can fail on a runner image that already holds part of the toolchain ("detected conflict:
 'bin/cargo-clippy'"), or finish with a tool missing ("'cargo' is not installed for the toolchain"). So after
 installing, the step runs `rustc`, `cargo` and the tools of the components the job asked for (`cargo-clippy`,
-`rustfmt`, `rust-analyzer`, `cargo-miri`) through `rustup run`. If the install or a tool fails, it prints a warning,
+`rustfmt`, `rust-analyzer`, `cargo miri`) through `rustup run`. If the install or a tool fails, it prints a warning,
 uninstalls the toolchain, and installs it once more. When the uninstall fails too, it removes the toolchain's directory
 under `toolchains/`, never for a name that starts with `.` or holds a `/` (the module refuses such a `toolchain:`). If
 the second attempt fails as well, the step fails with "<toolchain> still isn't installed whole after a second
