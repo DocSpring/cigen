@@ -158,7 +158,7 @@ Everything the estimate assumes, and which way each assumption moves the number:
   modelled, and in CI they can also reuse the branch's passes, so replay **understates** the skips on pull requests.
 - **One provider at a time.** A config with a GitHub provider is replayed as GitHub runs it, and only its GitHub
   workflows count. A CircleCI-only config is replayed as its setup job continues the pipeline (see
-  [CircleCI](#circleci), unreleased, on `main`).
+  [CircleCI](#circleci)).
 - **A GitHub `strategy.matrix` job counts one run per entry**, worked out as GitHub does from its dimensions, `include`
   and `exclude`. In CI each entry has its own hash and skips on its own, but every entry hashes the same inputs, so with
   every run passing they skip or run together. A matrix built from an expression (`${{ fromJSON(...) }}`) can't be
