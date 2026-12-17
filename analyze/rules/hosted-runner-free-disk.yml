@@ -12,6 +12,8 @@ scope: step
 # Fires on `jlumbroso/free-disk-space` in a job that may run on one of GitHub's standard hosted Linux labels
 # (`ubuntu-latest`, `ubuntu-24.04`, `ubuntu-24.04-arm` and the like), read through `${{ matrix.<key> }}`. Quiet on
 # self-hosted runners and on larger runners, whose labels are the owner's own names: either can have far less disk.
+# A runner named by several labels (`[self-hosted, ubuntu-latest]`) or by a `group:`/`labels:` mapping is one
+# `runner_labels` entry that the anchored pattern never matches: self-hosted machines often carry hosted-style labels.
 when: step.action == "jlumbroso/free-disk-space"
 fires: >-
   job.runner_labels.exists(label, label.matches("^ubuntu-(latest|[0-9]+\\.04)(-arm)?$"))
