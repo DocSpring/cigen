@@ -96,7 +96,8 @@ Options:
   -c, --config <CONFIG>        A cigen.yml or .cigen/ to apply to every commit, in place of each commit's own config. Use it to try cigen on a project whose history has no cigen config
       --repo <REPO>            The git repository to replay [default: .]
       --workflow <NAME>        Replay only this workflow (repeatable), whatever its triggers. By default replay counts the workflows whose `on` runs them on every push to the replayed branch
-      --no-expiry              Never expire a pass. By default a pass expires after 7 days unused, as GitHub's cache evicts it
+      --no-expiry              Never expire a pass. By default a pass expires after 7 days unused, as GitHub's cache evicts it, or 15 days after it's saved, as CircleCI's cache keeps it
+      --expiry-days <DAYS>     Days a pass lasts, in place of the provider's default (7 idle days on GitHub, 15 days from the save on CircleCI, where an organization can set fewer)
       --durations <FILE>       A JSON file of average minutes per job (`{"test": 12.5}`), to estimate minutes saved
       --no-resolve             Treat floating Rust toolchains (`stable`, `nightly`, `1.80`) as never changing, for replaying offline. By default each resolves as of the commit's date from static.rust-lang.org, as CI resolves it when hashing. Overstates skips
       --assume-fixed-images    Treat image tags (`rust:latest`, `postgres:17`) and actions by tag or branch (`actions/setup-node@v4`) as never changing, for an upper bound. By default a job with one counts as running on every commit: no registry or server keeps where a tag pointed, so replay can't know when it moved. Overstates skips

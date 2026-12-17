@@ -12,9 +12,12 @@ impl Report {
             out,
             "cigen replay: an estimate from git history, not a measurement."
         );
-        let expiry = match model.expiry_days {
-            Some(days) => format!("a pass expires after {days} days unused (by commit date)"),
-            None => "passes never expire".to_string(),
+        let expiry = match (model.expiry_days, model.provider) {
+            (Some(days), "circleci") => {
+                format!("a pass expires {days} days after it's saved (by commit date)")
+            }
+            (Some(days), _) => format!("a pass expires after {days} days unused (by commit date)"),
+            (None, _) => "passes never expire".to_string(),
         };
         let _ = writeln!(
             out,
@@ -31,9 +34,10 @@ impl Report {
         };
         let _ = writeln!(out, "Config: {config}");
         let workflows = model.workflows.as_ref().map_or_else(
-            || {
-                "every one that runs on each push to the branch (use --workflow to choose)"
-                    .to_string()
+            || match model.provider {
+                "circleci" => "the CircleCI pipeline, as its setup job continues it".to_string(),
+                _ => "every one that runs on each push to the branch (use --workflow to choose)"
+                    .to_string(),
             },
             |w| w.join(", "),
         );

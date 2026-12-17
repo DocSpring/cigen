@@ -1,7 +1,7 @@
 use super::report::{OutputFormat, print_json};
 use anyhow::{Context, Result, bail};
-use cigen::replay::{GITHUB_EXPIRY_DAYS, Options, Range, replay};
-use clap::Args;
+use cigen::replay::{CircleciCommands, Expiry, HashedJob, Options, Range, replay};
+use clap::{Args, Parser};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -33,9 +33,14 @@ pub struct ReplayArgs {
     pub workflows: Vec<String>,
 
     /// Never expire a pass. By default a pass expires after 7 days unused, as GitHub's cache
-    /// evicts it
-    #[arg(long)]
+    /// evicts it, or 15 days after it's saved, as CircleCI's cache keeps it
+    #[arg(long, conflicts_with = "expiry_days")]
     pub no_expiry: bool,
+
+    /// Days a pass lasts, in place of the provider's default (7 idle days on GitHub, 15 days
+    /// from the save on CircleCI, where an organization can set fewer)
+    #[arg(long, value_name = "DAYS")]
+    pub expiry_days: Option<u64>,
 
     /// A JSON file of average minutes per job (`{"test": 12.5}`), to estimate minutes saved
     #[arg(long, value_name = "FILE")]
@@ -91,13 +96,18 @@ pub fn replay_command(args: ReplayArgs) -> Result<()> {
         repo: args.repo,
         range,
         config: args.config.map(absolute).transpose()?,
-        expiry_days: (!args.no_expiry).then_some(GITHUB_EXPIRY_DAYS),
+        expiry: match (args.no_expiry, args.expiry_days) {
+            (true, _) => Expiry::Never,
+            (false, Some(days)) => Expiry::Days(days),
+            (false, None) => Expiry::Default,
+        },
         workflows: args.workflows,
         durations,
         resolve_channels: !args.no_resolve,
         assume_fixed_images: args.assume_fixed_images,
         assume_fixed_commands: args.assume_fixed_commands,
         records: args.records,
+        circleci: Some(std::sync::Arc::new(SetupCommands)),
     };
     eprintln!("Replaying history (an estimate; see `cigen replay --help`)...");
     let report = replay(&options)?;
@@ -115,6 +125,55 @@ pub fn replay_command(args: ReplayArgs) -> Result<()> {
         std::process::exit(130);
     }
     Ok(())
+}
+
+/// The setup job's commands, run in this process for a CircleCI replay, without their progress
+/// lines.
+struct SetupCommands;
+
+#[derive(Parser)]
+struct Plan {
+    #[command(flatten)]
+    args: super::PlanArgs,
+}
+
+#[derive(Parser)]
+struct Flags {
+    #[command(flatten)]
+    args: super::FlagsArgs,
+}
+
+impl CircleciCommands for SetupCommands {
+    fn generate(&self, config: &Path, root: &Path, out: &Path) -> Result<()> {
+        super::generate::generate_quietly(config, root, out)
+    }
+
+    fn hash(&self, args: &[String]) -> Result<Vec<HashedJob>> {
+        let plan =
+            Plan::try_parse_from(std::iter::once("plan").chain(args.iter().map(String::as_str)))?
+                .args;
+        let Some(dir) = plan.hash_dir.clone() else {
+            bail!("the setup job's hash line has no `--hash-dir`");
+        };
+        super::say::quietly(|| super::plan::write_hashes(&plan, &dir))
+    }
+
+    fn flags(&self, args: &[String]) -> Result<()> {
+        let flags =
+            Flags::try_parse_from(std::iter::once("flags").chain(args.iter().map(String::as_str)))?
+                .args;
+        super::say::quietly(|| super::flags_command(flags))
+    }
+
+    fn plan(&self, args: &[String]) -> Result<()> {
+        let plan =
+            Plan::try_parse_from(std::iter::once("plan").chain(args.iter().map(String::as_str)))?
+                .args;
+        if plan.circleci_continue.is_none() {
+            bail!("the setup job's plan line has no `--circleci-continue`");
+        }
+        super::say::quietly(|| super::plan_command(plan))
+    }
 }
 
 /// The config is read outside the worktree, so a relative path is resolved here, once.

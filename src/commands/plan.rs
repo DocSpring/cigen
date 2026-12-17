@@ -211,7 +211,7 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
     if args.jobs.is_empty() {
         bail!("`--hash-dir` needs at least one `--job <id>`");
     }
-    write_hashes(&args, dir)
+    write_hashes(&args, dir).map(|_| ())
 }
 
 /// A `--job`: the name it runs as (its hash file's name), its config id, its modules digest and
@@ -259,7 +259,8 @@ fn matrix_entries(args: &PlanArgs, jobs: &[PlannedJob]) -> Result<BTreeMap<Strin
     Ok(entries)
 }
 
-fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
+/// Writes each `--job`'s hash to `dir`, and says what each rests on (for `cigen replay`).
+pub(crate) fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<Vec<cigen::replay::HashedJob>> {
     let jobs: Vec<PlannedJob> = args.jobs.iter().map(|job| parse_job(job)).collect();
     let mut entries = matrix_entries(args, &jobs)?;
     let pipeline = args.pipeline.parse()?;
@@ -304,19 +305,37 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
                 jobs.iter().map(|_| None).collect()
             }
         };
+    let mut hashed = Vec::new();
     // Each job on its own: one that can't be hashed or written runs, and the rest still plan.
     for ((job, hash), planned) in jobs.into_iter().zip(hashes).zip(&to_hash) {
         let id = job.name;
         let value = match hash {
             // The config didn't load, which the warning above said once for every job.
-            None => super::unplanned::value(Some(super::unplanned::Reason::ConfigDidntLoad)),
+            None => {
+                hashed.push(cigen::replay::HashedJob {
+                    name: id.clone(),
+                    hash: Err("the config didn't load".to_string()),
+                    tags: Vec::new(),
+                    used_once: None,
+                });
+                super::unplanned::value(Some(super::unplanned::Reason::ConfigDidntLoad))
+            }
             Some(Ok(job_hash)) => {
+                hashed.push(cigen::replay::HashedJob {
+                    name: id.clone(),
+                    hash: Ok(job_hash.hash.clone()),
+                    tags: (job_hash.image_tags.iter())
+                        .chain(&job_hash.action_tags)
+                        .cloned()
+                        .collect(),
+                    used_once: job_hash.used_once.first().cloned(),
+                });
                 if job_hash.runs_matrix && planned.matrix_entry.is_none() {
                     eprintln!(
                         "warning: job `{id}` runs a matrix, and `cigen plan` got no `--matrix {id}=...`: its hash is the job's, which matches no entry's (`cigen hash --matrix`), so no pass will match it"
                     );
                 }
-                println!("{id} {}", job_hash.hash);
+                say!("{id} {}", job_hash.hash);
                 // The manifests its Rust channels resolved to, which the continued config
                 // hands the job, so it hashes them without fetching.
                 if !job_hash.rust_channels.is_empty() {
@@ -343,6 +362,12 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
                 job_hash.hash
             }
             Some(Err(error)) => {
+                hashed.push(cigen::replay::HashedJob {
+                    name: id.clone(),
+                    hash: Err(format!("{error:#}")),
+                    tags: Vec::new(),
+                    used_once: None,
+                });
                 eprintln!("warning: cigen plan can't hash job `{id}`, so it runs: {error:#}");
                 super::unplanned::value(Some(super::unplanned::Reason::CantHash))
             }
@@ -355,7 +380,7 @@ fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<()> {
     for line in cigen::hashing::command::command_summary() {
         eprintln!("command input {line}");
     }
-    Ok(())
+    Ok(hashed)
 }
 
 /// Writes `<dir>/<id>`: the hash with no newline, as each job writes its own file

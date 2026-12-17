@@ -142,24 +142,24 @@ pub fn flags_command(args: FlagsArgs) -> Result<()> {
     let by_parameter: BTreeSet<String> = decision.set.intersection(&parameters).cloned().collect();
     let by_subject = decide(&config, &subject, fork, &BTreeSet::new()).set;
     if !by_parameter.is_empty() {
-        println!(
+        say!(
             "cigen flags: the pipeline's parameters set {}",
             list(&by_parameter)
         );
     }
     if by_subject.is_empty() {
-        println!("cigen flags: the commit sets no flag");
+        say!("cigen flags: the commit sets no flag");
     } else {
-        println!("cigen flags: the commit sets {}", list(&by_subject));
+        say!("cigen flags: the commit sets {}", list(&by_subject));
     }
     if !decision.ignored.is_empty() {
-        println!(
+        say!(
             "cigen flags: ignoring {} on a pull request from a fork (`forks: true` allows a flag there)",
             list(&decision.ignored)
         );
     }
     if decision.rerun {
-        println!(
+        say!(
             "cigen flags: every job runs whatever passed before, except those waiting for a flag that isn't set"
         );
     }
@@ -168,7 +168,7 @@ pub fn flags_command(args: FlagsArgs) -> Result<()> {
         .cloned()
         .collect();
     if !by_flag.is_empty() {
-        println!(
+        say!(
             "cigen flags: leaving out {} (waiting for a flag that isn't set)",
             list(&by_flag)
         );
@@ -178,13 +178,13 @@ pub fn flags_command(args: FlagsArgs) -> Result<()> {
             true => "a push to main changes nothing from main",
             false => "their inputs are as they were at the branch's merge base with main",
         };
-        println!(
+        say!(
             "cigen flags: leaving out {} (`changed_from_main`: {why})",
             list(&unchanged.off)
         );
     }
     if !limits.off.is_empty() {
-        println!(
+        say!(
             "cigen flags: leaving out {} (their `triggers:` don't name this pipeline)",
             list(&limits.off)
         );
