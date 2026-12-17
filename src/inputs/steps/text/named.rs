@@ -24,10 +24,16 @@ impl Walk<'_> {
         let whole = tokens.iter().map(String::as_str);
         let spoken: BTreeSet<&str> = shell.chain(whole).collect();
         if let Some(here) = unread {
-            // The directories leave the comments out: one ending `only).` splits to `.`, which
-            // would make every tracked file an input of a step at the root.
-            let uncommented = super::comments::strip(text);
-            let mut named = spoken.clone();
+            // The directories leave the comments and the sentences out: a comment or message
+            // ending `only).` or `checkout(s).` splits to `.`, which would make every tracked
+            // file an input of a step at the root.
+            use super::comments::{sentence_periods, strip};
+            let uncommented = sentence_periods(&strip(text)).into_owned();
+            let prose: Vec<String> = (tokens.iter())
+                .map(|token| sentence_periods(token).into_owned())
+                .collect();
+            let mut named: BTreeSet<&str> = tokens.iter().map(String::as_str).collect();
+            named.extend(prose.iter().flat_map(|token| words(token)));
             named.extend(words(&uncommented));
             self.unread_directories(root, &named, dirs, here);
         }
