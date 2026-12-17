@@ -53,7 +53,7 @@ workflow, and a command that names no test, build, install or deploy, fires when
 fires only on a flag that forces one worker (`--runInBand`, `--maxWorkers=1`,
 `--workers=1`, `-j1`, `--test-threads=1`, pytest's `-n 0`, go test's `-p 1`), never on a default, and gives a prompt:
 some suites run one at a time on purpose, so the agent checks why before removing it.
-`hosted-runner-free-disk` (unreleased, on main) fires on the action in a job that may run on `ubuntu-latest`,
+`hosted-runner-free-disk` fires on the action in a job that may run on `ubuntu-latest`,
 `ubuntu-24.04`, `ubuntu-24.04-arm` or another of GitHub's standard Linux labels, read through `${{ matrix.<key> }}`. In
 December 2026 those runners started with 91 GB free or more, and the action took 108 to 163 seconds to free 31 GB more
 ([measured](https://github.com/cigen-dev/free-disk-probe)). Its prompt has the agent log the job's free space in a

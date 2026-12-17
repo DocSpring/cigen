@@ -2,6 +2,34 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.10.0
+
+### Skipping
+
+- A Docker build's `.dockerignore` narrows its context, so a file the build leaves out no longer reruns the job. cigen
+  reads the file BuildKit uses: the Dockerfile's own (`<Dockerfile>.dockerignore`), else the context's. Only BuildKit
+  reads the Dockerfile's own file, so a plain `docker build` that may run on the legacy builder leaves out only what
+  the context's file leaves out too: use `docker buildx build` or set `DOCKER_BUILDKIT=1`. It reads plain
+  paths, `*`, `?` and `**`. A `!` exception or any other form it doesn't read leaves the whole context counted, as
+  before. `cigen explain` names the ignore file that narrowed each context, or the line it didn't read (#894).
+
+### CircleCI
+
+- `when_skipped:` works on CircleCI. When the setup job skips a job on its pass, it adds the job's stand-in,
+  `cigen_skipped_<job>`, in the job's place, with the job's executor, environment and `context`. A job that waits for
+  the skipped job waits for the stand-in, and the gate checks it. A pipeline whose plan fails, or that runs every job,
+  runs no stand-in (#573).
+- A job's `label_env` lists the `env` variables whose values only label its output, each with a reason. Their values
+  leave the job's hash, so a job that passes `<< pipeline.id >>` to a results service as a build nonce can skip on
+  CircleCI again. A pipeline value anywhere else in the job still counts. GitHub Actions doesn't read it yet, so a
+  config that generates for it refuses `label_env` (#795).
+
+### Commands
+
+- `cigen analyze` has a rule, `hosted-runner-free-disk`, for `jlumbroso/free-disk-space` on GitHub's standard hosted
+  Linux runners. They started with 91 GB free or more in December 2026, and the action took 108 to 163 seconds. The
+  finding asks the agent to measure the job's disk use in a trial run before removing the step.
+
 ## 0.9.0
 
 ### Skipping
