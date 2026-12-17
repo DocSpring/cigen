@@ -32,13 +32,16 @@ pub struct Report {
 
 #[derive(Debug, Serialize)]
 pub struct Model {
+    /// The CI replayed: `github` (its workflows) or `circleci` (its setup job's plan)
+    pub provider: &'static str,
     /// No CI history is read: every run is assumed to pass.
     pub assume_pass: bool,
     /// The history replayed: one branch's first-parent commits.
     pub branch: &'static str,
     /// The branch replayed, when git can name it, for the workflows' trigger filters
     pub replayed_branch: Option<String>,
-    /// Days a pass marker survives unused; `null` with `--no-expiry`.
+    /// Days a pass marker survives: unused on GitHub, from its save on CircleCI; `null` with
+    /// `--no-expiry`.
     pub expiry_days: Option<u64>,
     /// The workflows replayed; `null` means all of them
     pub workflows: Option<Vec<String>>,

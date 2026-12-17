@@ -1,3 +1,5 @@
+#[macro_use]
+mod say;
 mod analyze;
 mod baseline;
 mod check_toolchains;

@@ -3,8 +3,11 @@
 //! job is hashed exactly as `cigen hash --job` hashes it in CI (`crate::hashing`). Only what
 //! generated CI could skip counts: GitHub workflows that run on every push to the branch
 //! (`triggers`), and jobs with a skip flow (`crate::skip_flow`). The skip model is in `model`.
+//! A config that generates for CircleCI and not GitHub is replayed by running its setup job's own
+//! steps on each commit (`circleci`).
 
 mod channels;
+mod circleci;
 mod commit;
 mod configs;
 mod history;
@@ -23,8 +26,9 @@ mod triggers;
 mod trusted;
 mod worktree;
 
+pub use circleci::{CircleciCommands, HashedJob};
 pub use history::Range;
-pub use model::GITHUB_EXPIRY_DAYS;
+pub use model::{CIRCLECI_EXPIRY_DAYS, GITHUB_EXPIRY_DAYS};
 pub use report::Report;
 
 use anyhow::{Result, bail};
@@ -43,8 +47,8 @@ pub struct Options {
     pub range: Range,
     /// A config to apply to every commit, in place of each commit's own
     pub config: Option<PathBuf>,
-    /// Days a pass survives unused; `None` never expires
-    pub expiry_days: Option<u64>,
+    /// How long a pass lasts
+    pub expiry: Expiry,
     /// The workflows to replay; empty means every one that runs on each push
     pub workflows: Vec<String>,
     /// Average minutes per run, by job id
@@ -60,6 +64,27 @@ pub struct Options {
     pub assume_fixed_commands: bool,
     /// A file to write each commit's result to, as a JSON line, as soon as it's replayed
     pub records: Option<PathBuf>,
+    /// The setup job's commands, for a config that generates for CircleCI
+    pub circleci: Option<std::sync::Arc<dyn CircleciCommands>>,
+}
+
+/// How long a pass lasts in the cache that keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Expiry {
+    /// The provider's own: 7 idle days on GitHub, 15 days from the save on CircleCI
+    Default,
+    Days(u64),
+    Never,
+}
+
+impl Expiry {
+    fn days(self, default: u64) -> Option<u64> {
+        match self {
+            Expiry::Default => Some(default),
+            Expiry::Days(days) => Some(days),
+            Expiry::Never => None,
+        }
+    }
 }
 
 /// Set by Ctrl-C or SIGTERM; the replay stops before the next commit and reports what it
@@ -79,10 +104,33 @@ pub fn replay(options: &Options) -> Result<Report> {
     let branch = history::branch(&options.repo, &options.range);
     // Another handler (a second replay in one process) is already in place: keep it.
     let _ = ctrlc::set_handler(|| INTERRUPTED.store(true, Ordering::SeqCst));
+    // The provider to model: the fixed config's, or the project's config as it is now.
+    let current = match &checked {
+        Some(config) => Some(config.providers.clone()),
+        None => match configs::own(&options.repo)? {
+            CommitConfig::Loaded(config) => Some(config.providers.clone()),
+            _ => None,
+        },
+    };
+    if let Some(providers) = &current
+        && !providers.iter().any(|p| p == "github")
+    {
+        if !providers.iter().any(|p| p == "circleci") {
+            bail!(
+                "the config generates for {}, and `cigen replay` models GitHub Actions and \
+                 CircleCI only",
+                providers.join(", ")
+            );
+        }
+        let Some(commands) = &options.circleci else {
+            bail!("this build of cigen can't replay a CircleCI pipeline");
+        };
+        return replay_circleci(options, commands.as_ref(), &commits, branch);
+    }
 
     let worktree = Worktree::new(&options.repo, &first.sha)?;
     let mut state = State {
-        store: PassStore::new(options.expiry_days),
+        store: PassStore::new(options.expiry.days(GITHUB_EXPIRY_DAYS)),
         jobs: BTreeMap::new(),
         seen_workflows: BTreeSet::new(),
         left_out: BTreeMap::new(),
@@ -221,10 +269,11 @@ pub fn replay(options: &Options) -> Result<Report> {
     Ok(Report {
         estimate: true,
         model: Model {
+            provider: "github",
             assume_pass: true,
             branch: "first-parent",
             replayed_branch: branch,
-            expiry_days: options.expiry_days,
+            expiry_days: options.expiry.days(GITHUB_EXPIRY_DAYS),
             workflows: (!options.workflows.is_empty()).then(|| options.workflows.clone()),
             config: options.config.as_ref().map_or_else(
                 || "per-commit".to_string(),
@@ -252,6 +301,73 @@ pub fn replay(options: &Options) -> Result<Report> {
         left_out: state.left_out,
         left_out_jobs: state.left_out_jobs,
         trusted,
+        totals,
+    })
+}
+
+/// Replays a CircleCI pipeline (`circleci`), and reports it as a GitHub replay is reported.
+fn replay_circleci(
+    options: &Options,
+    commands: &dyn CircleciCommands,
+    commits: &[history::Commit],
+    branch: Option<String>,
+) -> Result<Report> {
+    let pushed = circleci::check_branch(branch.as_deref())?;
+    if !options.workflows.is_empty() {
+        bail!("`--workflow` picks GitHub workflows; a CircleCI replay runs the whole pipeline");
+    }
+    let expiry_days = options.expiry.days(CIRCLECI_EXPIRY_DAYS);
+    let mut store = PassStore::saved_once(expiry_days);
+    let mut progress = progress::Progress::new(commits.len(), options.records.as_deref())?;
+    let mut found = circleci::replay(
+        options,
+        commands,
+        commits,
+        pushed,
+        &mut store,
+        &mut progress,
+    )?;
+    let first = commits.first().map(|c| c.time).unwrap_or_default();
+    let mut totals = totals(&mut found.jobs, options.durations.as_ref());
+    totals.trusted_jobs = found.trusted.len() as u64;
+    totals.trusted_steps = found.trusted.values().map(|s| s.len() as u64).sum();
+    let floating = found.floating_seen.clone();
+    let mut notes = notes::circleci(pushed, expiry_days, &found);
+    notes.extend(images::note(options, &found.image_jobs, first));
+    let interrupted = found.interrupted.then_some(Interrupted {
+        after: found.results.len(),
+        of: commits.len(),
+    });
+    Ok(Report {
+        estimate: true,
+        model: Model {
+            provider: "circleci",
+            assume_pass: true,
+            branch: "first-parent",
+            replayed_branch: branch.clone(),
+            expiry_days,
+            workflows: None,
+            config: options.config.as_ref().map_or_else(
+                || "per-commit".to_string(),
+                |path| path.display().to_string(),
+            ),
+            notes,
+            resolve_channels: options.resolve_channels,
+            assume_fixed_images: options.assume_fixed_images,
+            assume_fixed_commands: options.assume_fixed_commands,
+            floating_channels: floating,
+        },
+        range: RangeInfo {
+            from: found.results.first().map(|c| c.sha.clone()),
+            to: found.results.last().map(|c| c.sha.clone()),
+            commits: found.results.len(),
+        },
+        interrupted,
+        commits: found.results,
+        jobs: found.jobs,
+        left_out: BTreeMap::new(),
+        left_out_jobs: BTreeMap::new(),
+        trusted: found.trusted,
         totals,
     })
 }
