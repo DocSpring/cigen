@@ -19,32 +19,14 @@ pub(super) fn strip(text: &str) -> Cow<'_, str> {
     }
 }
 
-/// `text` with each `.` that ends a sentence after a parenthesis (`checkout(s).`, `(only).`) made
-/// a space. Split on its punctuation, such prose leaves the word `.`, the step's own directory.
-/// bash never reads a `.` right after `)` as a word of its own: `(cmd).` doesn't parse, and in a
-/// string (`"$(cmd)."`) the `.` is part of a longer word.
-pub(super) fn sentence_periods(text: &str) -> Cow<'_, str> {
-    let chars: Vec<char> = text.chars().collect();
-    let ends = |at: usize| {
-        chars
-            .get(at)
-            .is_none_or(|c| c.is_whitespace() || "\"'`;|&)".contains(*c))
-    };
-    let mut out: Option<String> = None;
-    for (at, c) in chars.iter().enumerate() {
-        let period = *c == '.' && at > 0 && chars[at - 1] == ')' && ends(at + 1);
-        if period && out.is_none() {
-            out = Some(chars[..at].iter().collect());
-        }
-        if let Some(out) = &mut out {
-            out.push(if period { ' ' } else { *c });
-        }
-    }
-    match out {
-        Some(out) => Cow::Owned(out),
-        None => Cow::Borrowed(text),
-    }
-}
+mod closing;
+mod periods;
+
+use closing::{
+    closing_ansi_quote, closing_arithmetic, closing_backtick, closing_brace, closing_double_quote,
+    find,
+};
+pub(super) use periods::sentence_periods;
 
 fn stripped(text: &str) -> Option<String> {
     let chars: Vec<char> = text.chars().collect();
@@ -144,152 +126,6 @@ fn stripped(text: &str) -> Option<String> {
     pending.is_empty().then_some(out)
 }
 
-fn find(chars: &[char], from: usize, end: impl Fn(char) -> bool) -> Option<usize> {
-    (from..chars.len()).find(|&at| end(chars[at]))
-}
-
-/// Where the double-quoted string starting at `from` ends: its closing `"`, past the
-/// substitutions inside it, which may hold quotes of their own (`"$(echo "a")"`).
-fn closing_double_quote(chars: &[char], from: usize) -> Option<usize> {
-    let mut at = from;
-    while at < chars.len() {
-        match chars[at] {
-            '\\' => at += 1,
-            '"' => return Some(at),
-            '`' => at = closing_backtick(chars, at + 1)?,
-            '$' => match chars.get(at + 1) {
-                Some('{') => at = closing_brace(chars, at + 2)?,
-                Some('(') if chars.get(at + 2) == Some(&'(') => {
-                    at = closing_arithmetic(chars, at + 3, '(', ')')?;
-                }
-                Some('(') => at = closing_substitution(chars, at + 2)?,
-                _ => {}
-            },
-            _ => {}
-        }
-        at += 1;
-    }
-    None
-}
-
-/// Where the `$'` quote whose body starts at `from` ends: its closing `'`, past `\'`.
-fn closing_ansi_quote(chars: &[char], from: usize) -> Option<usize> {
-    let mut at = from;
-    while at < chars.len() {
-        match chars[at] {
-            '\\' => at += 2,
-            '\'' => return Some(at),
-            _ => at += 1,
-        }
-    }
-    None
-}
-
-/// Where the backtick substitution whose body starts at `from` ends: the next backtick a
-/// backslash doesn't escape.
-fn closing_backtick(chars: &[char], from: usize) -> Option<usize> {
-    let mut at = from;
-    while at < chars.len() {
-        match chars[at] {
-            '\\' => at += 2,
-            '`' => return Some(at),
-            _ => at += 1,
-        }
-    }
-    None
-}
-
-/// Where the arithmetic whose body starts at `from` ends: the `close` that closes it, twice for
-/// `((`, counting `open` and `close` inside.
-fn closing_arithmetic(chars: &[char], from: usize, open: char, close: char) -> Option<usize> {
-    let needed = if open == '(' { 2 } else { 1 };
-    let mut depth = 0usize;
-    let mut at = from;
-    while at < chars.len() {
-        let c = chars[at];
-        if c == open {
-            depth += 1;
-        } else if c == close {
-            if depth == 0 {
-                if needed == 1 {
-                    return Some(at);
-                }
-                return (chars.get(at + 1) == Some(&close)).then_some(at + 1);
-            }
-            depth -= 1;
-        }
-        at += 1;
-    }
-    None
-}
-
-/// Where the `$(` substitution whose body starts at `from` ends: its closing `)`, past quotes,
-/// nested substitutions and the comments inside it. A `case` inside (whose patterns end in `)`)
-/// leaves the reading unsure.
-fn closing_substitution(chars: &[char], from: usize) -> Option<usize> {
-    let mut depth = 1;
-    let mut at = from;
-    let mut word_start = true;
-    while at < chars.len() {
-        let c = chars[at];
-        match c {
-            '\\' => at += 1,
-            '\'' => at = find(chars, at + 1, |c| c == '\'')?,
-            '"' => at = closing_double_quote(chars, at + 1)?,
-            '`' => at = closing_backtick(chars, at + 1)?,
-            '#' if word_start => {
-                at = find(chars, at, |c| c == '\n')?;
-                word_start = true;
-                continue;
-            }
-            'c' if word_start && chars[at..].starts_with(&['c', 'a', 's', 'e']) => return None,
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(at);
-                }
-            }
-            _ => {}
-        }
-        word_start = c.is_whitespace() || ";&|()<>".contains(c);
-        at += 1;
-    }
-    None
-}
-
-/// Where the `${` whose name starts at `from` ends: its closing `}`, past quotes and nested
-/// braces inside.
-fn closing_brace(chars: &[char], from: usize) -> Option<usize> {
-    let mut depth = 1;
-    let mut at = from;
-    while at < chars.len() {
-        match chars[at] {
-            '\\' => at += 1,
-            '\'' => at = find(chars, at + 1, |c| c == '\'')?,
-            '"' => at = closing_double_quote(chars, at + 1)?,
-            // A substitution in a default (`${x:-$(echo })}`) may hold a `}` of its own.
-            '`' => at = closing_backtick(chars, at + 1)?,
-            '$' if chars.get(at + 1) == Some(&'(') => {
-                at = match chars.get(at + 2) {
-                    Some('(') => closing_arithmetic(chars, at + 3, '(', ')')?,
-                    _ => closing_substitution(chars, at + 2)?,
-                };
-            }
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(at);
-                }
-            }
-            _ => {}
-        }
-        at += 1;
-    }
-    None
-}
-
 /// A here-document's delimiter after `<<` at `from`, whether it's `<<-`, and where the delimiter
 /// word ends. Quotes around it are taken off, as bash does.
 fn here_document(chars: &[char], from: usize) -> Option<(String, bool, usize)> {
@@ -355,31 +191,7 @@ fn body_end(
 
 #[cfg(test)]
 mod tests {
-    use super::{sentence_periods, strip};
-
-    #[test]
-    fn a_period_after_a_parenthesis_is_prose() {
-        let cases = [
-            (
-                "echo \"has $n checkout(s).\"",
-                "echo \"has $n checkout(s) \"",
-            ),
-            ("echo 'gem(s).'", "echo 'gem(s) '"),
-            ("x (only).", "x (only) "),
-        ];
-        for (text, want) in cases {
-            assert_eq!(sentence_periods(text), want, "{text:?}");
-        }
-        for text in [
-            "pip install -e .",
-            "echo \"$(pwd).bak\" .",
-            "git clone . /tmp/src",
-            "cd \"$(dirname \"$0\")/..\"",
-            "echo {.,src}",
-        ] {
-            assert_eq!(sentence_periods(text), text, "{text:?}");
-        }
-    }
+    use super::strip;
 
     #[test]
     fn a_comment_where_bash_starts_one_is_taken_out() {
