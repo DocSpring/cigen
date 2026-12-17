@@ -134,6 +134,9 @@ pub(super) struct Walk<'a> {
     /// container started from one runs the build's output, which the build's inputs cover, so
     /// it isn't looked up (`docker::runs`).
     pub built_images: BTreeSet<String>,
+    /// How each Docker build's context was read: the `.dockerignore` that narrowed it, or why
+    /// its whole context counts (`docker::dockerignore`, #894). `cigen explain` lists them.
+    pub docker_contexts: BTreeSet<String>,
     /// The names an earlier `docker tag` in the job gave an image (`docker::tags`, #831).
     tags: docker::Tags,
     /// The tags of the script whose builds are being read (`docker::docker_builds`).
@@ -214,6 +217,7 @@ impl<'a> Walk<'a> {
             refusals: Vec::new(),
             images: BTreeSet::new(),
             built_images: BTreeSet::new(),
+            docker_contexts: BTreeSet::new(),
             tags: Default::default(),
             step_tags: Default::default(),
             unseen_pull: None,

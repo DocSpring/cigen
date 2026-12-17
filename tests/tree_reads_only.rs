@@ -74,6 +74,16 @@ fn reads_through_a_type(code: &str) -> bool {
     })
 }
 
+/// Whether `code` holds `call`. A call that starts a path (`ignore::`) counts only as a whole
+/// segment: `dockerignore::parse` is another module, not the `ignore` crate.
+fn names_call(code: &str, call: &str) -> bool {
+    if !call.starts_with(is_ident) {
+        return code.contains(call);
+    }
+    code.match_indices(call)
+        .any(|(at, _)| !code[..at].ends_with(is_ident))
+}
+
 fn names_fs(code: &str) -> bool {
     code.split(|c: char| !(c.is_alphanumeric() || c == '_'))
         .any(|word| word == "fs")
@@ -107,7 +117,7 @@ fn disk_reads(text: &str) -> Vec<usize> {
         .filter(|&index| {
             let line = lines[index];
             let code = code_lines.get(index).copied().unwrap_or_default();
-            (DISK.iter().any(|call| code.contains(call))
+            (DISK.iter().any(|call| names_call(code, call))
                 || reads_through_a_type(code)
                 || (in_use[index] && names_fs(code)))
                 && !line.contains(WAIVER)
@@ -194,8 +204,10 @@ fn reads_through_a_use_list_a_type_or_the_ignore_crate_are_caught() {
         use std::{\n    collections::BTreeMap,\n    fs,\n};\n\
         use std::{collections::BTreeSet, path::PathBuf};\n\
         fn h(root: &Path, p: &Path) -> bool { crate::tree::is_file(root, p).unwrap_or(false) }\n\
-        fn i(p: &Path) -> bool { Path::exists(p) }\n";
-    assert_eq!(disk_reads(text), [1, 2, 3, 4, 5, 8, 12]);
+        fn i(p: &Path) -> bool { Path::exists(p) }\n\
+        fn j(text: &str) -> bool { dockerignore::parse(text).is_ok() }\n\
+        fn k(p: &Path) -> usize { ::ignore::Walk::new(p).count() }\n";
+    assert_eq!(disk_reads(text), [1, 2, 3, 4, 5, 8, 12, 14]);
 }
 
 /// A file whose `mod` line a `#[cfg(test)]` gates is test code, as an inline test module is.

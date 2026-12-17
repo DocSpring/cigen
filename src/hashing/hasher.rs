@@ -294,6 +294,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                 patterns: derived_patterns,
                 toolchains: derived.narrowing.reported(),
                 refusals: derived.refusals,
+                docker_contexts: derived.docker_contexts,
             },
             needs,
             also_hashed,
