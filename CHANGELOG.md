@@ -2,6 +2,34 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.9.0
+
+### Skipping
+
+- A planned job that installs Python or uv hashes the release its plan hashed, and skips when its inputs haven't
+  changed. Until now the plan handed the release on as `v3.12.8`, which the job hashed in place of `3.12.8`: its hash never
+  matched the plan's, so it ran on every commit with a warning to report a cigen bug.
+- A trusted step's comments no longer name directories. A comment such as `# first line (only).` split to `.`, so a
+  trusted step at the project's root hashed every tracked file, and its job reran on any commit. A `#` counts as a
+  comment only where bash starts one; text cigen isn't sure of is read whole, as before.
+- A sentence in a trusted step's message no longer names a directory. A quoted message such as
+  `"the cache has $n checkout(s)."` split to `.`, so a trusted step at the project's root hashed every tracked file. A
+  `.` right after `)` is never a word bash reads on its own.
+
+### Install
+
+- The `rust` module checks Miri with `cargo miri --version`. 0.8.0 ran `cargo-miri --version`, which exits 1 when
+  run by itself, so every job that added the `miri` component failed at "Install Rust toolchain".
+
+### Commands
+
+- `cigen replay` replays a CircleCI pipeline. For a config that generates only for CircleCI, it runs the setup job's
+  own hash, flags and plan commands at each commit, with the arguments the generated config gives them, and counts
+  the jobs the continued pipeline runs. A pass lasts 15 days from its save, as in CircleCI's cache, and a hit doesn't
+  renew it. The report lists what it assumes: pushes only, parameters at their defaults, no placements, approvals
+  approved.
+- `cigen replay --expiry-days DAYS` sets how long a pass lasts, in place of 7 days on GitHub or 15 on CircleCI.
+
 ## 0.8.0
 
 ### Skipping

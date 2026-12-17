@@ -34,12 +34,12 @@ jobs:
       run: |
         cd "$GITHUB_WORKSPACE" || exit 1
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        9a8f6217367b58c8394a6374cef68448c9292f19cdba392cfe7d11f7a106d5a6  .github/cigen/install.sh
+        e7b857cbbf02685cf91c344002ea105aaf3800f3d12f6455b17b764677c9e536  .github/cigen/install.sh
         E
       shell: bash
-    - name: Install cigen 0.8.0
+    - name: Install cigen 0.9.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.8.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.9.0
       shell: bash
     - name: Hash the planned jobs
       id: hashes
@@ -125,13 +125,13 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        9a8f6217367b58c8394a6374cef68448c9292f19cdba392cfe7d11f7a106d5a6  .github/cigen/install.sh
+        e7b857cbbf02685cf91c344002ea105aaf3800f3d12f6455b17b764677c9e536  .github/cigen/install.sh
         d81b01352aa18f35d30e8a5f3ce976e7125e57faec7776a39b2881ec9679988e  .github/cigen/outputs-pack.bash
         E
       shell: bash
-    - name: Install cigen 0.8.0
+    - name: Install cigen 0.9.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.8.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.9.0
       shell: bash
     - name: Compute source hash
       id: compute_hash
@@ -205,9 +205,9 @@ jobs:
         8076c78b2d7f517b3b6eab18e16be9dd75fbe1c3c400326a5f725a954e4f187c  .github/cigen/outputs-get/action.yml
         E
       shell: bash
-    - name: Install cigen 0.8.0
+    - name: Install cigen 0.9.0
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.8.0
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.9.0
       shell: bash
     - name: Compute source hash
       id: compute_hash
@@ -263,10 +263,10 @@ jobs:
         echo "## Skipping was off" >> "$GITHUB_STEP_SUMMARY"
         echo "cigen_plan made no plan for this run (it failed, was cancelled, timed out or didn't run), so skipping was off and the plan skipped no job. This check still judges the jobs' own results. Look at the cigen_plan job to get skipping back." >> "$GITHUB_STEP_SUMMARY"
       shell: bash
-    - name: Install cigen 0.8.0
+    - name: Install cigen 0.9.0
       run: |
         set -eu
-        version=0.8.0
+        version=0.9.0
         base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
         system=$(uname -s)
         case "$system" in
