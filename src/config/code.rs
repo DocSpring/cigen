@@ -167,8 +167,7 @@ error_codes! {
     /// `strict_inputs`, with no `trust_inputs` to cover it
     RefusedStep,
     /// A job's `when_skipped:` that can never run or that takes what the skipped job makes: on a
-    /// job that never skips, with no steps, reading `needs` or downloading artifacts, or in a
-    /// config that generates for CircleCI
+    /// job that never skips, with no steps, reading `needs` or downloading artifacts
     InvalidWhenSkipped,
     /// A step that calls a command no one defines: not under `commands:`, not one of CircleCI's
     /// own steps, and not an orb's (`orb/command`)

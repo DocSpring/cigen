@@ -20,13 +20,18 @@ pub(crate) fn gate_name(workflow: &str, workflows: usize) -> String {
 
 /// After the job's own steps: its marker, one file per container, persisted to the workspace.
 pub(crate) fn marker_steps(job: &JobDefinition) -> Vec<Value> {
+    marker_steps_named(&job.id)
+}
+
+/// [`marker_steps`] for the job called `name` (a stand-in, `stand_in.rs`).
+pub(crate) fn marker_steps_named(name: &str) -> Vec<Value> {
     let command = format!(
         "set -eu\nmkdir -p \"${{MOCKCI_TMP:-/tmp}}/cigen/gate/{0}\"\ntouch \"${{MOCKCI_TMP:-/tmp}}/cigen/gate/{0}/${{CIRCLE_NODE_INDEX:-0}}\"\n",
-        job.id
+        name
     );
     let mut persist = Mapping::new();
     persist.insert("root".into(), "/tmp/cigen/gate".into());
-    persist.insert("paths".into(), Value::Sequence(vec![job.id.clone().into()]));
+    persist.insert("paths".into(), Value::Sequence(vec![name.into()]));
     vec![
         run_step("Mark job passed for cigen_gate", &command, None),
         single("persist_to_workspace", Value::Mapping(persist)),
