@@ -172,7 +172,7 @@ fn scalar(value: &Value, push: &Push) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Push;
+    use super::super::push::Push;
     use super::running;
     use std::collections::BTreeMap;
 
