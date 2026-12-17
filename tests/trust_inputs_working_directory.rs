@@ -93,3 +93,43 @@ fn such_a_step_at_the_root_or_that_may_move_hashes_every_directory_it_may_be_in(
         );
     }
 }
+
+/// A refused line, so the step is read as trusted rather than followed.
+const REFUSED: &str = "printf 'export M=%q\\n' \"$M\" >> \"$BASH_ENV\"";
+
+/// A comment's punctuation isn't a word of the step: `(first line only).` splits to `.` in the
+/// raw text, and that once made every tracked file an input of a trusted step at the root.
+#[test]
+fn a_period_in_a_trusted_steps_comment_names_no_directory() {
+    for comment in [
+        "# Write it (first line only).",
+        "echo m # (first line only).",
+    ] {
+        let script = format!("{comment}\n{REFUSED}");
+        assert_eq!(
+            moves(".", &script, &["README.md", "lib/b.py"]),
+            [false, false],
+            "{script}: a file the step never names moved the hash"
+        );
+    }
+}
+
+/// A `#` bash reads as text starts no comment, so the directory after it still counts.
+#[test]
+fn a_hash_that_starts_no_comment_keeps_the_directory_after_it() {
+    for named in [
+        "cp a#b pkg",
+        "echo \"x # y\" pkg",
+        "echo '#' pkg",
+        "echo ${x#y} pkg",
+        "echo $# pkg",
+        "cat <<EOF > list\n# pkg\nEOF",
+    ] {
+        let script = format!("{named}\n{REFUSED}");
+        assert_eq!(
+            moves(".", &script, &["pkg/setup.py", "lib/b.py"]),
+            [true, false],
+            "false skip: {script}: a file in the directory it names left the hash"
+        );
+    }
+}
