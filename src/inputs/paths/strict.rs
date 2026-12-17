@@ -38,6 +38,7 @@ mod read_only;
 pub(in crate::inputs) use read_only::only_read;
 mod refusals;
 mod restored;
+mod signatures;
 mod subshell;
 mod system;
 mod system_files;

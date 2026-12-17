@@ -147,6 +147,10 @@ impl Why {
                 "Write the sums into the step for files it downloads, and pipe them in, as in \
                  `echo \"9f86d081  $RUNNER_TEMP/tool.tgz\" | sha256sum -c`; or add `trust_inputs` to the step."
             }
+            Why::SignatureData => {
+                "Name the data file after the signature, as in \
+                 `gpg --verify vendor/tool.tgz.asc vendor/tool.tgz`; or add `trust_inputs` to the step."
+            }
             Why::PipeBoth => "Write `2>&1 |`, as in `make 2>&1 | tee build.log`.",
             Why::TeeUnseen => "Name the file `tee` writes, as in `make 2>&1 | tee build.log`.",
             Why::Builtin | Why::CommandBuiltin => {

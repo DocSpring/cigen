@@ -3,6 +3,8 @@
 //! skipping. A check is read only after a pipe with no checklist file and no redirection that
 //! reads (`proven::checks_sums` then asks the pipe for a checklist cigen sees whole); any other
 //! (`-c FILE`, `-c < FILE`, `{ sha256sum -c; } < FILE`, on its own or through `sudo`) is refused.
+//! `rhash` checks are refused in every form (#637): its options are many, and a check may read
+//! files a checklist or a file's own name points to.
 
 use super::Refusal;
 use super::lex::{Redirect, Word};
@@ -20,6 +22,9 @@ pub(super) const CHECKSUMS: &[&str] = &[
     "b2sum",
     "shasum",
     "cksum",
+    "sha3sum",
+    "b3sum",
+    "xxhsum",
 ];
 
 /// Whether `text` is `long` or a prefix of it GNU takes for it (`--ch` for `--check`): any
@@ -41,10 +46,23 @@ pub(super) fn check(
     let unfollowed = CHECKSUMS.contains(&program)
         && checks(args)
         && !(piped && super::proven::checks_sums(program, args, redirects));
-    match unfollowed {
-        true => Err((Why::ChecksumFiles, at)),
+    if unfollowed || (program == "rhash" && rhash_checks(args)) {
+        return Err((Why::ChecksumFiles, at));
+    }
+    match super::signatures::reads_unnamed(program, args) {
+        true => Err((Why::SignatureData, at)),
         false => Ok(()),
     }
+}
+
+/// Whether `rhash` `args` ask for a check: `--check`, `--check-embedded` or any prefix of them
+/// (`--ch`), or `-c` alone or in a cluster.
+fn rhash_checks(args: &[Word]) -> bool {
+    args.iter().any(|word| {
+        let text = word.text.as_str();
+        text.starts_with("--ch")
+            || (text.starts_with('-') && !text.starts_with("--") && text.contains('c'))
+    })
 }
 
 /// Whether `args` ask for a check: `--check`, or `-c` alone or in a cluster.

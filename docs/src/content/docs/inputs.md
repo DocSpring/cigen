@@ -628,10 +628,13 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   the program into a script file the step names.
 - A checksum check reads the files its checklist names, which cigen doesn't hash, so one from a file
   (`sha256sum -c vendor/SHA256SUMS`, `-c < vendor/SHA256SUMS`, `{ sha256sum -c; } < vendor/SHA256SUMS`), through a
-  wrapper, `!` or not, in any spelling (`--ch`, `cksum -a sha256 -c`), makes cigen refuse the step. Write the sums into the step for files it downloads and pipe them in, or add `trust_inputs` to the step. `rhash -c`,
-  `sha3sum -c` and a gpg check that names only the signature (`gpg --verify file.asc`, `gpg --verify-files`,
-  `gpgv file.asc`, a bare `gpg file.asc`) still leave the job skipping (#637). Naming the data file as well
-  (`gpg --verify file.asc file`, `gpgv file.asc file`) moves the hash.
+  wrapper, `!` or not, in any spelling (`--ch`, `cksum -a sha256 -c`), makes cigen refuse the step. So do `sha3sum -c`, `b3sum -c`, `xxhsum -c` and
+  any `rhash` check (unreleased, on main). Write the sums into the step for files it downloads and pipe them in, or add
+  `trust_inputs` to the step.
+- A signature check that names only the signature reads the data file it finds from the signature's name, which cigen
+  doesn't hash. cigen refuses it (unreleased, on main): `gpg --verify file.asc`, `gpg --verify-files`, `gpgv file.asc`
+  and a bare `gpg file.asc`, which may verify by default. Name the data file as well
+  (`gpg --verify file.asc file`, `gpgv file.asc file`): cigen hashes both, and the step is read.
 - A committed symbolic link named like a log (`ci.log` pointing at `Makefile`) lets a step write through it to a file
   a program reads, and cigen takes the write for a log.
 - A step that may change directory in a way cigen can't follow exactly is refused, since a script there could be any
