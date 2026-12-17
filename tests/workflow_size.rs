@@ -158,11 +158,20 @@ fn a_workflow_near_the_limit_is_a_warning() {
 
     let near = generate(165, &[]);
     let stderr = String::from_utf8_lossy(&near.stderr);
+    // The size moves with cigen's version, which every job's install step names, so the test
+    // reads it rather than pinning it: past 90% of the limit and under it.
+    let bytes: usize = stderr
+        .split("warning: .github/workflows/ci.yml is ")
+        .nth(1)
+        .and_then(|rest| {
+            rest.split(" bytes (165 jobs), 90% of the 512000 bytes")
+                .next()
+        })
+        .and_then(|size| size.parse().ok())
+        .unwrap_or_else(|| panic!("no size warning for 165 jobs: {stderr}"));
     assert!(
-        stderr.contains(
-            "warning: .github/workflows/ci.yml is 462717 bytes (165 jobs), 90% of the 512000 bytes"
-        ),
-        "{stderr}"
+        (460_800..512_000).contains(&bytes),
+        "{bytes} bytes: {stderr}"
     );
 
     let json = generate(165, &["--format", "json"]);
