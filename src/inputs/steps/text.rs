@@ -10,6 +10,7 @@ use crate::templates;
 use std::collections::BTreeSet;
 use std::path::Path;
 
+mod comments;
 mod named;
 
 impl Walk<'_> {

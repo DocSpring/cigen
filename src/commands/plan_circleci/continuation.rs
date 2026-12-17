@@ -177,18 +177,18 @@ pub(super) fn read_flags(dir: &Path) -> Result<(BTreeSet<String>, BTreeSet<Strin
 fn report(planned: &super::Planned) {
     let list = |names: &BTreeSet<String>| names.iter().cloned().collect::<Vec<_>>().join(", ");
     if !planned.off.is_empty() {
-        println!(
+        say!(
             "cigen plan: leaving out {} (waiting for a commit flag that isn't set)",
             list(&planned.off)
         );
     }
     if planned.skipped.is_empty() {
-        println!("cigen plan: every job runs");
+        say!("cigen plan: every job runs");
     } else {
-        println!("cigen plan: skipping {} (passed)", list(&planned.skipped));
+        say!("cigen plan: skipping {} (passed)", list(&planned.skipped));
     }
     if !planned.dropped_approvals.is_empty() {
-        println!(
+        say!(
             "cigen plan: leaving out {} (nothing left waits on it)",
             list(&planned.dropped_approvals)
         );

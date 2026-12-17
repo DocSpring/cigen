@@ -7,46 +7,61 @@ use cigen::plugin::protocol::JobDefinition;
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 
+/// Declares cigen's own pipeline parameters among the config's: `skip_cache`, and the placements'
+/// `force_default` parameter. The setup config, the continued config and the continuation all
+/// read the config's `parameters:`, so a job in the continued config reads them the usual way
+/// (`<< pipeline.parameters.skip_cache >>`), and CircleCI carries a pipeline's values into it
+/// (#879). A project parameter of the same name is refused.
+pub(crate) fn add_setup_parameters(raw_config: &mut Value, force_default: &str) -> Result<()> {
+    let mut own = vec![(
+        "skip_cache",
+        "Run every job, even those that already passed with the same inputs",
+        "cigen declares it: a pipeline started with it set runs every job".to_string(),
+    )];
+    if !force_default.is_empty() {
+        own.push((
+            force_default,
+            "Run every job in its default form, whatever the placements command says",
+            format!("`placements: {{ force_default: {force_default} }}` declares it"),
+        ));
+    }
+    let Value::Mapping(root) = raw_config else {
+        anyhow::bail!("the CircleCI config isn't a mapping");
+    };
+    let parameters = root
+        .entry("parameters".into())
+        .or_insert_with(|| Value::Mapping(Mapping::new()));
+    let Value::Mapping(parameters) = parameters else {
+        anyhow::bail!("the CircleCI `parameters:` isn't a mapping");
+    };
+    for (name, description, why) in own {
+        if parameters.contains_key(name) {
+            anyhow::bail!(
+                "`circleci: {{ parameters: {{ {name} }} }}` declares the pipeline parameter `{name}`, and {why}: rename yours"
+            );
+        }
+        let mut definition = Mapping::new();
+        definition.insert("type".into(), "boolean".into());
+        definition.insert("default".into(), Value::Bool(false));
+        definition.insert("description".into(), description.into());
+        parameters.insert(name.into(), Value::Mapping(definition));
+    }
+    Ok(())
+}
+
 pub(crate) fn generate_setup_config(context: &CircleciContext) -> Result<Value> {
     let mut root = Mapping::new();
     root.insert(Value::String("version".into()), Value::String("2.1".into()));
     root.insert(Value::String("setup".into()), Value::Bool(true));
 
-    let mut parameters = if let Some(Value::Mapping(params)) =
+    // The project's, with cigen's own (`add_setup_parameters`)
+    let parameters = if let Some(Value::Mapping(params)) =
         context.raw_config.get(&Value::String("parameters".into()))
     {
         params.clone()
     } else {
         Mapping::new()
     };
-
-    if !parameters.contains_key(&Value::String("skip_cache".into())) {
-        let mut def = Mapping::new();
-        def.insert(
-            Value::String("type".into()),
-            Value::String("boolean".into()),
-        );
-        def.insert(Value::String("default".into()), Value::Bool(false));
-        def.insert(
-            Value::String("description".into()),
-            Value::String(
-                "Run every job, even those that already passed with the same inputs".into(),
-            ),
-        );
-        parameters.insert(Value::String("skip_cache".into()), Value::Mapping(def));
-    }
-    // `placements: { force_default }` (#863): every job in its default form.
-    let force_default = &context.schema.placement_force_default;
-    if !force_default.is_empty() && !parameters.contains_key(force_default.as_str()) {
-        let mut def = Mapping::new();
-        def.insert("type".into(), "boolean".into());
-        def.insert("default".into(), Value::Bool(false));
-        def.insert(
-            "description".into(),
-            "Run every job in its default form, whatever the placements command says".into(),
-        );
-        parameters.insert(force_default.as_str().into(), Value::Mapping(def));
-    }
     root.insert(
         Value::String("parameters".into()),
         Value::Mapping(parameters),

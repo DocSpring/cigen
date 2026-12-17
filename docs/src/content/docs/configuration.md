@@ -165,7 +165,7 @@ steps:
 | `planner`         | The settings of every `skip: planner` workflow's planner and gate: `{ runs_on: <label or labels>, checkout: sparse }`. See [skipping](/docs/skipping/#the-planners-runner).                                                                                      |
 | `act`             | `{ node: true }` gives GitHub jobs that use certain JavaScript actions a step that installs Node, run only under [`act`](#running-locally-with-act). See there for which jobs. Off by default.                                                                   |
 | `flags`           | CircleCI only: commit flags, a text in the built commit's subject that makes more run. See [commit flags](#commit-flags).                                                                                                                                        |
-| `placements`      | CircleCI only: `{ command, force_default }`, how each job's placement is chosen (unreleased, on main). See [placements](#placements).                                                                                                                            |
+| `placements`      | CircleCI only: `{ command, force_default }`, how each job's placement is chosen. See [placements](#placements).                                                                                                                                                  |
 | `workflows`       | Workflows by name. Each holds its settings and its `jobs`.                                                                                                                                                                                                       |
 | `github`          | Passed to the GitHub provider untouched.                                                                                                                                                                                                                         |
 | `circleci`        | Passed to the CircleCI provider untouched.                                                                                                                                                                                                                       |
@@ -508,7 +508,7 @@ fork build's included, looks none up and runs the jobs. GitHub Actions refuses `
 ## Placements
 
 A job may have other forms, each under a placement's name: on a self-hosted runner with its own resource class, say,
-when the project's runners have room, and on the provider's machines otherwise (unreleased, on main). The top level's
+when the project's runners have room, and on the provider's machines otherwise. The top level's
 `placements: { command }` names a script that prints a `<job>=<placement>` line for each job it places, and each job
 lists its forms under `placements:`:
 
@@ -554,7 +554,8 @@ can set `local_clone` so its checkout borrows from a mirror there, while the job
   isn't `<job>=<placement>`, names a form the job doesn't have, or places a job twice is ignored. Each case prints a
   warning in the setup job, and the jobs involved run as written.
 - **`force_default`:** cigen declares this boolean pipeline parameter. A pipeline started with it set to `true` runs
-  every job as written, without running the command.
+  every job as written, without running the command. Jobs can read it as `<< pipeline.parameters.<name> >>`, so a job that starts the pipeline again can pass it on. `circleci: { parameters }` mustn't declare a
+  parameter of the same name.
 - **`when_placed:`** a job with `when_placed: [home]` runs only when some job was placed under `home`, and is left out
   of the pipeline otherwise (the gate doesn't wait for it). It gets the placed jobs' names, sorted and
   space-separated, in `CIGEN_PLACED_JOBS`. Use it for a job that watches the placed jobs, or cleans up after them.

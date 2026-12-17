@@ -3,23 +3,14 @@
 
 use crate::config::{self, ConfigErrors};
 use crate::schema::CigenConfig;
-use anyhow::{Result, bail};
+use anyhow::Result;
 use std::path::Path;
 
 /// Loads the config given with `--config`, checked against the replayed repository's working
-/// tree, so a mistake fails before any commit is replayed. It must generate for GitHub: only
-/// GitHub workflows skip jobs today. Its jobs stand in at a commit its modules don't fit.
+/// tree, so a mistake fails before any commit is replayed. Its jobs stand in at a commit its
+/// modules don't fit.
 pub(super) fn check_fixed(path: &Path, repo: &Path) -> Result<CigenConfig> {
     let config = config::load_for(path, repo).map_err(|errors| config_error(path, errors))?;
-    if !config.providers.iter().any(|provider| provider == "github") {
-        bail!(
-            "the config at {} has no GitHub provider (`provider: {}`). `cigen replay` models \
-             only GitHub workflows (CircleCI skips in a setup workflow it doesn't model yet), \
-             so there's nothing to estimate. Add `github` to `provider:` to model its workflows.",
-            path.display(),
-            config.providers.join(", ")
-        );
-    }
     Ok(config)
 }
 

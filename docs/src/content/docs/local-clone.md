@@ -36,7 +36,7 @@ workflows:
 `local_clone:` goes at the top level, on a workflow or on a job, as the folder that holds the mirrors (an absolute
 path) or as `{ path, timeout }`. `false` turns it off. A workflow's setting changes the top level's, and a job's changes
 its workflow's. Each repository's mirror is `<path>/<owner>/<repository>.git`, created by the first job that needs it.
-It works on GitHub Actions and, unreleased on main, on [CircleCI](#on-circleci).
+It works on GitHub Actions and on [CircleCI](#on-circleci).
 
 ## What each job does
 
@@ -100,7 +100,7 @@ Use a local clone only on runners where every job is trusted, and never with pul
 
 ## On CircleCI
 
-On CircleCI (unreleased, on main) the setting works the same way, with the same scripts. Two commands go around the
+On CircleCI the setting works the same way, with the same scripts. Two commands go around the
 job's checkout, cigen's shallow checkout or CircleCI's own: `cigen_local_clone_prepare` and `cigen_local_clone_verify`.
 The differences:
 

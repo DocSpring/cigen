@@ -148,15 +148,17 @@ Everything the estimate assumes, and which way each assumption moves the number:
   squash-merged pull request at a time is close to one commit per push.
 - **Every run passed.** Replay reads no CI history, so it can't know which runs failed. A failed run records no pass,
   so the next commit runs the job again. Replay **overstates** the skips of a project with failures.
-- **Passes expire after 7 days unused**, measured by commit date, as GitHub's cache evicts entries nobody has read for 7
-  days. A hit refreshes the marker. `--no-expiry` turns this off. GitHub also limits a repository's cache (10 GB by
+- **Passes expire.** On GitHub a pass expires after 7 days unused, measured by commit date, as GitHub's cache evicts
+  entries nobody has read for 7 days. A hit refreshes the marker. GitHub also limits a repository's cache (10 GB by
   default) and evicts the oldest entries past it, which can take a marker sooner. Replay doesn't model the limit, so it
-  **overstates** the skips of a repository that fills its cache.
+  **overstates** the skips of a repository that fills its cache. On CircleCI a pass expires 15 days after it's saved,
+  and a hit doesn't renew it: CircleCI's cache saves a key once and keeps it for 15 days unless the organization's usage
+  controls set less. `--expiry-days` sets another number of days, and `--no-expiry` turns expiry off.
 - **One branch, first-parent history.** Commits that came in on a merged branch aren't replayed. Pull requests aren't
   modelled, and in CI they can also reuse the branch's passes, so replay **understates** the skips on pull requests.
-- **Only GitHub workflows count.** A config with no GitHub provider is refused (`--config`) or left out (each commit's
-  own): replay models GitHub's cache and triggers, and CircleCI's skipping (from 0.2.1) isn't modelled yet. With several
-  providers, only the GitHub workflows are modelled.
+- **One provider at a time.** A config with a GitHub provider is replayed as GitHub runs it, and only its GitHub
+  workflows count. A CircleCI-only config is replayed as its setup job continues the pipeline (see
+  [CircleCI](#circleci)).
 - **A GitHub `strategy.matrix` job counts one run per entry**, worked out as GitHub does from its dimensions, `include`
   and `exclude`. In CI each entry has its own hash and skips on its own, but every entry hashes the same inputs, so with
   every run passing they skip or run together. A matrix built from an expression (`${{ fromJSON(...) }}`) can't be
@@ -236,6 +238,38 @@ with status 130, never as if the replay were complete. A worktree left by a repl
 outright is removed at the start of the next one. Replay turns off the repository's git hooks and Git LFS downloads
 while it checks commits out.
 
+## CircleCI
+
+_Unreleased, on `main`._
+
+When the config given with `--config`, or the project's config as it is now, generates only for CircleCI, replay
+follows the pipeline through its setup job: replay runs the same `cigen` commands the
+generated setup job runs, with the same arguments, read from the generated config. For each commit it:
+
+1. Generates the config (once for each distinct config) and reads the setup job's hash, flags, plan and rerun lines.
+2. Hashes every job with the setup job's own `cigen plan --hash-dir` line, then reads the commit's flags as
+   `cigen flags` does. On `main`, every `changed_from_main` job is off, as `cigen baseline` makes it there.
+3. Writes the passes recorded so far, minus expired ones, where the setup job restores them, and runs the plan line
+   (the rerun line when the flags ask for a rerun).
+4. Reads which jobs the continued pipeline runs, evaluating its workflows' `when` conditions and branch filters for a
+   push to the branch, and counts every other job the config could run as skipped. A job that ran records its pass.
+
+So a job the plan runs because a job after it needs it counts as ran, whatever its own pass, as in CI. Hashing and
+flags run in parallel, one worktree per worker. The decisions then run in commit order.
+
+The report states what replay assumes:
+
+- Each commit is a push of its own to the branch, with every pipeline parameter at its default. Schedules, API
+  triggers and parameters set by hand aren't replayed.
+- A pass lasts 15 days from its save (see [the model](#the-model)).
+- Placements aren't replayed: every job runs in its default form, and `when_placed` jobs don't run.
+- Approvals count as approved, so the jobs after one count as runs.
+- At a commit where a setup step fails, or uses a pipeline value replay can't know (`pipeline.schedule.name`), the
+  setup job would continue the ungated pipeline, so every job counts as ran. The report names how many commits that hit
+  and the first reason.
+
+`--workflow` isn't accepted for CircleCI: the setup job decides the whole pipeline.
+
 ## Trying cigen on a project that doesn't use it yet
 
 A project that has never used cigen has no config in its history. Write one, keep it outside the repository's history
@@ -262,6 +296,7 @@ A commit whose config has no GitHub provider is listed with `no_github` and left
 | `-c`, `--config`          | A `cigen.yml` or `.cigen/` to apply to every commit, in place of each commit's own.                                 |
 | `--repo <dir>`            | The repository to replay. Default: the current directory.                                                           |
 | `--workflow <name>`       | Replay only this workflow, whatever its triggers. Repeat it for several.                                            |
+| `--expiry-days <DAYS>`    | Expire a pass after this many days (GitHub: unused; CircleCI: from its save). Default: 7 on GitHub, 15 on CircleCI. |
 | `--no-expiry`             | Never expire a pass.                                                                                                |
 | `--no-resolve`            | Don't resolve floating Rust channels or Node versions: treat `stable` or `22` as never changing (overstates skips). |
 | `--assume-fixed-images`   | Treat image tags (`rust:latest`) and action refs (`@v4`) as never changing, for the upper bound (overstates skips). |

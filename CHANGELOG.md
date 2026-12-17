@@ -2,6 +2,76 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.9.0
+
+### Skipping
+
+- A planned job that installs Python or uv hashes the release its plan hashed, and skips when its inputs haven't
+  changed. Until now the plan handed the release on as `v3.12.8`, which the job hashed in place of `3.12.8`: its hash never
+  matched the plan's, so it ran on every commit with a warning to report a cigen bug.
+- A trusted step's comments no longer name directories. A comment such as `# first line (only).` split to `.`, so a
+  trusted step at the project's root hashed every tracked file, and its job reran on any commit. A `#` counts as a
+  comment only where bash starts one; text cigen isn't sure of is read whole, as before.
+- A sentence in a trusted step's message no longer names a directory. A quoted message such as
+  `"the cache has $n checkout(s)."` split to `.`, so a trusted step at the project's root hashed every tracked file. A
+  `.` right after `)` is never a word bash reads on its own.
+
+### Install
+
+- The `rust` module checks Miri with `cargo miri --version`. 0.8.0 ran `cargo-miri --version`, which exits 1 when
+  run by itself, so every job that added the `miri` component failed at "Install Rust toolchain".
+
+### Commands
+
+- `cigen replay` replays a CircleCI pipeline. For a config that generates only for CircleCI, it runs the setup job's
+  own hash, flags and plan commands at each commit, with the arguments the generated config gives them, and counts
+  the jobs the continued pipeline runs. A pass lasts 15 days from its save, as in CircleCI's cache, and a hit doesn't
+  renew it. The report lists what it assumes: pushes only, parameters at their defaults, no placements, approvals
+  approved.
+- `cigen replay --expiry-days DAYS` sets how long a pass lasts, in place of 7 days on GitHub or 15 on CircleCI.
+
+## 0.8.0
+
+### Skipping
+
+- A job on a GitHub-hosted Windows or macOS runner now receives the outputs of a Linux producer the plan skipped, so
+  the producer no longer runs just because the job does. A Windows job restores the entry with `enableCrossOsArchive`
+  and reads the tar where it lands. A macOS job unpacks with `gtar`. The job reads the entry only from a producer on a
+  GitHub-hosted Linux runner. With a producer anywhere else, the producer runs whenever the job does, and
+  `cigen generate` warns (#861).
+- A plain variable in pytest's `-m` or `-k` expression, in double quotes, no longer stops a job from skipping:
+  `pytest -m "not slow$EXTRA"`. Unquoted values, clusters such as `-vm`, and anything after `--` are still refused.
+
+### Config
+
+- `after_all` leaves out `when_placed` jobs. Before, a workflow with both was refused, since the `after_all` job would
+  wait for a job that pipelines placing nothing leave out.
+- Build jobs in two workflows may push the same image when they're the same build: the same job in all but its id and
+  workflow, needing the same jobs in turn. A second workflow can then run its jobs in an image the first one builds,
+  with build jobs of its own. Any difference between the two is still an error (#868).
+- A job's `placements:` gives it other forms, each under a placement's name: another resource class, other `needs`,
+  `after` or `steps`. The top level's `placements: { command, force_default }` says how they're chosen. `generate`
+  writes each form as a job definition of its own, `<job>__<placement>`, and `cigen hash --placement` hashes it.
+  A form's hash isn't the job's, so a pass under one never skips the other, and it takes in the job's own `needs` as
+  well as the form's (#863).
+- The CircleCI setup job runs the `placements: { command }` script and puts each job it places in its form. A
+  command that fails or prints nonsense leaves the jobs as written, with a warning. The `force_default` pipeline
+  parameter runs every job as written. A job with `when_placed:` runs only when a job was placed under one of its
+  placements, and gets their names in `CIGEN_PLACED_JOBS`.
+- The `python` module's `install: false` installs Python alone. It no longer needs a `uv.lock` or `requirements.txt`,
+  and `cache` now defaults to `install`'s value, so `cache: false` isn't needed beside it.
+
+### CircleCI
+
+- `local_clone:` works on CircleCI. On a self-hosted runner, each job's checkout borrows objects from a mirror of the
+  repository in a folder on the runner, using the same Prepare and Verify scripts as on GitHub. A placed form may set
+  its own `local_clone`, so a job's form on a self-hosted runner uses a mirror there and its form on CircleCI's
+  machines clones as usual (#873).
+- The continued config (`main.yml`) declares cigen's own pipeline parameters, `skip_cache` and the placements'
+  `force_default` parameter, so a job there can read the value the pipeline was started with. A job that starts the
+  pipeline again can then pass `skip_cache` on. A project parameter with the same name is now refused. Before, its definition
+  replaced cigen's without a word (#879).
+
 ## 0.7.0
 
 ### Skipping

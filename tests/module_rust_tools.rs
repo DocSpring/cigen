@@ -87,10 +87,16 @@ impl Lists {
 
     /// `cigen hash --job test`: the hash, the hash step's outputs and stderr.
     fn hash(&self, repo: &FixtureRepo) -> (String, String, String) {
+        self.hash_planned(repo, "")
+    }
+
+    /// `hash`, with the releases a plan handed the job (`--node-releases`).
+    fn hash_planned(&self, repo: &FixtureRepo, planned: &str) -> (String, String, String) {
         let outputs = tempfile::NamedTempFile::new().unwrap();
         let output = support::cigen()
             .current_dir(repo.path())
             .args(["hash", "--job", "test", "--output", "hash"])
+            .args(["--node-releases", planned])
             .env("GITHUB_OUTPUT", outputs.path())
             .env("CIGEN_CARGO_TOOL_MANIFESTS_URL", url(self.manifests.path()))
             .env("CIGEN_CRATES_INDEX_URL", url(self.index.path()))
@@ -242,4 +248,26 @@ fn the_install_step_reads_the_release_the_hash_step_wrote() {
         workflow.contains(cigen::actions::INSTALL_ACTION),
         "{workflow}"
     );
+}
+
+/// A plan hands the job the release it hashed (`cargo_tool:<tool>` in `node_releases_<job>`), and
+/// the job hashes that release as given, though a newer one is out by the time it runs: its hash
+/// is the plan's, so the plan finds its pass.
+#[test]
+fn a_planned_job_hashes_the_tools_release_its_plan_hashed() {
+    let repo = repo("[cargo-hack]");
+    let lists = Lists::new();
+    lists.manifest("cargo-hack", &["0.6.47", "0.6.46"]);
+    let (planned, _, _) = lists.hash(&repo);
+    lists.manifest("cargo-hack", &["0.6.48", "0.6.47"]);
+    let (own, outputs, stderr) = lists.hash_planned(&repo, r#"{"cargo_tool:cargo-hack":"0.6.47"}"#);
+    assert_eq!(
+        own, planned,
+        "the job must hash the release its plan hashed"
+    );
+    assert!(
+        outputs.contains(&release_line("cargo-hack", "0.6.47")),
+        "{outputs}"
+    );
+    assert!(!stderr.contains("warning"), "{stderr}");
 }

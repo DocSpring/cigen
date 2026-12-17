@@ -69,6 +69,23 @@ pub fn generate_command(args: GenerateArgs) -> Result<bool> {
     Ok(true)
 }
 
+/// `cigen generate --config <config> --base-dir <base_dir> -o <output>` without its progress
+/// lines or warnings, for `cigen replay`, which generates each commit's config this way.
+pub(crate) fn generate_quietly(config: &Path, base_dir: &Path, output: &Path) -> Result<()> {
+    let text = |path: &Path| path.display().to_string();
+    let rendered = {
+        let _snapshot = cigen::pathspec::Snapshot::begin();
+        render(
+            Some(&text(config)),
+            Some(&text(output)),
+            Some(&text(base_dir)),
+            &|_| {},
+        )?
+    };
+    write(&rendered, &|_| {})?;
+    Ok(())
+}
+
 /// Writes every rendered file, then removes the files cigen owns that it no longer writes.
 fn write(rendered: &Rendered, say: &dyn Fn(String)) -> Result<(Vec<PathBuf>, Vec<PathBuf>)> {
     say(format!("\nGenerated {} file(s):", rendered.files.len()));

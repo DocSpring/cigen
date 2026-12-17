@@ -82,18 +82,34 @@ pub(super) fn summarize_commands(lines: &[String]) {
     }
 }
 
+/// The releases the plan hashed, as the job's hash step takes them: Node's as tags (`v22.12.0`),
+/// keyed by version alone. Python's, uv's, Go's, Temurin's and cargo tools' (`python:3.12`) stay
+/// exactly as hashed: a job takes a planned release that its version takes in and hashes it as
+/// given, so `v3.12.8` gave every Python job a hash other than the plan's, and it never skipped.
+fn release_tags(releases: &BTreeMap<String, String>) -> BTreeMap<&String, String> {
+    releases
+        .iter()
+        .map(|(key, release)| {
+            let tag = if key.contains(':') {
+                release.clone()
+            } else {
+                format!("v{release}")
+            };
+            (key, tag)
+        })
+        .collect()
+}
+
 /// What the plan hands the job `name` besides its hash, as outputs its hash step reads: the
 /// Node releases it hashed (the job installs them too), the Rust manifests and action commits
 /// it resolved, which the job hashes without fetching them, and what its command inputs printed
 /// (their digests, and the output of those with `name:`), which it hashes without running them.
 pub(super) fn handed(name: &str, job_hash: &JobHash) -> Vec<(String, String)> {
-    let tags: BTreeMap<&String, String> = job_hash
-        .node_releases
-        .iter()
-        .map(|(spec, release)| (spec, format!("v{release}")))
-        .collect();
     [
-        ("node_releases", json(&tags)),
+        (
+            "node_releases",
+            json(&release_tags(&job_hash.node_releases)),
+        ),
         ("rust_channels", json(&job_hash.rust_channels)),
         ("action_refs", json(&job_hash.action_refs)),
         ("command_outputs", json(&job_hash.command_outputs)),
@@ -152,4 +168,23 @@ pub(super) fn decided(
         &this_commit,
     ));
     outputs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_nodes_releases_are_handed_on_as_tags() {
+        let releases = BTreeMap::from([
+            ("22".to_string(), "22.12.0".to_string()),
+            ("python:3.11".to_string(), "3.11.18".to_string()),
+            ("uv:0.9".to_string(), "0.9.3".to_string()),
+        ]);
+        let tags = release_tags(&releases);
+        let tag = |key: &str| tags[&key.to_string()].as_str();
+        assert_eq!(tag("22"), "v22.12.0");
+        assert_eq!(tag("python:3.11"), "3.11.18");
+        assert_eq!(tag("uv:0.9"), "0.9.3");
+    }
 }

@@ -9,19 +9,28 @@ use support::replay::{counts, notes, report, run};
 use support::replay_history::{DAY, START, config, five_commits, history, job};
 
 #[test]
-fn a_config_without_github_is_refused() {
+fn a_circleci_replay_refuses_workflow() {
     let repo = history(&config("circleci", "", &job("test", "")));
-    let output = run(repo.path(), &["--last", "3", "--config", "cigen.yml"], &[]);
-    let message = support::replay::error_message(&output);
+    let args = ["--last", "3", "--config", "cigen.yml", "--workflow", "ci"];
+    let message = support::replay::error_message(&run(repo.path(), &args, &[]));
     assert!(
-        message.contains("models only GitHub workflows"),
+        message.contains("a CircleCI replay runs the whole pipeline"),
         "{message}"
     );
+}
 
-    // Each commit's own config: the commits are listed and left out.
-    let report = report(repo.path(), &["--last", "3"], &[]);
-    assert_eq!(report["totals"]["job_runs"], 0);
-    assert_eq!(report["commits"][0]["no_github"], true);
+#[test]
+fn a_commit_without_github_is_left_out_of_a_github_replay() {
+    let repo = history(&config("circleci", "", &job("test", "")));
+    repo.write("cigen.yml", &config("github", "", &job("test", "")));
+    repo.commit_at("c4", START + 3 * DAY);
+    // Each commit's own config: the project's config now is GitHub's, so the commits before
+    // it are listed and left out.
+    let report = report(repo.path(), &["--last", "4"], &[]);
+    assert_eq!(report["totals"]["job_runs"], 1);
+    for commit in 0..3 {
+        assert_eq!(report["commits"][commit]["no_github"], true, "{report}");
+    }
 }
 
 #[test]
