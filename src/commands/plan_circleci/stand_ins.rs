@@ -13,7 +13,7 @@
 
 use super::GATE_JOBS;
 use super::entries::{entry, key};
-use anyhow::Result;
+use anyhow::{Result, bail};
 use cigen::planning::STAND_IN_PREFIX;
 use serde_yaml::{Mapping, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -54,6 +54,16 @@ pub fn apply(
                 let stand_in = format!("{STAND_IN_PREFIX}{}", entry.job);
                 if !skipped.contains(&entry.name) || !defined.contains(&stand_in) {
                     continue;
+                }
+                // The stand-in is named after the job, so an entry with a name of its own could
+                // share it with another entry of the same job. cigen never generates one
+                // (`name:` and `matrix` are refused, and a placed form keeps the job's name).
+                if entry.name != entry.job {
+                    bail!(
+                        "the plan would replace entry `{}` of job `{}` with the job's stand-in, but a stand-in needs an entry named after its job: regenerate the config with `cigen generate`",
+                        entry.name,
+                        entry.job
+                    );
                 }
                 let mut settings = Mapping::new();
                 for name in TAKEN {

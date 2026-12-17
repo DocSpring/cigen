@@ -143,3 +143,32 @@ fn a_skipped_job_without_a_stand_in_just_leaves() {
         planned.text
     );
 }
+
+#[test]
+fn a_skipped_entry_named_apart_from_its_job_is_refused() {
+    let renamed = MAIN
+        .replace(
+            "      - visual: { context: [review-service],",
+            "      - visual: { name: visual-chrome, context: [review-service],",
+        )
+        .replace(
+            "requires: [visual, build]",
+            "requires: [visual-chrome, build]",
+        )
+        .replace("{ visual: terminal }", "{ visual-chrome: terminal }");
+    assert_ne!(renamed, MAIN);
+    let after: BTreeSet<(String, String)> =
+        [("finish".to_string(), "visual-chrome".to_string())].into();
+    let error = plan(
+        &renamed,
+        &passed(&["visual-chrome"]),
+        &Default::default(),
+        &after,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("entry `visual-chrome` of job `visual`"),
+        "{error}"
+    );
+}
