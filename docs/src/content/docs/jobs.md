@@ -59,7 +59,7 @@ workflows:
 | `runner_speedups`   | GitHub only: the machine settings cigen applies first thing on a GitHub-hosted Linux runner, changed key by key, or `false` for none. Default: the workflow's, else the project's. See [runner speedups](/docs/runner-speedups/) |
 | `local_clone`       | On a self-hosted runner, the folder of mirrors the checkout borrows objects from, changed key by key, or `false` for none. Default: the workflow's, else the project's. See [local clone](/docs/local-clone/)                    |
 | `trust_inputs`      | A mapping from a key of the job cigen refuses (`env.HOME`, `defaults.run.working-directory`, `defaults.run.shell`) to why it's covered by the job's inputs. See [inputs](/docs/inputs/#trust_inputs-on-a-job).                   |
-| `when_skipped`      | GitHub only: steps that run in the job's place when it skips. See below.                                                                                                                                                         |
+| `when_skipped`      | Steps that run in the job's place when it skips. See below.                                                                                                                                                                      |
 | `run_if_flag`       | CircleCI only: run the job only when one of these [flags](/docs/configuration/#commit-flags) is set.                                                                                                                             |
 | `triggers`          | The pipelines of its workflow the job runs in, in its [`triggers:`](/docs/configuration/#a-jobs-triggers) terms. On GitHub Actions too.                                                                                          |
 | `changed_from_main` | CircleCI only: run the job only on branches that change its inputs from `main`. See [changed from main](/docs/configuration/#jobs-for-branches-that-change-something).                                                           |
@@ -648,7 +648,7 @@ always keeps it.
 
 ## `when_skipped`
 
-GitHub Actions only. `when_skipped:` gives a job steps that run in its place when it skips. Some
+`when_skipped:` gives a job steps that run in its place when it skips. Some
 outside services expect a report from a job on every commit, such as a coverage service or a deployment tracker: when
 cigen skips the job because it passed at the same hash, the report never comes, and the service waits for it or marks
 the commit incomplete. The stand-in sends it.
@@ -698,6 +698,15 @@ accepts "no new results" with a reason:
   the commit the passing run checked out: on a `pull_request` run, GitHub's test merge commit
   (`refs/pull/<n>/merge`), not the pull request's head.
 
+On CircleCI, the stand-in is a job of its own too, `cigen_skipped_test`, which the setup job adds in the job's place
+when it skips the job on its pass. A job that waits for the skipped job (one with it in `after`) waits for the stand-in
+instead, so a job that finishes a report runs after the skip is reported. The stand-in has the job's executor (its
+image without services, its `resource_class` and the rest of its `circleci:` block), its environment and its
+`context`, in one container. The gate checks it, so a stand-in that fails fails the gate. It runs only when the plan
+skips the job on its pass. A pipeline whose plan fails, or that runs every job (`skip_cache`), runs the job and no
+stand-in. So does a pipeline that leaves the job out for another reason (its `triggers:`, an unset commit flag). The two
+variables below aren't set on CircleCI.
+
 A job whose `env:` is one expression (`env: ${{ fromJSON(vars.JOB_ENV) }}`) can't take two more variables, so its
 stand-in's steps get them instead. `cigen generate` refuses a stand-in step whose own `env:` is one expression: write
 it as a mapping.
@@ -718,9 +727,8 @@ stand-in can.
 (`steps.<id>` that no stand-in step sets), downloads artifacts (`actions/download-artifact` or `gh run download`) or
 uses a local action, whose steps cigen can't check (the job didn't run, and the stand-in waits for no job but the
 planner). It checks the stand-in's steps, the commands they call, and the job keys the stand-in takes (`env`, `if`,
-`runs-on` and the rest), in any case, so `${{ NEEDS.build.result }}` is refused too. It refuses any stand-in in a
-config that generates for CircleCI, which has no stand-in yet, and holds the stand-in's steps to the same step checks
-as the job's own (no `always_run` on a step, no artifact named as cigen's own). A `trust_inputs` on a stand-in's step
+`runs-on` and the rest), in any case, so `${{ NEEDS.build.result }}` is refused too. It holds the stand-in's steps to
+the same step checks as the job's own (no `always_run` on a step, no artifact named as cigen's own). A `trust_inputs` on a stand-in's step
 is an error: cigen never reads those steps for what the job depends on. `cigen explain <job>` names the job that runs
 the stand-in, and the planner's summary names it beside each job the plan skips.
 

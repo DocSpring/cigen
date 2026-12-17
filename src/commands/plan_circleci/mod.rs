@@ -20,11 +20,14 @@ pub mod placements;
 mod restores;
 mod rewrite;
 mod stale;
+mod stand_ins;
 
 #[cfg(test)]
 mod after_tests;
 #[cfg(test)]
 mod flags_tests;
+#[cfg(test)]
+mod stand_ins_tests;
 
 use anyhow::{Context, Result, bail};
 pub use continuation::continue_config;
@@ -286,6 +289,11 @@ pub fn plan_with_off(
         .map(|(name, _)| name.clone())
         .collect();
     leaving.extend(idle);
+    // Before `without`, which drops a gate's workspace when its list empties: a stand-in joins it.
+    let mut gained = gained;
+    for (job, stand_ins) in stand_ins::apply(&mut root, &skipped, &gates)? {
+        gained.entry(job).or_default().extend(stand_ins);
+    }
     rewrite::add_requires(&mut root, &gained)?;
     rewrite::without(&mut root, &leaving, &gates)?;
     rewrite::check_requires(&root)?;

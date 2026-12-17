@@ -32,6 +32,7 @@ mod recorder;
 mod setup_config;
 mod setup_job;
 mod sparse;
+mod stand_in;
 mod steps;
 mod store;
 mod tag_pipelines;

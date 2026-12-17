@@ -252,3 +252,28 @@ fn a_placed_pipeline_keeps_yaml_11_strings_quoted() {
     assert!(!ran(&report).contains(&"lint".to_string()), "{report}");
     assert!(!ran(&report).contains(&"test".to_string()), "{report}");
 }
+
+/// A job with a `home` form and a stand-in (`when_skipped:`, #573): placed and run, it has no
+/// stand-in; placed and skipped on its form's pass, its one stand-in reports in its place.
+#[test]
+fn a_placed_job_that_skips_reports_through_its_stand_in() {
+    let config = CONFIG.replace(
+        "              - run: { name: Lint, command: echo lint at home }\n",
+        "              - run: { name: Lint, command: echo lint at home }\n        when_skipped:\n          steps:\n            - run: { name: Report, command: echo lint skipped }\n",
+    );
+    assert!(config.contains("when_skipped"), "{config}");
+    let (repo, sha) = fixture_with(&config, "lint=home\n");
+    let mut sim = simulator(&repo);
+    let report = run(&mut sim, &sha, false);
+    assert!(log(&report, "lint").contains("lint at home"), "{report}");
+    assert!(
+        !ran(&report).contains(&"cigen_skipped_lint".to_string()),
+        "{report}"
+    );
+    let report = run(&mut sim, &sha, false);
+    assert!(!ran(&report).contains(&"lint".to_string()), "{report}");
+    assert!(
+        log(&report, "cigen_skipped_lint").contains("lint skipped"),
+        "{report}"
+    );
+}

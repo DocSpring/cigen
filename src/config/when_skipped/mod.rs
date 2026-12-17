@@ -1,8 +1,9 @@
 //! Checks a job's `when_skipped:` (#545). The stand-in runs only when the job skips, so it can
 //! take nothing the job makes: on GitHub it waits for the planner alone, not for the job or its
 //! needs, so it reads no `needs` context and downloads no artifact. A job that never skips never
-//! runs its stand-in, which is almost certainly a mistake. CircleCI has no stand-in yet. The
-//! checks read the commands the steps call and the job keys the stand-in takes too, in any case.
+//! runs its stand-in, which is almost certainly a mistake. On CircleCI the stand-in waits for
+//! nothing either: the setup job adds it in the job's place (#573). The checks read the commands
+//! the steps call and the job keys the stand-in takes too, in any case.
 
 mod reads;
 
@@ -23,16 +24,6 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
                 .at(&at)
                 .suggest(fix.to_string())
         };
-        if config
-            .providers
-            .iter()
-            .any(|provider| provider == "circleci")
-        {
-            errors.push(error(
-                format!("job `{id}` has `when_skipped:`, which only GitHub Actions supports so far, and this config generates for CircleCI"),
-                "Remove `when_skipped:`, or generate this config for GitHub Actions only.",
-            ));
-        }
         if let Some(why) = never_skips(job) {
             errors.push(error(
                 format!("job `{id}` has `when_skipped:`, but {why}, so it never skips and its stand-in never runs"),
