@@ -1,0 +1,43 @@
+id: hosted-runner-free-disk
+version: 1
+title: Drop a free-disk-space step on GitHub's hosted Linux runners
+category: speed
+providers: [github]
+cigen: recommends
+impact: medium
+detection: static
+confidence: low
+assurance: same
+scope: step
+# Fires on `jlumbroso/free-disk-space` in a job that may run on one of GitHub's standard hosted Linux labels
+# (`ubuntu-latest`, `ubuntu-24.04`, `ubuntu-24.04-arm` and the like), read through `${{ matrix.<key> }}`. Quiet on
+# self-hosted runners and on larger runners, whose labels are the owner's own names: either can have far less disk.
+# A runner named by several labels (`[self-hosted, ubuntu-latest]`) or by a `group:`/`labels:` mapping is one
+# `runner_labels` entry that the anchored pattern never matches: self-hosted machines often carry hosted-style labels.
+when: step.action == "jlumbroso/free-disk-space"
+fires: >-
+  job.runner_labels.exists(label, label.matches("^ubuntu-(latest|[0-9]+\\.04)(-arm)?$"))
+evidence:
+  at: [uses]
+  text: >-
+    this step frees disk on one of GitHub's standard hosted Linux runners, which had 91 GB or more free before any step
+    ran when measured in December 2026
+why: >
+  `jlumbroso/free-disk-space` deletes preinstalled software to make room on the runner. Measured on 17 December 2026,
+  GitHub's standard hosted Linux runners started with 91 GB free or more: 93 GB on `ubuntu-latest` (Ubuntu 26.04), 91
+  GB on `ubuntu-24.04`, 92 GB on `ubuntu-22.04` and 114 GB on `ubuntu-24.04-arm`. The action took 108 to 163 seconds
+  with its defaults, to free 31 GB more. Polars' Rust and Python jobs, which ran the action, used at most 19 GB without
+  it. Runner images change, so measure the job before removing the step. The rule is quiet on self-hosted and larger
+  runners, which can have far less disk.
+fix:
+  prompt: >
+    The step named in `evidence` frees disk space on a GitHub-hosted Linux runner, which already has about 90 GB free.
+    Find out how much the job uses. Run it once in a trial without the step, with a step first that logs free space
+    in the background (`df -B1 --output=avail /` every few seconds into a file under `$RUNNER_TEMP`), and a last step
+    with `if: always()` that prints the lowest reading. If the job passes and the lowest reading leaves a margin of 20
+    GB or more, remove the step, along with the trial steps. If the job comes close to filling the disk, leave the step
+    and say why in a comment beside it, with the measurement.
+references:
+  - https://docs.github.com/en/actions/reference/runners/github-hosted-runners
+  - https://github.com/cigen-dev/free-disk-probe
+  - https://github.com/DocSpring/cigen/issues/871
