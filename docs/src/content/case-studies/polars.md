@@ -1,6 +1,6 @@
 ---
 title: Polars
-description: Polars' Rust and Python CI ported to cigen in 53% less YAML. One job builds the wheels for the whole Python test matrix. Over 300 commits it used 9.7% fewer job-minutes than Polars' path filters.
+description: Polars' Rust and Python CI ported to cigen in 53% less YAML. One job builds the wheels for the whole Python test matrix. Over 300 commits it used 8.8% fewer job-minutes than Polars' path filters.
 project: pola-rs/polars
 repository: https://github.com/pola-rs/polars
 commit: 71a2952bb78adee35f80ed4e6dd183b8aee5ceca
@@ -19,12 +19,12 @@ with a cigen built from main. What we found:
 
 - **One build for the whole Python matrix.** Each of Polars' six Linux Python test jobs builds the Rust runtime and
   both plugins before it tests, about 6 minutes a job with the disk cleanup it needs. The port builds them once as
-  wheels and hands the wheels to all six jobs and the Iceberg plugin job. That's 29 fewer job-minutes each time the
+  wheels and hands the wheels to all six jobs and the Iceberg plugin job. That's 27 fewer job-minutes each time the
   Python tests run, and 5 more in the Iceberg plugin job.
 - **392 lines of config in place of 827,** 53% less. The setup steps (checkout, Rust and Python toolchains, caches)
   come from cigen's `rust` and `python` modules. The config names 12 actions, each pinned to a commit, where Polars'
   ported jobs name 48.
-- **9.7% fewer job-minutes than Polars' own path filters** over the 300 commits, almost all of it from the wheels.
+- **8.8% fewer job-minutes than Polars' own path filters** over the 300 commits, almost all of it from the wheels.
 - **Skipping adds little for Polars.** Nearly every commit touches `crates/` or `py-polars/`, and most jobs build or
   test both. The Python tests still ran on 288 of the 300 commits, against 291 with Polars' filters. The jobs that
   skip most are small ones: `cargo deny` skipped on 91% of commits, the bytecode parser test on 80% and the Python docs
@@ -257,7 +257,7 @@ workflows:
               uv pip install --system --compile-bytecode -r requirements-dev.txt -r requirements-ci.txt --index-strategy=unsafe-best-match
               uv pip uninstall --system polars-runtime-32 polars-runtime-64 polars-runtime-compat
               uv pip install --system --no-deps -e .
-              uv pip install --system --no-deps --find-links dist polars-runtime-32 polars-iceberg polars-database
+              uv pip install --system --no-deps --no-index --find-links dist polars-runtime-32 polars-iceberg polars-database
             working-directory: py-polars
           - uses: ts-graphviz/setup-graphviz@6005aebc0168bb7f1c4b55f1e611648e57fb15d0 # v2
           - run: |
@@ -329,7 +329,7 @@ workflows:
               maturin build --profile dev --manifest-path runtime/polars-runtime-32/Cargo.toml --features numa --out dist
               maturin build --profile dev --manifest-path polars-iceberg/Cargo.toml --out dist
               maturin build --profile dev --manifest-path polars-database/Cargo.toml --out dist
-              uv pip install --system --no-deps --find-links dist polars-runtime-32 polars-iceberg polars-database
+              uv pip install --system --no-deps --no-index --find-links dist polars-runtime-32 polars-iceberg polars-database
             shell: bash
             working-directory: py-polars
           - run: pytest -n auto -m "not release and not benchmark and not docs"
@@ -361,7 +361,7 @@ workflows:
               uv pip install --system --compile-bytecode -r requirements-dev.txt -r requirements-ci.txt --index-strategy=unsafe-best-match
               uv pip uninstall --system polars-runtime-32 polars-runtime-64 polars-runtime-compat
               uv pip install --system --no-deps -e .
-              uv pip install --system --no-deps --find-links dist polars-runtime-32
+              uv pip install --system --no-deps --no-index --find-links dist polars-runtime-32
               uv pip install --system --no-deps "polars-iceberg==0.1.1"
               python -c 'import polars_iceberg'
             working-directory: py-polars
@@ -388,7 +388,7 @@ workflows:
               maturin-version: 1.15.0
           - run: |
               pip install "polars${{ matrix.polars != 'latest' && format('=={0}', matrix.polars) || '' }}" "pyiceberg[sql-sqlite]==0.12.*" pyarrow
-              pip install --no-deps --force-reinstall --find-links dist polars-iceberg
+              pip install --no-deps --force-reinstall --no-index --find-links dist polars-iceberg
             trust_inputs: installs the released polars the matrix names, and the plugin the step before built
           - run: python .github/scripts/smoke_test_polars_iceberg.py
       bytecode-parser:
@@ -510,20 +510,20 @@ wheels job's inputs haven't changed, so the plan skips it and the test jobs rest
 last run that built them (see [handing outputs on](/docs/skipping/#handing-outputs-on-with-artifacts)). Windows can't
 load Linux wheels, so `python-test-windows` still builds its own.
 
-The wheels job takes a median of 7.4 minutes in place of those 36.8, so each run of the Python tests costs 29 fewer
-job-minutes. The Iceberg plugin job installs the same runtime wheel instead of building it, which brings it from 8.8
+The wheels job took 9.9 minutes on GitHub Actions in place of those 36.8, so each run of the Python tests costs 27
+fewer job-minutes. The Iceberg plugin job installs the same runtime wheel instead of building it, which brings it from 8.8
 minutes to 3.4. Over the 300 commits, the wheels job ran on 277. It skipped on 23 that changed none of the code it builds, most of them changes to
 Python tests only.
 
 ## What runs less
 
 Over the 300 commits, every job of the port on every commit would cost 80,100 job-minutes, and Polars' path filters
-bring Polars' own jobs to 80,584. With cigen the port used 72,769: 9.7% fewer than Polars' filters.
+bring Polars' own jobs to 80,584. With cigen the port used 73,462: 8.8% fewer than Polars' filters.
 
 | Job                          | Polars' filter ran it | cigen ran it | Minutes a run |
 | ---------------------------- | --------------------: | -----------: | ------------: |
 | Python tests (each of seven) |                   291 |          288 |     11.1–56.5 |
-| Wheels (new in the port)     |                  none |          277 |           7.4 |
+| Wheels (new in the port)     |                  none |          277 |           9.9 |
 | Rust tests (each of four)    |                   257 |          256 |      4.6–11.0 |
 | `check-features`             |                   257 |          256 |          18.5 |
 | `miri`, `rustfmt`            |                   279 |          256 |      5.2, 0.3 |
@@ -533,7 +533,7 @@ bring Polars' own jobs to 80,584. With cigen the port used 72,769: 9.7% fewer th
 | `ruff`, type checks          |                   210 |          209 |       0.2–0.8 |
 | Iceberg plugin tests         |                    32 |      290–300 |       2.1–3.4 |
 
-Most of the saving is the wheels: 29 minutes on each of the 288 commits that ran the Python tests is about 8,400
+Most of the saving is the wheels: 27 minutes on each of the 288 commits that ran the Python tests is about 7,800
 minutes, and the extra Iceberg runs above take some of that back. Skipping saves little here, because the jobs that cost the most (the Python tests, `check-features` and the Rust tests) build or test code in `crates/`,
 and almost every Polars commit changes it.
 
@@ -548,13 +548,19 @@ described above.
   run passed, on the first-parent history of `main`. Polars' filters are modelled by applying each workflow's
   `pull_request` `paths:` to each commit's changed files. Pull requests with several pushes aren't modelled on either
   side.
-- **The minutes are an estimate.** They use median job times from Polars' own runs. The wheels job is the sum of the
-  build steps it replaces, plus a minute of setup, since it hasn't run on GitHub Actions.
-- **The port hasn't run on GitHub Actions.** It generates and replays, but we didn't run it on a fork.
+- **The minutes are an estimate.** They use median job times from Polars' own runs. The wheels job's time is the mean
+  of its two runs on the fork, 9.7 and 10.2 minutes.
+- **The port ran once on a fork, on the studied commit.** On cigen 0.9.0, [one run](https://github.com/cigen-dev/polars/actions/runs/50025303571) passed every
+  job. [The next run](https://github.com/cigen-dev/polars/actions/runs/50048599396), on an empty commit, skipped all 27 jobs that can skip. Only the plan, the
+  gate and the two Iceberg jobs set to `always_run` ran. Earlier runs on the fork needed three fixes. The Python test
+  jobs had installed the runtime from PyPI, whose release has the same version number as the local build, so the port
+  now installs the wheels with `--no-index`. The other two were cigen bugs, fixed in 0.9.0: the `rust` module's check
+  for Miri always failed ([#889](https://github.com/DocSpring/cigen/pull/889)), and a planned job that installs Python
+  never skipped ([#892](https://github.com/DocSpring/cigen/pull/892)).
 - **Actions pinned by tag hide skipping in a replay.** A job that uses an action by tag counts as running on every
   commit, since no server records where a tag pointed in the past. With Polars' tags in the port, 12.1% of job runs
-  skipped, and the port used 77,666 job-minutes, 3.6% fewer than Polars' filters. With each action pinned to a commit,
-  18.2% skipped and the port used 72,769. The figures above are the pinned port's.
+  skipped, and the port used 78,416 job-minutes, 2.7% fewer than Polars' filters. With each action pinned to a commit,
+  18.2% skipped and the port used 73,462. The figures above are the pinned port's.
 - **The config differs from Polars' workflows** in a few places:
   - The wheels job and the Windows job build with `maturin build` and install the wheels, where Polars runs
     `maturin develop` into a virtual environment. The Python jobs install into the job's Python with `uv pip
@@ -578,11 +584,11 @@ existing workflow to a cigen config.
   the same way.
 - **The replay:** the 300 first-parent commits on `main` from
   [5179fd7e2](https://github.com/pola-rs/polars/commit/5179fd7e259ccc9a9bf45c4771ba82f712977d2e) to 71a2952bb (21
-  November to 16 December 2026): 8,700 job runs, with cigen built from main.
+  November to 16 December 2026): 8,700 job runs, with cigen 0.9.0.
 - **Minutes:** each job's median time from the latest 15 successful `pull_request` runs of each workflow (135 runs,
   fetched 17 December 2026). Three of the Python runs were on draft pull requests, which run a smaller matrix, so the
-  Python test jobs have 12. Each Python test job's time is its median less the steps the wheels replace, and the
-  wheels job's is the median of those steps plus a minute.
+  Python test jobs have 12. Each Python test job's time is its median less the steps the wheels replace. The wheels
+  job's is the mean of its two runs on the fork.
 - **Correctness:** we listed every commit where cigen skipped a job that Polars' filter would have run, with the
   files it changed. None changed a file the job reads. Most changed only workflow files, or Python code and tests that
   the Rust jobs don't read. The rest are crate sources the bytecode parser test doesn't read, crate changes that leave
