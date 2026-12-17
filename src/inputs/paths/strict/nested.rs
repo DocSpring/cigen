@@ -69,6 +69,7 @@ impl Parser<'_> {
             hooks: self.hooks,
             installs_hooks: false,
             functions: self.functions.clone(),
+            function_scripts: self.function_scripts.clone(),
             path_values: std::mem::take(&mut self.path_values),
             background: self.background,
             exported: std::mem::take(&mut self.exported),

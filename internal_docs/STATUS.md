@@ -3030,6 +3030,14 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    `install` of literal project files under the `cat` terms (`Parser::project_files`), which note `Placed::Text`;
    `tee`, `dd`, `sort`, `uniq` (checked by `written`), shells (their text is read) and programs that only read or
    look at a file pass. The `Placed::Text` note has its own advice (`convert/always_runs.rs`).
+   A script a command runs is checked the same way (`strict/scripts.rs`, #622): a shell's script operand, through a
+   wrapper or not, notes `Placed::Script`, which must not be outside the project (or under `~`) or a file on disk
+   that git ignores, from where the command runs (`tree::is_file` from the listings the walk holds, so it starts no
+   git); a script that's simply missing fails the command in CI, and one through a tracked link or in a submodule is
+   hashed by the walk as before. A function's scripts are placed at each call (`Parser::function_scripts`); a
+   relative path run as the command word notes
+   `Placed::Ran`, which must not climb out of the project, while one in an ignored folder (`./node_modules/.bin/x`)
+   passes, since the job usually built it. An absolute path is a program the image holds.
    `oras pull` into the project is a writer too, beside `gh release download` and
    `gh run download` (`writers/downloads.rs`), and both carry the folder they fill (`carried/across.rs`); aria2c
    (`-d`, or `-o` without it), HTTPie and xh (`-o`), axel (`-o`) and copies from cloud storage

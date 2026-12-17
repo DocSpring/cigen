@@ -20,6 +20,29 @@ impl Walk<'_> {
             // Only a `cd` or a working directory outside the project takes it out, which
             // `follow` and `script` check.
             Placed::Download(_) => None,
+            Placed::Ran(path) => {
+                let outside = crate::inputs::paths::resolve(dir, path).is_none();
+                outside.then(|| format!("`{path}`, a script the step runs, is outside the project"))
+            }
+            Placed::Script(path) => {
+                // A walk without the checkout can't tell; the one with it decides.
+                let root = self.root?;
+                let outside =
+                    path.starts_with('~') || crate::inputs::paths::resolve(dir, path).is_none();
+                let ignored = !outside
+                    && crate::inputs::paths::resolve(dir, path)
+                        .is_some_and(|relative| ignored(root, &relative));
+                (outside || ignored).then(|| {
+                    format!(
+                        "`{path}`, a script the step runs, isn't a file the job's hash reads: it's \
+                         {}",
+                        match outside {
+                            true => "outside the project",
+                            false => "one git ignores, which CI's checkout doesn't have",
+                        }
+                    )
+                })
+            }
             Placed::Text(path) => {
                 // A walk without the checkout (the config's own, `unplaced`) can't tell which
                 // files the hash reads; the one with it decides.
@@ -96,4 +119,29 @@ impl Walk<'_> {
             self.unplaced.insert(why);
         }
     }
+}
+
+/// Whether `relative` is a script the disk at `root` has but CI's checkout doesn't: one git
+/// ignores (#622). The listings the walk already holds answer, so
+/// this starts no git. A missing script fails in CI rather than skipping, and a path through a
+/// tracked link or a submodule is left to the walk, which follows it and hashes what it leads to.
+fn ignored(root: &std::path::Path, relative: &str) -> bool {
+    let path = std::path::Path::new(relative);
+    // tree: a script the step runs, on this machine's disk
+    if !root.join(path).is_file() {
+        return false;
+    }
+    // An error is taken as no file the checkout has: the job runs.
+    if crate::tree::is_file(root, path).unwrap_or(false) {
+        return false;
+    }
+    let through_link = (path.ancestors().skip(1))
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .any(|parent| {
+            matches!(
+                crate::tree::entry(root, parent),
+                Ok(crate::tree::Entry::File { .. })
+            )
+        });
+    !through_link
 }

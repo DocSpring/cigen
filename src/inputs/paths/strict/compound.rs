@@ -3,6 +3,7 @@
 //! command that doesn't move. A function's body is read where it's defined; since it can't move,
 //! calling it can't either.
 
+use super::carried::Placed;
 use super::checks::{REFUSED, check_words};
 use super::lex::Word;
 use super::programs;
@@ -82,13 +83,15 @@ impl Parser<'_> {
         // read twice like a loop, and a call after a later write is refused (`after_write`).
         self.maybe(|parser| parser.repeated(Self::group))?;
         // It runs where it's called, which may be anywhere: a write in it that climbs (#551) can't
-        // be placed.
-        if self.climbs.get_mut().len() > climbs {
-            return Err((
-                super::carried::climbs_why(&self.climbs.get_mut()[climbs..]),
-                at,
-            ));
+        // be placed. A script it runs is placed at each call instead (#622).
+        let (scripts, others): (Vec<_>, Vec<_>) = (self.climbs.get_mut().drain(climbs..))
+            .map(|(_, placed)| placed)
+            .partition(Placed::is_script);
+        if !others.is_empty() {
+            let others: Vec<_> = others.into_iter().map(|placed| (start, placed)).collect();
+            return Err((super::carried::climbs_why(&others), at));
         }
+        self.function_scripts.push((name.text.clone(), scripts));
         self.functions
             .push((name.text.clone(), self.written.len(), self.unseen_write));
         self.collapse(start, at)?;

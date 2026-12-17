@@ -38,6 +38,7 @@ mod read_only;
 pub(in crate::inputs) use read_only::only_read;
 mod refusals;
 mod restored;
+mod scripts;
 mod subshell;
 mod system;
 mod system_files;
@@ -189,6 +190,9 @@ struct Parser<'a> {
     /// Functions the step defines, with how much it had written by then (`written`'s length,
     /// `unseen_write`): one called after a later write may run what it wrote.
     functions: Vec<(String, usize, Option<Why>)>,
+    /// The scripts each function runs by path (`Placed::Script`, `Placed::Ran`), placed where
+    /// it's called rather than where it's defined (#622).
+    function_scripts: Vec<(String, Vec<carried::Placed>)>,
     /// Variables the step set, unexported, to a file that may be in the checkout (`exports`):
     /// exporting one later is refused.
     path_values: Vec<String>,
