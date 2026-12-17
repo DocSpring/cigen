@@ -813,7 +813,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   it's empty, and a version file always gets `check-latest`), so a version changed without regenerating still installs
   the release the hash names. The planner writes each planned job's releases as
   `node_releases_<job>`, and the job's hash step takes them (`cigen hash --node-releases`), so a planned job hashes and
-  installs the release its plan hashed. A version cigen can't read (`lts/-1`, `stable`) fails generation and the hash. A
+  installs the release its plan hashed. Node's go as tags (`v22.12.0`), and Python's, uv's, Go's, Temurin's and cargo
+  tools' (`python:3.12`) as hashed (`src/commands/plan_github/outputs.rs`): until the fix they went as tags too, and a
+  Python job hashed `v3.12.8` where its plan hashed `3.12.8`, so it never skipped. A version cigen can't read (`lts/-1`, `stable`) fails generation and the hash. A
   failed fetch warns and hashes a value used once, so the job runs. Exact versions (`1.80.1`, `nightly-2026-12-01`,
   `22.11.0`) aren't fetched. On CircleCI Node comes from the image, whose exact tag is hashed already, so Node isn't
   resolved there.
