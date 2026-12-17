@@ -152,6 +152,20 @@ fn two_toolchain_files_are_an_error() {
     assert!(rust("{}", &dir).is_err());
 }
 
+/// `cargo-miri` exits 1 run by itself ("called without RUSTC set"), so the install check runs
+/// Miri through cargo, as `cargo miri --version`; run directly it failed every install of `miri`.
+#[test]
+fn miri_is_checked_through_cargo() {
+    let dir = project(&["Cargo.toml"]);
+    let module = rust("{toolchain: nightly, components: [miri]}", &dir).unwrap();
+    let github = run_command(&module.expand("github").unwrap().before[0]).to_string();
+    assert!(
+        github.contains("  rustup run nightly cargo miri --version\n}"),
+        "{github}"
+    );
+    assert!(!github.contains("cargo-miri"), "{github}");
+}
+
 /// #447: a nightly job beside a pinned stable. The job installs nightly and sets
 /// `RUSTUP_TOOLCHAIN`, which rustup reads before the file, for its later steps.
 #[test]

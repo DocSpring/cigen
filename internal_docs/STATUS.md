@@ -1258,7 +1258,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `registry/cache` and `git/db`, and `target/` pruned before the save of the workspace crates and the incremental
     folders, with `CARGO_INCREMENTAL=0` unless the job sets it, `rust/circleci_prune.rs`,
     `tests/rust_circleci_prune.rs`). The install
-    step then runs `rustc`, `cargo` and the requested components' tools; if the install or one of them fails (a
+    step then runs `rustc`, `cargo` and the requested components' tools (Miri's as `cargo miri --version`, since
+    `cargo-miri` exits 1 run by itself); if the install or one of them fails (a
     partial toolchain on the runner image), it uninstalls the toolchain, installs it once more, and fails clearly if
     that fails too. A job's `toolchain:` beside a toolchain file wins for that job (#447): the step installs that
     channel and sets `RUSTUP_TOOLCHAIN` (`$GITHUB_ENV`, CircleCI's `$BASH_ENV`), which rustup reads before the file,

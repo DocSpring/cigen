@@ -64,3 +64,45 @@ pub(super) fn notes(
     }
     notes
 }
+
+/// What a CircleCI replay assumes, and what it found it couldn't model.
+pub(super) fn circleci(
+    branch: &str,
+    expiry_days: Option<u64>,
+    found: &super::circleci::Found,
+) -> Vec<String> {
+    let mut notes = vec![
+        format!(
+            "each commit is a push of its own to `{branch}`, with every pipeline parameter at its \
+             default. Schedules, API triggers and parameters set by hand aren't replayed, and \
+             CircleCI runs only the last commit of each push, so a branch pushed several commits \
+             at a time skips less than this says."
+        ),
+        "every run is assumed to pass; a failed run records no pass, so real CI skips less."
+            .to_string(),
+        match expiry_days {
+            Some(days) => format!(
+                "a pass lasts {days} days from when it's saved, as CircleCI's cache keeps an \
+                 entry (15 days unless the organization's usage controls change it; \
+                 `--expiry-days`). A hit doesn't renew it."
+            ),
+            None => "passes never expire (`--no-expiry`); CircleCI's cache drops an entry 15 \
+                     days after it's saved unless the organization changes that, so real CI \
+                     skips less."
+                .to_string(),
+        },
+        "placements aren't replayed: every job runs in its default form, as with the \
+         placements' `force_default` set, and `when_placed` jobs don't run."
+            .to_string(),
+        "approvals count as approved: the jobs after one count as runs.".to_string(),
+    ];
+    if found.failed > 0 {
+        notes.push(format!(
+            "at {} commits a setup step failed or replay couldn't read it, so every job there \
+             counts as ran (first: {}).",
+            found.failed,
+            found.first_failure.as_deref().unwrap_or("unknown")
+        ));
+    }
+    notes
+}

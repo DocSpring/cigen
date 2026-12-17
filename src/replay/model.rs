@@ -3,10 +3,14 @@
 //! A run is assumed to pass and records its hash. A later run of the same job with the same hash
 //! is a hit, and skips, unless the marker has gone unused for longer than the expiry (GitHub's
 //! cache evicts entries not accessed for 7 days). A hit refreshes the marker, as a cache read does.
+//! CircleCI's cache keeps an entry for a set time after it's saved (15 days unless the
+//! organization changes it), and neither a hit nor a second save under the same key renews it
+//! ([`PassStore::saved_once`]).
 
 use std::collections::BTreeMap;
 
 pub const GITHUB_EXPIRY_DAYS: u64 = 7;
+pub const CIRCLECI_EXPIRY_DAYS: u64 = 15;
 const SECONDS_PER_DAY: i64 = 86_400;
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -18,7 +22,11 @@ pub enum Outcome {
 #[derive(Debug)]
 pub struct PassStore {
     expiry_seconds: Option<i64>,
-    /// `(job, hash)` → when the marker was last written or read
+    /// Whether a hit or a new record renews a marker (GitHub's cache), or it lasts from when it
+    /// was first saved (CircleCI's)
+    renews: bool,
+    /// `(job, hash)` → when the marker was last written or read, or, when markers don't renew,
+    /// when it was saved
     last_used: BTreeMap<(String, String), i64>,
 }
 
@@ -26,8 +34,25 @@ impl PassStore {
     pub fn new(expiry_days: Option<u64>) -> Self {
         Self {
             expiry_seconds: expiry_days.map(|days| days as i64 * SECONDS_PER_DAY),
+            renews: true,
             last_used: BTreeMap::new(),
         }
+    }
+
+    /// A store whose markers last `expiry_days` from when they're saved, as CircleCI's cache
+    /// keeps an entry: a hit doesn't renew one, and a save under a key that's still there
+    /// writes nothing.
+    pub fn saved_once(expiry_days: Option<u64>) -> Self {
+        Self {
+            renews: false,
+            ..Self::new(expiry_days)
+        }
+    }
+
+    fn expired(&self, since: i64, time: i64) -> bool {
+        // Commit dates can go backwards (rebases); treat that as no time passing.
+        let idle = (time - since).max(0);
+        self.expiry_seconds.is_some_and(|expiry| idle > expiry)
     }
 
     /// The outcome of running `job` with `hash` at `time`, assuming the run passes and records.
@@ -44,25 +69,31 @@ impl PassStore {
     /// records nothing yet: it does when it passes and may record ([`Self::record`]).
     pub fn lookup(&mut self, job: &str, hash: &str, time: i64) -> Outcome {
         let key = (job.to_string(), hash.to_string());
-        let Some(used) = self.last_used.get_mut(&key) else {
+        let Some(&used) = self.last_used.get(&key) else {
             return Outcome::Ran;
         };
-        // Commit dates can go backwards (rebases); treat that as no time passing.
-        let idle = (time - *used).max(0);
-        if self.expiry_seconds.is_some_and(|expiry| idle > expiry) {
+        if self.expired(used, time) {
             return Outcome::Ran;
         }
-        *used = (*used).max(time);
+        if self.renews {
+            self.last_used.insert(key, used.max(time));
+        }
         Outcome::Skipped
     }
 
-    /// Records a pass of `job` with `hash` at `time`.
+    /// Records a pass of `job` with `hash` at `time`. Where markers don't renew, only a missing
+    /// or expired one is saved again.
     pub fn record(&mut self, job: &str, hash: &str, time: i64) {
-        let used = self
-            .last_used
-            .entry((job.to_string(), hash.to_string()))
-            .or_insert(time);
-        *used = (*used).max(time);
+        let key = (job.to_string(), hash.to_string());
+        match self.last_used.get(&key).copied() {
+            Some(saved) if !self.renews && !self.expired(saved, time) => {}
+            Some(used) => {
+                self.last_used.insert(key, used.max(time));
+            }
+            None => {
+                self.last_used.insert(key, time);
+            }
+        }
     }
 }
 
@@ -103,6 +134,29 @@ mod tests {
             store.run("test", "a", 21 * DAY + 1),
             Outcome::Ran,
             "idle too long"
+        );
+    }
+
+    #[test]
+    fn a_circleci_marker_lasts_from_its_save_whatever_hits_it() {
+        let mut store = PassStore::saved_once(Some(CIRCLECI_EXPIRY_DAYS));
+        assert_eq!(store.run("test", "a", 0), Outcome::Ran);
+        assert_eq!(store.run("test", "a", 10 * DAY), Outcome::Skipped);
+        store.record("test", "a", 12 * DAY);
+        assert_eq!(
+            store.run("test", "a", 15 * DAY),
+            Outcome::Skipped,
+            "exactly 15 days after the save"
+        );
+        assert_eq!(
+            store.run("test", "a", 15 * DAY + 1),
+            Outcome::Ran,
+            "neither the hit at day 10 nor the save at day 12 renewed it"
+        );
+        assert_eq!(
+            store.run("test", "a", 20 * DAY),
+            Outcome::Skipped,
+            "the run at day 15 saved it again"
         );
     }
 
