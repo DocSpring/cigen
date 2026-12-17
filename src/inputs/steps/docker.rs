@@ -18,6 +18,7 @@ use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::path::Path;
 
+mod builder;
 mod command_values;
 mod compose;
 pub(in crate::inputs::steps) mod dockerfile;
@@ -32,6 +33,7 @@ mod routes;
 mod runs;
 mod substitutions;
 mod tags;
+pub(in crate::inputs) use builder::JobBuilder;
 pub(super) use compose::ComposeEnv;
 pub(in crate::inputs) use moving::{build_arg_at, moving};
 pub(super) use parse::{Build, builds};
@@ -61,8 +63,10 @@ impl Walk<'_> {
                     context,
                     file,
                     mut build_args,
+                    buildkit,
                     ..
                 } => {
+                    let buildkit = self.builder.certain(buildkit, &self.step_text);
                     // A value made of the job's command inputs is one the hash fills in (#806).
                     let hold = self.command_values_hold(&tokens);
                     for value in build_args.args.values_mut().flatten().filter(|_| hold) {
@@ -70,7 +74,14 @@ impl Walk<'_> {
                             *value = marked;
                         }
                     }
-                    self.docker_context(&context, file.as_deref(), &build_args, dirs, dirs)
+                    self.docker_context(
+                        &context,
+                        file.as_deref(),
+                        &build_args,
+                        buildkit,
+                        dirs,
+                        dirs,
+                    )
                 }
             }
         }
@@ -141,10 +152,12 @@ impl Walk<'_> {
         let from_root = BTreeSet::from([String::new()]);
         let mut file_dirs = from_root.clone();
         file_dirs.extend(resolve_dir_each("", &context));
+        // The action builds with Buildx: BuildKit.
         self.docker_context(
             &context,
             file.as_deref(),
             &build_args,
+            true,
             &from_root,
             &file_dirs,
         );
@@ -156,6 +169,7 @@ impl Walk<'_> {
         context: &str,
         file: Option<&str>,
         build_args: &dockerfile::BuildArgs,
+        buildkit: bool,
         dirs: &BTreeSet<String>,
         file_dirs: &BTreeSet<String>,
     ) {
@@ -253,20 +267,23 @@ impl Walk<'_> {
             }
         }
         let narrowing = match (&listed_files[..], &dockerfiles[..]) {
-            ([(context, _)], [] | [_]) => {
-                self.read_ignore(root, context, dockerfiles.first().map(String::as_str))
-            }
+            ([(context, _)], [] | [_]) => self.read_ignore(
+                root,
+                context,
+                dockerfiles.first().map(String::as_str),
+                buildkit,
+            ),
             _ => None,
         };
         for (context, paths) in listed_files {
-            let ignore = narrowing.as_ref().map(|(_, ignore)| ignore);
             for path in paths {
                 let inside = match context.as_str() {
                     "" | "." => Some(path.as_str()),
                     context => (path.strip_prefix(context)).and_then(|rest| rest.strip_prefix('/')),
                 };
-                if let (Some(ignore), Some(inside)) = (ignore, inside)
-                    && ignore.excludes(inside)
+                // Left out only when every reading the build may use leaves it out.
+                if let (Some((_, ignores)), Some(inside)) = (&narrowing, inside)
+                    && ignores.iter().all(|ignore| ignore.excludes(inside))
                 {
                     continue;
                 }
@@ -275,8 +292,8 @@ impl Walk<'_> {
             }
         }
         // The build reads its Dockerfile and its `.dockerignore` whatever the file leaves out.
-        if let Some((ignore_file, _)) = narrowing {
-            for file in dockerfiles.iter().cloned().chain([ignore_file]) {
+        if let Some((ignore_files, _)) = narrowing {
+            for file in dockerfiles.iter().cloned().chain(ignore_files) {
                 let counted = self.submodule_holding(&file).unwrap_or(file);
                 self.files.insert(counted);
             }
@@ -311,16 +328,19 @@ impl Walk<'_> {
             }
         }
     }
-    /// The `.dockerignore` BuildKit reads for a build of `context` with `dockerfile`, read: one
-    /// beside the Dockerfile (`<Dockerfile>.dockerignore`), else the context's own. None, with
-    /// the reason in `docker_contexts`, when there's none or cigen doesn't read it, so the whole
-    /// context counts.
+    /// How a build of `context` with `dockerfile` narrows the context: the ignore files it reads
+    /// (each counted), and the readings a file must all leave out to leave the build. BuildKit
+    /// reads the Dockerfile's own (`<Dockerfile>.dockerignore`) in place of the context's
+    /// `.dockerignore`; the legacy builder reads only the context's. A build that may run on
+    /// either (`buildkit` false) leaves out only what both leave out. None, with the reason in
+    /// `docker_contexts`, when nothing narrows it: the whole context counts.
     fn read_ignore(
         &mut self,
         root: &Path,
         context: &str,
         dockerfile: Option<&str>,
-    ) -> Option<(String, dockerignore::Ignore)> {
+        buildkit: bool,
+    ) -> Option<(Vec<String>, Vec<dockerignore::Ignore>)> {
         let shown = match context {
             "" | "." => ".",
             context => context,
@@ -329,37 +349,65 @@ impl Walk<'_> {
             "" | "." => ".dockerignore".to_string(),
             context => format!("{context}/.dockerignore"),
         };
-        let candidates = dockerfile
-            .map(|file| format!("{file}.dockerignore"))
-            .into_iter()
-            .chain([in_context]);
-        for candidate in candidates {
-            match crate::tree::read_to_string(root, Path::new(&candidate)) {
-                Ok(None) => continue,
-                Ok(Some(text)) => {
-                    return match dockerignore::parse(&text) {
-                        Ok(ignore) => {
-                            self.docker_contexts
-                                .insert(format!("context `{shown}` narrowed by `{candidate}`"));
-                            Some((candidate, ignore))
-                        }
-                        Err(why) => {
-                            self.docker_contexts.insert(format!(
-                                "context `{shown}` hashed whole: `{candidate}` {why}, which cigen doesn't read"
-                            ));
-                            None
-                        }
-                    };
-                }
-                Err(error) => {
+        let own_file = dockerfile.map(|file| format!("{file}.dockerignore"));
+        let own = match &own_file {
+            Some(file) => self.ignore_at(root, file, shown)?,
+            None => None,
+        };
+        match own {
+            Some(own) if buildkit => {
+                let own_file = own_file.expect("read from it");
+                self.docker_contexts
+                    .insert(format!("context `{shown}` narrowed by `{own_file}`"));
+                Some((vec![own_file], vec![own]))
+            }
+            Some(own) => {
+                let own_file = own_file.expect("read from it");
+                let Some(theirs) = self.ignore_at(root, &in_context, shown)? else {
                     self.docker_contexts.insert(format!(
-                        "context `{shown}` hashed whole: `{candidate}`: {error}"
+                        "context `{shown}` hashed whole: only BuildKit reads `{own_file}`, the build may run on the legacy builder, and the context has no `.dockerignore` (use `docker buildx build` or set `DOCKER_BUILDKIT=1`)"
                     ));
                     return None;
-                }
+                };
+                self.docker_contexts.insert(format!(
+                    "context `{shown}` narrowed by both `{own_file}` and `{in_context}`: the build may run on BuildKit or the legacy builder, so a file counts unless both leave it out (use `docker buildx build` or set `DOCKER_BUILDKIT=1` to read only the first)"
+                ));
+                Some((vec![own_file, in_context], vec![own, theirs]))
+            }
+            None => {
+                let theirs = self.ignore_at(root, &in_context, shown)??;
+                self.docker_contexts
+                    .insert(format!("context `{shown}` narrowed by `{in_context}`"));
+                Some((vec![in_context], vec![theirs]))
             }
         }
-        None
+    }
+
+    /// The ignore file `file`, read: `Some(None)` when there's none, None (with the reason in
+    /// `docker_contexts`) when cigen doesn't read it.
+    fn ignore_at(
+        &mut self,
+        root: &Path,
+        file: &str,
+        shown: &str,
+    ) -> Option<Option<dockerignore::Ignore>> {
+        match crate::tree::read_to_string(root, Path::new(file)) {
+            Ok(None) => Some(None),
+            Ok(Some(text)) => match dockerignore::parse(&text) {
+                Ok(ignore) => Some(Some(ignore)),
+                Err(why) => {
+                    self.docker_contexts.insert(format!(
+                        "context `{shown}` hashed whole: `{file}` {why}, which cigen doesn't read"
+                    ));
+                    None
+                }
+            },
+            Err(error) => {
+                self.docker_contexts
+                    .insert(format!("context `{shown}` hashed whole: `{file}`: {error}"));
+                None
+            }
+        }
     }
 }
 

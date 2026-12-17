@@ -15,6 +15,9 @@ pub(in crate::inputs::steps) enum Build {
         tags: Vec<String>,
         /// Its `--build-arg`s, which the Dockerfile's `FROM` can read.
         build_args: super::dockerfile::BuildArgs,
+        /// The command itself makes it a BuildKit build: `docker buildx build`, or
+        /// `DOCKER_BUILDKIT=1` written before `docker build` (`builder.rs`).
+        buildkit: bool,
     },
     /// A build cigen can't read, and why.
     Unreadable(String),
@@ -76,10 +79,21 @@ pub(super) fn build_in(words: &[&str]) -> Option<Build> {
     for (index, word) in words.iter().enumerate() {
         let program = word.rsplit('/').next().unwrap_or(word);
         let args = &words[index + 1..];
-        let found = match program {
+        let mut found = match program {
             "docker" | "podman" | "nerdctl" => subcommand(program, args),
             _ => None,
         };
+        // `DOCKER_BUILDKIT=1 docker build` (or after `env`): BuildKit for this command.
+        let assigned = (words[..index].iter())
+            .filter_map(|word| word.strip_prefix("DOCKER_BUILDKIT="))
+            .next_back()
+            .is_some_and(super::builder::is_on);
+        if let Some(Build::Context { buildkit, .. }) = &mut found
+            && program == "docker"
+            && assigned
+        {
+            *buildkit = true;
+        }
         if found.is_some() {
             return found;
         }
@@ -121,7 +135,23 @@ fn buildx(program: &str, args: &[&str]) -> Option<Build> {
         }
     }
     match args.get(index..).unwrap_or_default() {
-        ["build" | "b", tail @ ..] => Some(build(program, tail)),
+        // Docker's `buildx` is BuildKit; `podman buildx` is an alias of `podman build`.
+        ["build" | "b", tail @ ..] => Some(match build(program, tail) {
+            Build::Context {
+                context,
+                file,
+                tags,
+                build_args,
+                ..
+            } => Build::Context {
+                context,
+                file,
+                tags,
+                build_args,
+                buildkit: program == "docker",
+            },
+            unreadable => unreadable,
+        }),
         ["bake", ..] => Some(bake(program)),
         _ => None,
     }
@@ -199,6 +229,7 @@ fn build(program: &str, args: &[&str]) -> Build {
             file,
             tags,
             build_args,
+            buildkit: false,
         },
         _ => Build::Unreadable(format!(
             "`{program} build` with {} words where one build context belongs",

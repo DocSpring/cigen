@@ -137,6 +137,9 @@ pub(super) struct Walk<'a> {
     /// How each Docker build's context was read: the `.dockerignore` that narrowed it, or why
     /// its whole context counts (`docker::dockerignore`, #894). `cigen explain` lists them.
     pub docker_contexts: BTreeSet<String>,
+    /// What the job says about `DOCKER_BUILDKIT`, for which builder runs a Docker build
+    /// (`docker::builder`).
+    builder: docker::JobBuilder,
     /// The names an earlier `docker tag` in the job gave an image (`docker::tags`, #831).
     tags: docker::Tags,
     /// The tags of the script whose builds are being read (`docker::docker_builds`).
@@ -218,6 +221,7 @@ impl<'a> Walk<'a> {
             images: BTreeSet::new(),
             built_images: BTreeSet::new(),
             docker_contexts: BTreeSet::new(),
+            builder: Default::default(),
             tags: Default::default(),
             step_tags: Default::default(),
             unseen_pull: None,
@@ -283,6 +287,7 @@ impl<'a> Walk<'a> {
             .collect();
         self.matrix = matrix::values(job.github.as_ref());
         self.checkout = super::checkout_path::checkout_dir(job);
+        self.builder = docker::JobBuilder::of(config, job, commands);
         self.resolved_env = (crate::modules::resolved_env(config, job).into_iter())
             .map(|(name, value)| (name.to_string(), value.trim().to_string()))
             .collect();

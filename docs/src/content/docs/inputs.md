@@ -382,8 +382,13 @@ On top of the job's `inputs`, a job's hash covers:
   `-f` file are looked up from each directory the step may be in, as other paths are, the step's start included: `cd img && docker build .` hashes the whole project, while
   `docker build img` hashes only `img`. The action's are looked up from
   the workspace: no `context` (the commit's tree) or `.` is the whole project, and `{{defaultContext}}:img` is `img`.
-  The `.dockerignore` BuildKit reads narrows the context: the Dockerfile's own (`docker/App.Dockerfile.dockerignore`
-  beside `docker/App.Dockerfile`), else the context's. A file it leaves out doesn't rerun the job. The ignore file and
+  A build's `.dockerignore` narrows its context, so a file it leaves out doesn't rerun the job. BuildKit reads the
+  Dockerfile's own ignore file (`docker/App.Dockerfile.dockerignore` beside `docker/App.Dockerfile`), else the
+  context's. The legacy builder reads only the context's. cigen counts a build as BuildKit when it's
+  `docker buildx build` or `docker/build-push-action`, or when `DOCKER_BUILDKIT=1` comes before the command or is in
+  the step's or the job's `env` with no other value of it in the job. A plain `docker build` may run on either
+  builder, so a file counts unless both readings leave it out. To narrow by the Dockerfile's own file, use
+  `docker buildx build` or set `DOCKER_BUILDKIT=1`. The ignore file and
   the Dockerfile always count. cigen reads plain paths, `*`, `?`, a `**` that is a whole path segment, `#` comment
   lines and blank lines. If the file holds anything else, the whole context counts, as it does with no ignore file: a
   `!` exception, a character class (`[…]`), a `\` escape, `..`, or a `#` after spaces. So does a build with more than

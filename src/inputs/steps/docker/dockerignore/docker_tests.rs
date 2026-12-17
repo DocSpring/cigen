@@ -1,6 +1,7 @@
 //! cigen's reading of `.dockerignore` against a real `docker build` (#894): each case builds a
 //! context `FROM scratch` with `COPY . /`, exports the image's files, and compares them with the
-//! files cigen says reach the build. Skips, saying so, where Docker can't build.
+//! files cigen says reach the build. Skips, saying so, where Docker can't build, unless
+//! `CIGEN_REQUIRE_DOCKER` is set: CI's `docker_ignore` job runs them on a runner with Docker.
 
 use super::parse;
 use std::collections::BTreeSet;
@@ -46,11 +47,18 @@ const CASES: &[&str] = &[
     "  docs  \n",
 ];
 
+/// Whether Docker can build here. CI's `docker_ignore` job sets `CIGEN_REQUIRE_DOCKER`, so a
+/// runner without Docker fails these tests rather than skipping them.
 fn docker_builds() -> bool {
-    Command::new("docker")
+    let builds = Command::new("docker")
         .args(["buildx", "version"])
         .output()
-        .is_ok_and(|output| output.status.success())
+        .is_ok_and(|output| output.status.success());
+    assert!(
+        builds || std::env::var_os("CIGEN_REQUIRE_DOCKER").is_none(),
+        "CIGEN_REQUIRE_DOCKER is set, but Docker can't build here"
+    );
+    builds
 }
 
 /// The files a `docker build` of `context` copies in.
