@@ -490,6 +490,14 @@ the job take something, one matrix instance at a time, and say to move the job t
 - the `cigen_install` job, whose `cigen-bin` artifact every skipping job downloads;
 - on CircleCI, `attach_workspace` when the `after` job, or such a job upstream of it, persists to the workspace.
 
+One cache is let through on CircleCI: a note that only the `after` job's
+[`when_skipped`](#when_skipped) stand-in saves, under a key that ends on `{{ .Environment.CIRCLE_WORKFLOW_ID }}`,
+with at most plain text after it. The stand-in runs exactly when the job skips, so the dependent finds the note when the
+job skipped and nothing when it ran. The key must hold the workflow's id, which is new on every run of the workflow:
+a pipeline's id and number stay the same when a workflow is rerun, so a rerun where the job runs would find the note an
+earlier attempt saved. Nothing may follow the id but plain text, since `restore_cache` looks keys up as a prefix. And
+no other save may match the key: not the job's own steps, and not another job. Anything else is refused as above.
+
 They also refuse a CircleCI approval job (`type: approval`) upstream of the `after` job, as its need or further up, that
 the job doesn't need itself (`after_approval`): when the job runs and the `after` job skips, the approval would be left
 out with it, and the job would run unapproved. Add the approval to the job's `needs`, or move the `after` job to
@@ -701,7 +709,8 @@ accepts "no new results" with a reason:
 
 On CircleCI, the stand-in is a job of its own too, `cigen_skipped_test`, which the setup job adds in the job's place
 when it skips the job on its pass. A job that waits for the skipped job (one with it in `after`) waits for the stand-in
-instead, so a job that finishes a report runs after the skip is reported. The stand-in has the job's executor (its
+instead, so a job that finishes a report runs after the skip is reported. That job can read a note the stand-in saves
+to the cache under the workflow's id ([`after`](#after) says which keys hold). The stand-in has the job's executor (its
 image without services, its `resource_class` and the rest of its `circleci:` block), its environment and its
 `context`, in one container. The gate checks it, so a stand-in that fails fails the gate. It runs only when the plan
 skips the job on its pass. A pipeline whose plan fails, or that runs every job (`skip_cache`), runs the job and no

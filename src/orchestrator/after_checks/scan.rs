@@ -69,6 +69,19 @@ impl Uses {
         uses
     }
 
+    /// What `job`'s own steps produce, and what its `when_skipped` stand-in's steps do, apart: the
+    /// stand-in runs exactly when the job skips.
+    pub fn of_job_and_stand_in(job: &Job, provider: &str) -> (Self, Self) {
+        let mut own = job.clone();
+        let stand_in = own.when_skipped.take();
+        let mut steps = Uses::default();
+        if let Some(stand_in) = stand_in {
+            let value = serde_yaml::to_value(&stand_in.steps).unwrap_or(Value::Null);
+            steps.walk(&value, &mut false);
+        }
+        (Self::of(&own, provider), steps)
+    }
+
     fn walk(&mut self, value: &Value, reads_cache_hit: &mut bool) {
         match value {
             Value::String(text) => {
