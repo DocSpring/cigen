@@ -39,6 +39,20 @@ fn items(text: &str) -> Vec<Item> {
     items
 }
 
+/// Whether `key` holds the expression `expression` (its normalized text, `.Environment.X`), with
+/// only plain text after its last use, so no other value can follow it.
+pub(crate) fn ends_on(key: &str, expression: &str) -> bool {
+    let items = items(key);
+    items
+        .iter()
+        .rposition(|item| matches!(item, Item::Expr(text) if text == expression))
+        .is_some_and(|at| {
+            items[at + 1..]
+                .iter()
+                .all(|item| matches!(item, Item::Char(_)))
+        })
+}
+
 /// Whether `restore` could find the cache `save` wrote: the same key, or with `prefix` (a
 /// `restore-keys` entry, or any CircleCI key), a key `save`'s starts with.
 pub(crate) fn could_match(restore: &str, save: &str, prefix: bool) -> bool {
