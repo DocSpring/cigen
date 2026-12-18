@@ -44,6 +44,7 @@ pub(crate) use paths::variable_changes_commands;
 mod real_path;
 mod shared_pins;
 use real_path::real_path;
+pub use steps::step_patterns::StepPattern;
 mod steps;
 pub mod trust;
 mod unplaced;
@@ -103,8 +104,8 @@ pub struct Derived {
     /// Patterns, relative to the project root, of tracked files: those the job's modules
     /// contribute, and every `package.json`.
     pub patterns: Vec<String>,
-    /// Those of `patterns` only a step adds: the globs a `compgen -G` lists.
-    pub step_patterns: Vec<String>,
+    /// Those of `patterns` only a step adds, each with why and the step that added it (#905).
+    pub step_patterns: std::collections::BTreeMap<String, StepPattern>,
     /// The digest of the job's module expansions (see `crate::modules::for_job`).
     pub modules_digest: String,
     /// Pins whose toolchain the hash resolves (see `crate::hashing::floating`).
@@ -244,9 +245,8 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     let mut files = named.files;
     files.extend(walk.files);
     let step_dirs = walk.dirs;
-    derived.step_patterns = (walk.patterns.iter())
-        .filter(|pattern| !derived.patterns.contains(pattern))
-        .cloned()
+    derived.step_patterns = (walk.pattern_reasons.into_iter())
+        .filter(|(pattern, _)| !derived.patterns.contains(pattern))
         .collect();
     derived.patterns.extend(walk.patterns);
     refusals.sort();

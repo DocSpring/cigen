@@ -55,8 +55,9 @@ impl JobHasher<'_, '_> {
             hasher.update([0u8]);
             hasher.update(&digest);
             let mut listed = DerivedPattern::new(found);
-            if derived.step_patterns.contains(pattern) {
-                listed.reason = "listed by a step's `compgen -G`";
+            if let Some(from) = derived.step_patterns.get(pattern) {
+                listed.reason = from.reason;
+                listed.step = from.step.clone();
             } else if listed.reason == "from a module" {
                 listed.modules = job.modules.iter().map(|m| m.name.clone()).collect();
             }

@@ -143,7 +143,7 @@ impl Walk<'_> {
     /// [`Walk::unread_directories`] for one path, `relative` to the root (`""` for it).
     fn unread_directory(&mut self, root: &std::path::Path, word: &str, relative: &str) {
         if relative.is_empty() {
-            self.patterns.insert("**".to_string());
+            self.add_pattern("**".to_string(), super::step_patterns::UNREAD_DIRECTORY);
             return;
         }
         if let Some(link) = super::links_out::link_out_of(root, relative) {
@@ -160,7 +160,8 @@ impl Walk<'_> {
         }
         match crate::tree::is_dir(root, std::path::Path::new(&relative)) {
             Ok(true) => {
-                self.patterns.insert(format!("{relative}/**"));
+                let pattern = format!("{relative}/**");
+                self.add_pattern(pattern, super::step_patterns::UNREAD_DIRECTORY);
             }
             Ok(false) => {}
             Err(error) => {
