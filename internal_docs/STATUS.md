@@ -2817,7 +2817,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    cigen can't follow, so only a command that runs nothing may come after it, #431),
    a backslash escape, commands that change how
    later ones run or run other code (`strict/checks.rs`: `eval`, `source`, `alias`, `trap`, `shopt`, `mapfile`, `exec`,
-   `command`, `builtin`, `kill` and others), `set` options beyond errexit's kin, a variable `cd` reads (`CDPATH`,
+   `command`, `builtin`, `kill` and others; on CircleCI alone, a step's first command that is exactly
+   `source $BASH_ENV`, `source "$BASH_ENV"`, `. $BASH_ENV` or `. "$BASH_ENV"` on its own line, in a step whose shell is
+   bash, is blanked before the step is read, since bash read the file before it: `steps/bash_env.rs`, #918, not when
+   the job's `circleci:` sets `shell` or `executor`; `tests/circleci_bash_env_reread.rs`), `set` options beyond errexit's kin, a variable `cd` reads (`CDPATH`,
    `HOME`, `OLDPWD`, `PWD`, `DIRSTACK`), a startup or shell-setting variable (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`,
    `SHELLOPTS` and others), any other mention of `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` (and a file a step names
    that mentions one sets `Carried::env_file`, after which later steps read as after an unseen write,
