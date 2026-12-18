@@ -85,8 +85,8 @@ the same whether the submodule is checked out, left empty, or gone. A glob that 
 nothing inside it. So does a link to a directory that holds one, or to a path inside one. `.gitmodules` counts when it's
 an input, and in every job whose checkout brings in submodules. A link whose path goes into a submodule and out again
 (`e2e/assets/src/../../t.ts`) counts the file it ends at and the submodule's pin. `cigen explain` lists each submodule
-an input counts as `submodule <path> at <pin>`. A job whose checkout sets `submodules`, or that runs `git submodule`,
-counts every submodule's pin and `.gitmodules`, inputs or not ([skipping](/docs/skipping/#checkout-options)).
+an input counts as `submodule <path> at <pin>`. A job whose checkout sets `submodules`, or that runs `git submodule`
+(in its own steps or in a local action's), counts every submodule's pin and `.gitmodules`, inputs or not ([skipping](/docs/skipping/#checkout-options)).
 
 A step that runs `git submodule update --remote` makes the job always run, even with
 `strict_inputs: false`, whatever git options come before `submodule`: it moves each submodule to its branch's newest

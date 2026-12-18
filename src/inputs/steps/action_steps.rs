@@ -78,6 +78,12 @@ impl Walk<'_> {
             {
                 map.remove("working-directory");
             }
+            // A checkout with `submodules`, or a `git submodule` command, counts the pins (#721).
+            // A step that isn't one cigen's schema reads isn't either of them.
+            let parsed = serde_json::from_value::<crate::schema::Step>(step.clone());
+            if parsed.is_ok_and(|step| crate::checkout_options::checks_out_submodules(&step)) {
+                self.action_submodules = true;
+            }
             let before = self.unplaced.clone();
             read = self.value(&step, &starts);
             let refused: Vec<String> = self.unplaced.difference(&before).cloned().collect();

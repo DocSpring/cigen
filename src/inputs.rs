@@ -290,6 +290,7 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         .iter()
         .any(|step| crate::checkout_options::checks_out_submodules(step))
         || crate::checkout_options::job_checks_out_submodules(job)
+        || walk.action_submodules
     {
         files.extend(derived.submodules.iter().cloned());
         // Where each submodule is fetched from, and whether it is (`update = none`): a new url

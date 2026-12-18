@@ -127,6 +127,10 @@ pub(super) struct Walk<'a> {
     pub unplaced: BTreeSet<String>,
     /// Every refusal, where it came from and what became of it (`crate::inputs::trust`).
     pub refusals: Vec<Refusal>,
+    /// Whether a step of a local composite action the job uses brings in submodules at their
+    /// pins (`checkout_options::checks_out_submodules`, #721): the job's hash then reads every pin,
+    /// as for one of its own steps.
+    pub action_submodules: bool,
     /// The images the steps start containers from, each a reference cigen sees whole: the job's
     /// hash resolves each to the digest its registry gives now (`docker::runs`, #807).
     pub images: BTreeSet<String>,
@@ -218,6 +222,7 @@ impl<'a> Walk<'a> {
             dirs: BTreeSet::new(),
             unplaced: BTreeSet::new(),
             refusals: Vec::new(),
+            action_submodules: false,
             images: BTreeSet::new(),
             built_images: BTreeSet::new(),
             docker_contexts: BTreeSet::new(),
