@@ -99,6 +99,7 @@ impl Walk<'_> {
                 None => return,
             },
         };
+        self.artifact_dirs.borrow_mut().insert(dir.clone());
         let mut carried = self.outside_written.borrow_mut();
         for archive in archives {
             let file = format!("{dir}{archive}");

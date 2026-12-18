@@ -25,6 +25,7 @@ fn project(modules: usize) -> FixtureRepo {
     repo.write(".cigen/config.yml", "provider: github\n")
         .write(".cigen/workflows/ci/config.yml", "skip: planner\n")
         .write(".java-version", "21\n")
+        .write("mvnw", "#!/bin/sh\nexec mvn \"$@\"\n")
         .write(
             "pom.xml",
             &format!(

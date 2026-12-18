@@ -35,8 +35,19 @@ fn cigen_yml(provider: &str, approval: bool, extra: &str) -> String {
     )
 }
 
+/// The scripts the fixtures' steps run, so each is a file the job's hash reads.
+fn write_scripts(repo: &FixtureRepo) {
+    for script in [
+        "lint", "unit", "e2e", "notify", "deploy", "smoke", "types", "migrate", "report",
+        "publish", "audit",
+    ] {
+        repo.write(script, "echo ok\n");
+    }
+}
+
 fn loaded(text: &str) -> cigen::schema::CigenConfig {
     let repo = FixtureRepo::new();
+    write_scripts(&repo);
     repo.write(".cigen/config.yml", text);
     cigen::config::load(&repo.path().join(".cigen")).unwrap_or_else(|errors| panic!("{errors:?}"))
 }
@@ -129,6 +140,7 @@ fn requires_of(main: &str) -> std::collections::BTreeMap<String, Vec<String>> {
 #[test]
 fn on_circleci_the_approval_and_the_deploy_require_every_ci_job() {
     let repo = FixtureRepo::new();
+    write_scripts(&repo);
     repo.write(".cigen/config.yml", &cigen_yml("circleci", true, ""));
     repo.generate();
     let main = std::fs::read_to_string(repo.path().join(".circleci/main.yml")).unwrap();
@@ -190,6 +202,7 @@ fn on_circleci_the_approval_and_the_deploy_require_every_ci_job() {
 #[test]
 fn on_github_the_deploy_needs_every_ci_job() {
     let repo = FixtureRepo::new();
+    write_scripts(&repo);
     repo.write(".cigen/config.yml", &cigen_yml("github", false, ""));
     repo.generate();
     let workflow = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
@@ -208,6 +221,7 @@ fn on_github_the_deploy_needs_every_ci_job() {
 #[test]
 fn explain_shows_what_after_all_added() {
     let repo = FixtureRepo::new();
+    write_scripts(&repo);
     repo.write(".cigen/config.yml", &cigen_yml("github", false, ""));
     repo.commit("initial");
     let output = support::cigen()
@@ -229,6 +243,7 @@ fn an_approval_reached_through_an_added_job_names_after_all_in_the_help() {
     // approval: the help can't say to move a job out of an `after` the user never wrote. Each has
     // inputs, so `deploy_prod` can skip on a pass while `passed` runs (#839).
     let repo = FixtureRepo::new();
+    write_scripts(&repo);
     repo.write(
         ".cigen/config.yml",
         "provider: circleci\nworkflows:\n  ci:\n    jobs:\n      \

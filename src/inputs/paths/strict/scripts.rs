@@ -1,8 +1,9 @@
 //! The scripts a command runs by path (#622). The step walk hashes a script the step names only
 //! when it's a file CI's checkout has, so one outside the project (`sh ../other/x.sh`), or one
-//! git ignores, was run but never hashed, and a change to it left the job skipping. Each is
-//! noted here for the step walk, which checks it from every place the command may run in
-//! (`Placed::Script`, `Placed::Ran`) and makes the job always run when it can't be hashed.
+//! git doesn't track, was run but never hashed, and a change to it left the job skipping. Each
+//! is noted here for the step walk, which checks it from every place the command may run in
+//! (`Placed::Script`, `Placed::Ran`, `steps/scripts.rs`) and makes the job always run when it
+//! can't be hashed.
 
 use super::Parser;
 use super::carried::Placed;
@@ -11,10 +12,8 @@ use super::{programs, unwrap};
 
 impl Parser<'_> {
     /// Notes the script `name` with `rest` runs: a shell's script file (`sh tools/x.sh`, through
-    /// a wrapper or not), which must be a file the job's hash reads; or a path run as the command
-    /// word (`./bin/x`), which must not climb out of the project. A path in the project that git
-    /// ignores is often what an earlier step of the job built (`./node_modules/.bin/eslint`), so
-    /// only a shell's script must be tracked. Sourcing is refused before this (`Why::Source`).
+    /// a wrapper or not), or a path run as the command word (`./bin/x`). Either must be a file
+    /// the job's hash reads. Sourcing is refused before this (`Why::Source`).
     pub(super) fn note_script(&mut self, command: &Word, name: &str, rest: &[Word]) {
         let here = self.moves.len();
         let (program, args) = unwrap::unwrapped(name, rest).unwrap_or((name, rest));
@@ -71,8 +70,15 @@ fn shell_script(args: &[Word]) -> Option<&Word> {
             continue;
         }
         if let Some(flags) = text.strip_prefix('-').or_else(|| text.strip_prefix('+')) {
-            if !text.starts_with("--") && (flags.contains('c') || flags.contains('s')) {
+            if text.starts_with("--") {
+                continue;
+            }
+            if flags.contains('c') || flags.contains('s') {
                 return None;
+            }
+            // Each `o` or `O` in a cluster takes the next word (`-eo pipefail`).
+            for _ in flags.chars().filter(|flag| matches!(flag, 'o' | 'O')) {
+                words.next();
             }
             continue;
         }

@@ -17,9 +17,13 @@ fn quoted_step(command: &str) -> String {
     step(&format!("'{}'", command.replace('\'', "''")))
 }
 
-/// The job keeps its skip flow (no warning), and editing `script` reruns it.
-fn followed(command: &str, script: &str) {
+/// The job keeps its skip flow (no warning), and editing `script` reruns it. `also` are the
+/// paths the script has from the other places the command may run it in.
+fn followed(command: &str, script: &str, also: &[&str]) {
     let repo = fixture_in("", "", "", &quoted_step(command), script);
+    for path in also {
+        repo.write(path, "echo checking\n");
+    }
     assert_eq!(always_runs_warning(&repo), None, "{command}");
     editing_reruns(&repo, script);
 }
@@ -32,12 +36,13 @@ fn a_cd_that_may_not_run_is_followed_from_both_places() {
         r#"if [ -n "$UNSET" ]; then cd src; fi; mkdir -p out/x; cd out/x; sh ../../tools/check.sh"#,
         r#"test -n "$UNSET" && cd src; mkdir -p out/x && cd out/x && sh ../../tools/check.sh"#,
     ] {
-        followed(command, "tools/check.sh");
+        followed(command, "tools/check.sh", &["src/tools/check.sh"]);
     }
-    followed("test -d app && cd app; sh x.sh", "x.sh");
+    followed("test -d app && cd app; sh x.sh", "x.sh", &["app/x.sh"]);
     followed(
         "test -d app/web && cd app/web; mkdir -p out && cd out && sh ../x.sh",
         "x.sh",
+        &["app/web/x.sh"],
     );
 }
 

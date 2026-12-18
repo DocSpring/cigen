@@ -27,7 +27,8 @@ fn warnings(top: &str, on: &str, job: &str) -> String {
             ".cigen/workflows/ci.yml",
             &format!("{planner}github:\n  on: {on}\n"),
         )
-        .write(".cigen/workflows/ci/jobs/build.yml", job);
+        .write(".cigen/workflows/ci/jobs/build.yml", job)
+        .write("build.sh", "echo building\n");
     let output = cigen()
         .args(["generate", "--config", ".cigen", "--format", "json"])
         .current_dir(repo.path())
@@ -148,7 +149,9 @@ fn a_pass_store_doesnt_cover_another_workflows_markers() {
         .write(
             ".cigen/workflows/lint/jobs/lint.yml",
             "image: rust:latest\ninputs: [\"src/**\"]\nsteps:\n  - run: sh lint.sh\n",
-        );
+        )
+        .write("build.sh", "echo building\n")
+        .write("lint.sh", "echo linting\n");
     let output = cigen()
         .args(["generate", "--config", ".cigen"])
         .current_dir(repo.path())
@@ -169,7 +172,8 @@ fn as_json_the_warning_has_its_code() {
             ".cigen/workflows/ci.yml",
             "github:\n  on: pull_request_target\n",
         )
-        .write(".cigen/workflows/ci/jobs/build.yml", &checkout_step(HEAD));
+        .write(".cigen/workflows/ci/jobs/build.yml", &checkout_step(HEAD))
+        .write("build.sh", "echo building\n");
     let output = cigen()
         .args(["generate", "--config", ".cigen", "--format", "json"])
         .current_dir(repo.path())

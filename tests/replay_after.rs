@@ -28,7 +28,8 @@ fn replay(config: &str, format: &str) -> String {
     repo.write("cigen.yml", config)
         .write("tests/run.sh", "t")
         .write("e2e/run.sh", "e")
-        .write("frontend/app.js", "f");
+        .write("frontend/app.js", "f")
+        .write("build.sh", "b");
     repo.commit_at("c1", START);
     repo.write("e2e/run.sh", "e2");
     repo.commit_at("c2: e2e changed", START + DAY);

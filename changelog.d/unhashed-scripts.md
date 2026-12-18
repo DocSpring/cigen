@@ -1,6 +1,8 @@
 ### Skipping
 
-- A step that runs a script CI's checkout doesn't have is refused, so a change to that script can no longer leave the
-  job skipping (#622). That covers a shell's script outside the project or under `~` (`sh ../other/x.sh`), a gitignored
-  one (`sh tools/local.sh`), and a path run as the command word that climbs out of the project. A shell function's
-  script counts where the function is called.
+- A step that runs a script git doesn't track is refused, so a change to that script can no longer leave the job
+  skipping (#622). That covers a script outside the project or under `~` (`sh ../other/x.sh`), and a gitignored one
+  that CI gets from a cache or the image (`sh tools/local.sh`, `./tools/local.sh`), whatever your own disk holds. A
+  shell function's script counts where the function is called. A tool under `node_modules` still reads when an
+  earlier step installs packages there (and its lockfile is hashed), and so does a file from an artifact a needed
+  job uploaded.

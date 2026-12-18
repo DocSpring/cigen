@@ -17,7 +17,9 @@ fn repo(config: &str) -> FixtureRepo {
     let repo = FixtureRepo::new();
     repo.write("cigen.yml", config)
         .write("src/build", "b\n")
-        .write("tests/test", "t\n");
+        .write("tests/test", "t\n")
+        .write("build", "echo build\n")
+        .write("test", "echo test\n");
     repo.commit("initial");
     repo
 }

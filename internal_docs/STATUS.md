@@ -3030,14 +3030,19 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    `install` of literal project files under the `cat` terms (`Parser::project_files`), which note `Placed::Text`;
    `tee`, `dd`, `sort`, `uniq` (checked by `written`), shells (their text is read) and programs that only read or
    look at a file pass. The `Placed::Text` note has its own advice (`convert/always_runs.rs`).
-   A script a command runs is checked the same way (`strict/scripts.rs`, #622): a shell's script operand, through a
-   wrapper or not, notes `Placed::Script`, which must not be outside the project (or under `~`) or a file on disk
-   that git ignores, from where the command runs (`tree::is_file` from the listings the walk holds, so it starts no
-   git); a script that's simply missing fails the command in CI, and one through a tracked link or in a submodule is
-   hashed by the walk as before. A function's scripts are placed at each call (`Parser::function_scripts`); a
-   relative path run as the command word notes
-   `Placed::Ran`, which must not climb out of the project, while one in an ignored folder (`./node_modules/.bin/x`)
-   passes, since the job usually built it. An absolute path is a program the image holds.
+   A script a command runs is checked too (`strict/scripts.rs`, #622): a shell's script operand, through a wrapper or
+   not, notes `Placed::Script`, and a relative path run as the command word notes `Placed::Ran`. The step walk places
+   either, from every directory the command runs in, only when git's listing says the hash reads it
+   (`steps/scripts.rs`): a tracked file, an untracked one git doesn't ignore (known problem 72), or a path through a
+   tracked link or a submodule, which the walk follows. What the local disk holds never decides. A path under a
+   `node_modules` that an earlier step's install (or a module's) filled is placed too, and the lockfiles of that
+   directory and those above it are hashed (`Walk::installed_lockfiles`); an install earlier in the same step doesn't
+   count. So is a path under the directory a same-run artifact from a needed job downloads into (`Walk::artifact_dirs`,
+   noted by `restored.rs`), whose content that job's hash fixes; with no `path:`, that's the whole project. Anything
+   else, outside the project or under `~` included, is unplaced. Each reading of a backslash (a character of the name,
+   or a Windows separator) must be placed, and a path under the job's checkout directory (`checkout: { path: app }`)
+   is read from the project. A function's scripts are placed at
+   each call (`Parser::function_scripts`). An absolute path is a program the image holds.
    `oras pull` into the project is a writer too, beside `gh release download` and
    `gh run download` (`writers/downloads.rs`), and both carry the folder they fill (`carried/across.rs`); aria2c
    (`-d`, or `-o` without it), HTTPie and xh (`-o`), axel (`-o`) and copies from cloud storage
@@ -3856,6 +3861,10 @@ create-vite@5.5.2` and `uvx ruff@0.6.9` read as pinned (#715), but the runner re
     a push to a branch named `Main`, and the gate counts that skip as explained, like any other left-out job
     (`tests/github_job_triggers.rs`, `names_match_without_regard_to_case`). A pattern that takes a name takes its other
     cases too, so the job can also run where the workflow's own filters would differ only in case.
+72. **An untracked script git doesn't ignore counts as hashed.** A script a step runs is placed when git tracks it,
+    or when it's on disk untracked and not ignored (`steps/scripts.rs`, #622), as hashing reads such files everywhere:
+    the usual flow writes a script, generates, then commits both. A script left uncommitted that CI gets from a cache
+    or the image instead could still let the job skip.
 
 ## Next
 

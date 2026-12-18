@@ -201,7 +201,8 @@ fn a_dependent_left_in_is_refused() {
             &format!("      smoke_test:\n        image: cimg/base:current\n        needs: [deploy_preview]\n        triggers: {triggers}\n        steps: [{{ run: echo smoke }}]\n      flaky_report:"),
         );
         let repo = FixtureRepo::new();
-        repo.write(".cigen/config.yml", &narrowed);
+        repo.write(".cigen/config.yml", &narrowed)
+            .write("src/build.sh", "echo build\n");
         repo.try_generate()
             .unwrap_or_else(|error| panic!("{triggers}: {error}"));
     }

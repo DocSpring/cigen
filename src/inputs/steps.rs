@@ -51,6 +51,7 @@ mod parameters;
 mod probe;
 mod restored;
 mod runners;
+mod scripts;
 mod shells;
 mod text;
 mod through_links;
@@ -190,6 +191,9 @@ pub(super) struct Walk<'a> {
     checkout: Option<String>,
     /// The directories an earlier step or a module installed node packages in (`runners`).
     installed: BTreeSet<String>,
+    /// The directories (each ending in `/`, or empty for the root) a same-run artifact from a
+    /// needed job downloads into (`restored`): a script there is fixed by that job's hash.
+    artifact_dirs: std::cell::RefCell<BTreeSet<String>>,
 }
 
 /// Where a step's script may be: `start`, where it starts, `dirs`, every directory it might
@@ -242,6 +246,7 @@ impl<'a> Walk<'a> {
             compose: Default::default(),
             checkout: None,
             installed: BTreeSet::new(),
+            artifact_dirs: Default::default(),
         }
     }
 

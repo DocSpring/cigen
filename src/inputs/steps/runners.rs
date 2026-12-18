@@ -143,6 +143,29 @@ impl Walk<'_> {
     }
 }
 
+impl Walk<'_> {
+    /// The lockfiles that fix `relative` when it's under a `node_modules` an earlier install in
+    /// the job filled (`web/node_modules/.bin/eslint` after `npm ci` in `web`, or in a workspace
+    /// root above it), else `None`.
+    pub(super) fn installed_lockfiles(&self, root: &Path, relative: &str) -> Option<Vec<String>> {
+        let parts: Vec<&str> = relative.split('/').collect();
+        let at = parts.iter().position(|part| *part == "node_modules")?;
+        let dir = parts[..at].join("/");
+        if !self
+            .installed
+            .iter()
+            .any(|installed| covers(root, installed, &dir))
+        {
+            return None;
+        }
+        let lockfiles = (chain([&dir]).into_iter())
+            .flat_map(|dir| LOCKFILES.iter().map(move |lockfile| in_dir(&dir, lockfile)))
+            .filter(|path| crate::tree::is_file(root, Path::new(path)).unwrap_or(false))
+            .collect();
+        Some(lockfiles)
+    }
+}
+
 /// Whether an install in `dir` fills the `node_modules` a package `declared` declares runs
 /// from: the same directory, or a workspace root above it.
 fn covers(root: &Path, dir: &str, declared: &str) -> bool {

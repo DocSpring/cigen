@@ -35,3 +35,12 @@ fn a_script_in_text_another_shell_runs_is_placed_at_the_command() {
         [(0, Placed::Script("tools/x.sh".to_string()))]
     );
 }
+
+#[test]
+fn a_shells_option_cluster_takes_its_values() {
+    assert_eq!(
+        scripts("bash -eo pipefail tools/x.sh"),
+        [(0, Placed::Script("tools/x.sh".to_string()))]
+    );
+    assert_eq!(scripts("bash -eo pipefail -c 'echo x'"), []);
+}

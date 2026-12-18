@@ -115,10 +115,9 @@ pub(in crate::inputs) enum Placed {
     /// (#738's review).
     Download(String),
     /// A script a shell runs (`sh tools/x.sh`, #622): one the job's hash doesn't read (outside
-    /// the project, or one git ignores) may differ between runs with the same hash.
+    /// the project, or one git doesn't track) may differ between runs with the same hash.
     Script(String),
-    /// A path run as the command word (`./bin/x`, #622): never hashed when it climbs out of the
-    /// project.
+    /// A path run as the command word (`./bin/x`, #622), checked as [`Placed::Script`] is.
     Ran(String),
 }
 
