@@ -2,6 +2,30 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.11.0
+
+### Skipping
+
+- On CircleCI, a job can have a job in its `after` and read a cache note that only that job's `when_skipped` stand-in
+  saves (#908). The note's key must end on `{{ .Environment.CIRCLE_WORKFLOW_ID }}`, with at most plain text after it,
+  and no other save may match it. The dependent finds the note when the job skipped and nothing when the job ran, so
+  the job it waits for can still skip. Before, `cigen validate` refused the edge (`after_consumed`).
+- A `.dockerignore` with `!` exceptions narrows its build's context: the last pattern that matches a file, or a folder
+  holding it, decides, as in Docker. An allowlist (`*`, then `!app`) counts only what it names. It used to leave the
+  whole context counted (#901).
+- A step that checks files it doesn't name is refused, so editing one of them can no longer leave its job skipping
+  (#637). That covers `sha3sum -c`, `b3sum -c`, `xxhsum -c` and any `rhash` check. It also covers a signature check
+  that names only the signature: `gpg --verify file.asc`, `gpg --verify-files`, `gpgv file.asc` and a bare
+  `gpg file.asc`. Name the data file as well (`gpg --verify file.asc file`), and cigen hashes both.
+- A trusted step that sources a script (`source env.sh`, `. ./env.sh`) or runs `eval` now hashes every file in the
+  project (#903). cigen doesn't read that text, and it can change what the rest of the step reads. Before, a sourced
+  `cd` or a sourced `docker` function could make a `docker build` read files the job didn't hash, so the job skipped
+  when they changed.
+
+### Docs
+
+- The `label_env` section no longer says CircleCI has no `when_skipped` stand-in.
+
 ## 0.10.0
 
 ### Skipping
