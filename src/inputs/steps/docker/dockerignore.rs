@@ -1,10 +1,12 @@
 //! `.dockerignore` (#894): which files of a Docker build's context reach the build. cigen reads
 //! a strict part of the format, as moby's `patternmatcher` reads it: plain paths with `*`, `?`
-//! and `**` standing as a whole path segment, `#` comments and blank lines. A pattern excludes
-//! the paths it matches and everything under them.
+//! and `**` standing as a whole path segment, `!` exceptions (#901), `#` comments and blank
+//! lines. A pattern matches a path when it matches the path or one of the directories holding
+//! it, and the last pattern that matches decides: a plain one leaves the path out, a `!` one
+//! puts it back (`MatchesOrParentMatches`).
 //!
 //! Anything else is refused, and the build hashes its whole context, as it did before cigen read
-//! the file: a `!` exception, a character class (`[…]`), a `\` escape, a `**` inside a segment
+//! the file: a character class (`[…]`), a `\` escape, a `**` inside a segment
 //! (`a**`), a `..`, a pattern that cleans to the context itself, and a `#` that isn't the
 //! line's first character (`patternmatcher` reads ` #x` as the pattern `#x`). Hashing too much
 //! only runs a job that could have skipped; reading a line as Docker doesn't could skip a job
@@ -19,10 +21,18 @@ enum Segment {
     Glob(Vec<char>),
 }
 
-/// A `.dockerignore`'s patterns, each a sequence of segments.
+/// One line of a `.dockerignore`.
+#[derive(Debug, Clone, PartialEq)]
+struct Pattern {
+    /// `!`: the pattern puts back what it matches.
+    exception: bool,
+    segments: Vec<Segment>,
+}
+
+/// A `.dockerignore`'s patterns, in the file's order.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Ignore {
-    patterns: Vec<Vec<Segment>>,
+    patterns: Vec<Pattern>,
 }
 
 /// Reads a `.dockerignore`'s text, or says which line cigen doesn't read and why.
@@ -45,8 +55,16 @@ pub(super) fn parse(text: &str) -> Result<Ignore, String> {
         if line.starts_with('#') {
             return refuse("a `#` after spaces, which Docker reads as part of a pattern");
         }
-        if line.starts_with('!') {
-            return refuse("a `!` exception");
+        // moby trims the line, then takes one `!` off the front and cleans the rest as it is.
+        let (exception, line) = match line.strip_prefix('!') {
+            Some(rest) => (true, rest),
+            None => (false, line),
+        };
+        if line.starts_with(char::is_whitespace) {
+            return refuse("a space after `!`, which Docker reads as part of the pattern");
+        }
+        if line.contains('!') {
+            return refuse("a `!` that isn't the line's first character");
         }
         if line.contains(['[', ']']) {
             return refuse("a character class");
@@ -70,18 +88,26 @@ pub(super) fn parse(text: &str) -> Result<Ignore, String> {
         if segments.is_empty() {
             return refuse("a pattern naming the context itself");
         }
-        patterns.push(segments);
+        patterns.push(Pattern {
+            exception,
+            segments,
+        });
     }
     Ok(Ignore { patterns })
 }
 
 impl Ignore {
-    /// Whether the build leaves out `path` (relative to the context, `/`-separated): a pattern
-    /// matches it or one of the directories holding it.
+    /// Whether the build leaves out `path` (relative to the context, `/`-separated): the last
+    /// pattern matching it or one of the directories holding it is a plain one.
     pub(super) fn excludes(&self, path: &str) -> bool {
         let segments: Vec<&str> = path.split('/').collect();
-        (1..=segments.len())
-            .any(|end| (self.patterns.iter()).any(|pattern| matches(pattern, &segments[..end])))
+        let mut excluded = false;
+        for pattern in &self.patterns {
+            if (1..=segments.len()).any(|end| matches(&pattern.segments, &segments[..end])) {
+                excluded = !pattern.exception;
+            }
+        }
+        excluded
     }
 }
 
@@ -165,6 +191,27 @@ mod tests {
     }
 
     #[test]
+    fn the_last_matching_pattern_decides() {
+        let allowlist = "*\n!app\napp/target\n!shared/fonts\n";
+        assert!(left_out(allowlist, "README.md"));
+        assert!(left_out(allowlist, "src/main.rs"));
+        assert!(!left_out(allowlist, "app/main.rs"));
+        assert!(!left_out(allowlist, "app/deep/x.rs"));
+        assert!(left_out(allowlist, "app/target/out"));
+        assert!(!left_out(allowlist, "shared/fonts/a.ttf"));
+        assert!(left_out(allowlist, "shared/other"));
+        // An exception before the pattern it would undo changes nothing.
+        assert!(left_out("!docs/keep.md\ndocs\n", "docs/keep.md"));
+        assert!(!left_out("docs\n!docs/keep.md\n", "docs/keep.md"));
+        assert!(left_out("docs\n!docs/keep.md\n", "docs/other.md"));
+        // An exception matches the directories holding a path too.
+        assert!(!left_out("*\n!a/b\n", "a/b/c/d"));
+        assert!(left_out("*\n!a/b\n", "a/c"));
+        // An exception alone leaves everything in.
+        assert!(!left_out("!a\n", "b"));
+    }
+
+    #[test]
     fn comments_and_blank_lines_are_skipped() {
         let ignore = parse("\u{feff}# a comment\n\n   \ntarget\n").unwrap();
         assert!(ignore.excludes("target/x"));
@@ -174,7 +221,13 @@ mod tests {
     #[test]
     fn what_cigen_doesnt_read_is_refused_with_its_line() {
         for (text, why) in [
-            ("a\n!a/keep\n", "line 2, `!a/keep`: a `!` exception"),
+            ("a\n! a/keep\n", "line 2, `! a/keep`: a space after `!`"),
+            ("!!a\n", "isn't the line's first character"),
+            ("a!b\n", "isn't the line's first character"),
+            ("!\n", "the context itself"),
+            ("!/\n", "the context itself"),
+            ("!a/[bc]\n", "a character class"),
+            ("!../a\n", "a `..`"),
             ("[ab].txt\n", "a character class"),
             ("a\\*\n", "escape"),
             ("a**\n", "inside a path segment"),
