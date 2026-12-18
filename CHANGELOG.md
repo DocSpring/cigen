@@ -2,6 +2,28 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.12.0
+
+### Skipping
+
+- A job that uses a local composite action that checks out submodules now hashes every submodule's pin and
+  `.gitmodules`, so it runs when only a pin moves (#721). That covers an `actions/checkout` step with `submodules` in
+  the action, a `git submodule` command there, and the same in an action the action uses. Before, such a job skipped.
+- A step that runs a script git doesn't track is refused, so a change to that script can no longer leave the job
+  skipping (#622). That covers a script outside the project or under `~` (`sh ../other/x.sh`), and a gitignored one
+  that CI gets from a cache or the image (`sh tools/local.sh`, `./tools/local.sh`), whatever your own disk holds. A
+  shell function's script counts where the function is called. A tool under `node_modules` still reads when an
+  earlier step installs packages there (and its lockfile is hashed), and so does the file a needed job uploads
+  as an artifact or the directory it uploads, downloaded anywhere but the root.
+
+### Commands
+
+- `cigen explain` gives each pattern a step adds its real reason and names the step
+  ([#905](https://github.com/DocSpring/cigen/issues/905)). Before, every such pattern read "listed by a step's
+  `compgen -G`", even `**` from a trusted step that sources a script. The reasons are a `compgen -G` glob, a glob or
+  a directory a step cigen didn't read names, and a step that sources a script or runs `eval`. The JSON output has a
+  new `step` field on those patterns.
+
 ## 0.11.0
 
 ### Skipping

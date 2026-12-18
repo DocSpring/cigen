@@ -796,7 +796,7 @@ submodules too. It hashes `.gitmodules` as well, since a new `url` or `update = 
 at the same pins. A step that runs `git submodule` (`git submodule update --init`) counts the same way, when
 `trust_inputs` or `strict_inputs: false` lets cigen read it. `cigen explain` lists each pin as a `submodule pin`, and
 `.gitmodules` as the `submodule settings`. A step in a local composite action the job uses counts too, and so does
-one in an action that action uses (unreleased, on main).
+one in an action that action uses.
 
 When the planner can plan none of a workflow's jobs, the workflow gets no planner and every job runs on every commit.
 `cigen generate` and `cigen validate` warn about it and give each job's reason (`cigen validate --format json` lists the
