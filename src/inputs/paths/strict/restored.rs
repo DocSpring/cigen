@@ -67,7 +67,7 @@ pub(in crate::inputs) fn restored_prefix(line: &str) -> Option<String> {
     if line.is_empty() || line.starts_with('!') {
         return None;
     }
-    let path = normalized(line);
+    let path = normalized(&from_workspace(line));
     let plain: Vec<&str> = path
         .split('/')
         .take_while(|part| !part.contains(['*', '?', '[', '{']))
@@ -77,6 +77,60 @@ pub(in crate::inputs) fn restored_prefix(line: &str) -> Option<String> {
         .iter()
         .any(|root| under(&prefix, root))
         .then_some(prefix)
+}
+
+/// Where a GitHub-hosted runner checks the project out: two levels under the `work` directory
+/// that holds `_temp` (`/home/runner/work/<repo>/<repo>`). A restore's relative `path:` and one
+/// from `${{ github.workspace }}` start there, so `../../_temp/d` is `$RUNNER_TEMP/d` (#474).
+const WORKSPACE: &str = "/home/runner/work/repo/repo";
+
+/// A restore's `path:` line written from the root: `${{ github.workspace }}` (any spacing) as
+/// [`WORKSPACE`], and a relative path under it. `~`, a variable and an absolute path stand.
+fn from_workspace(line: &str) -> String {
+    let unquoted = line.trim_matches(['"', '\'']);
+    if let Some(start) = unquoted.find("${{")
+        && let Some(end) = unquoted[start..].find("}}")
+    {
+        let inside: String = (unquoted[start + 3..start + end].chars())
+            .filter(|letter| !letter.is_whitespace())
+            .collect();
+        if start == 0 && inside == "github.workspace" {
+            return format!("{WORKSPACE}{}", &unquoted[end + 2..]);
+        }
+    }
+    if unquoted.starts_with(['/', '$', '~']) {
+        return line.to_string();
+    }
+    format!("{WORKSPACE}/{unquoted}")
+}
+
+/// Whether `text` (quotes aside; after `=`, its value) has a `..` cigen can't resolve: one that
+/// climbs above where a relative path starts (`../x`, `a/../../x`), or one that undoes a
+/// variable, an expression or `~` (`$PWD/../x`, `${{ github.workspace }}/../x`, `~/../x`),
+/// which may be any number of directories deep.
+fn climbs(text: &str) -> bool {
+    let text = text.replace(['"', '\''], "");
+    let value = text
+        .rsplit_once('=')
+        .map_or(text.as_str(), |(_, value)| value);
+    let relative = !value.starts_with(['/', '~']);
+    let mut parts: Vec<&str> = Vec::new();
+    for part in value.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => match parts.pop() {
+                Some(popped) if popped.contains('$') || popped == "~" => return true,
+                Some(_) => {}
+                None => {
+                    if relative {
+                        return true;
+                    }
+                }
+            },
+            part => parts.push(part),
+        }
+    }
+    false
 }
 
 /// Whether `path` is `prefix` or under it.
@@ -101,10 +155,13 @@ impl Parser<'_> {
                     .char_indices()
                     .filter(|(at, letter)| *at == 0 || matches!(letter, '/' | '$' | '='))
                     .map(|(at, letter)| if letter == '=' { at + 1 } else { at });
-                starts.into_iter().any(|at| {
-                    let path = normalized(&text[at..]);
-                    self.restored.iter().any(|prefix| under(&path, prefix))
-                })
+                // A `..` cigen can't resolve may land in one: it doesn't know which directory the
+                // step is in, nor how deep a variable's directory is (#474).
+                climbs(text)
+                    || starts.into_iter().any(|at| {
+                        let path = normalized(&text[at..]);
+                        self.restored.iter().any(|prefix| under(&path, prefix))
+                    })
             })
     }
 }
