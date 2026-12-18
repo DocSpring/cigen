@@ -53,6 +53,7 @@ mod restored;
 mod runners;
 mod scripts;
 mod shells;
+pub mod step_patterns;
 mod text;
 mod through_links;
 mod trusted;
@@ -120,6 +121,8 @@ pub(super) struct Walk<'a> {
     /// Globs whose matching tracked files decide what a step does (`compgen -G`), relative to
     /// the root: the job's inputs hash what they match.
     pub patterns: BTreeSet<String>,
+    /// Why each of `patterns` is there, and the step that added it (#905).
+    pub pattern_reasons: BTreeMap<String, step_patterns::StepPattern>,
     /// Every directory a step is placed in, relative to the root (`dir_pins`, #701).
     pub dirs: BTreeSet<String>,
     /// What the steps refused that makes the job run every time: each refusal under
@@ -229,6 +232,7 @@ impl<'a> Walk<'a> {
             parameters: BTreeMap::new(),
             files: BTreeSet::new(),
             patterns: BTreeSet::new(),
+            pattern_reasons: BTreeMap::new(),
             dirs: BTreeSet::new(),
             unplaced: BTreeSet::new(),
             refusals: Vec::new(),

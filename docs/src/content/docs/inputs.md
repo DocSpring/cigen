@@ -1018,7 +1018,7 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   `uv run pytest`. A `${{ matrix.* }}` there is read only when every value the matrix gives it is a plain word.
   `compgen -G 'tmp/*.json'`, with the glob quoted and inside the project, runs nothing, and the glob becomes an input,
   inside a command substitution too (`[ -n "$(compgen -G 'tools/skip*')" ]`): adding or removing a tracked file it
-  matches reruns the job, and `explain` lists it as "listed by a step's `compgen -G`". Any other compgen (`-C`, `-F`,
+  matches reruns the job, and `explain` lists it as "listed by `compgen -G`" with the step that lists it. Any other compgen (`-C`, `-F`,
   `-W`, `-V`, a glob from a variable) makes cigen refuse the step.
   Anything outside the allow-list makes cigen refuse the step: a here-doc or a
   here-string (their text isn't read), a carriage return or any whitespace but spaces, tabs and newlines, an arithmetic
@@ -1454,6 +1454,8 @@ What holds for a trusted step:
 - A step that sources a script (`source env.sh`, `. ./env.sh`) or runs `eval` hashes every file in the project. cigen
   doesn't read that text. It may `cd` elsewhere, export a variable a later command reads, or define a function that
   replaces a command (`docker() { ...; }`), so the step's own words no longer say what it reads.
+- [`cigen explain`](/docs/cli/#cigen-explain) gives each of these patterns its reason and names the step that added it,
+  as in ``tools/** (a directory named by a step cigen didn't read: step 0 `Copy`; 3 files)`` (unreleased, on main).
 - cigen still follows what it can read of the step, before the command it refuses and after it: files it writes by
   name (`curl -o tools/dl.sh …`) and symbolic links it makes (`ln -s tools lnk`) are carried to later steps as from
   any step, so a later step that runs a downloaded script or a path through the link is refused on its own, and the

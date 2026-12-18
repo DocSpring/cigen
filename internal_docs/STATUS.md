@@ -73,7 +73,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   `cigen explain <job> [--config <path>] [--base-dir <dir>] [--format text|json] [--matrix <json>]` shows what the job's
   hash covers: its `inputs` with `@groups` expanded and the files each pattern matched, the derived inputs (config parts
   by label, files with their reason: toolchain pin, lockfile, named in a step or compiled in by a source, and patterns
-  with theirs: from a module or every `package.json`, with the files they match), the jobs it `needs` with their hashes,
+  with theirs: from a module, every `package.json`, or one a step adds, each with its reason and the step that added it
+  (`Walk::add_pattern`, #905: listed by `compgen -G`, a glob or a directory a step cigen didn't read names, or a step
+  that sources a script or runs `eval`), with the files they match), the jobs it `needs` with their hashes,
   what else is hashed, and the hash. Job hashing lives in `src/hashing/`, and `hash --job` and `explain` both call
   `hashing::hash_job`, so the
   two always agree. `cigen unclaimed [--config <path>] [--base-dir <dir>] [--format text|json] [--check]`
@@ -2800,7 +2802,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    exactly `compgen -G '<glob>'` with the glob quoted and relative to the project
    (`expansions::lists_files`), whose glob the step walk adds to the job's patterns, so whether a tracked file matches
    moves the hash: the reader records each one it accepts, in a substitution too, in `Carried::listed`, and `explain`
-   labels them "listed by a step's `compgen -G`"), a move in a pipeline, a command
+   labels them "listed by `compgen -G`" with the step, `steps/step_patterns.rs`), a move in a pipeline, a command
    word that expands, an expression other than the workspace (a `${{ matrix.<key> }}` whose values cigen knows from
    `strategy.matrix` is put in first, and the step read once per combination, at most 64: `src/inputs/steps/matrix.rs`;
    one from `fromJSON`, an expression or a key only `include` sets stays; then an expression that picks between plain

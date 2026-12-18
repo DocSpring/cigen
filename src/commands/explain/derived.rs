@@ -56,7 +56,10 @@ pub(super) fn push(out: &mut String, job: &JobHash, missing: &[MissingLockfile])
             out,
             "  ",
             &pattern,
-            &format!("{}, ", derived.reason),
+            &match &derived.step {
+                Some(step) => format!("{}: {step}; ", derived.reason),
+                None => format!("{}, ", derived.reason),
+            },
             &|path| {
                 if kept(path).is_empty() {
                     String::new()

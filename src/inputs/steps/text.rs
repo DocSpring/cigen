@@ -1,6 +1,7 @@
 //! The files one string of a step names, from where its step may be.
 
 use super::parameters::Filled;
+use super::step_patterns;
 use super::{BACKSLASH, BASH_WITHOUT_ERREXIT, MAX_CDS, Starts, Walk};
 use crate::inputs::paths::{
     Move, Place, Shell, cd_moves, lines_joined, literal_words, may_change_directory, normalize,
@@ -174,8 +175,9 @@ impl Walk<'_> {
             true => self.lenient_moves(moves),
             false => (moves, false),
         };
+        let mut unread_globs = BTreeSet::new();
         if unread {
-            listed.borrow_mut().extend(super::trusted::globs(&tokens));
+            unread_globs = super::trusted::globs(&tokens);
             // `$PWD/tools/m.sh`: from where the step runs, which it never left.
             let from_here = super::trusted::from_working_directory(&tokens);
             tokens.extend(from_here);
@@ -275,13 +277,21 @@ impl Walk<'_> {
             self.unplaced.insert(why);
         }
         // A glob `compgen -G` matches: whether a tracked file matches it decides the step.
-        for glob in listed.borrow().iter() {
+        // A trusted step's own globs count the same way.
+        let listed = listed.borrow();
+        let globs = (listed.iter().map(|glob| (glob, step_patterns::LISTED))).chain(
+            unread_globs
+                .iter()
+                .map(|glob| (glob, step_patterns::UNREAD_GLOB)),
+        );
+        for (glob, reason) in globs {
             for dir in &dirs {
                 let glob = glob.trim_start_matches("./");
-                self.patterns.insert(match dir.as_str() {
+                let pattern = match dir.as_str() {
                     "" => glob.to_string(),
                     dir => format!("{dir}/{glob}"),
-                });
+                };
+                self.add_pattern(pattern, reason);
             }
         }
         // A step whose text may move its shell (`cd ..`, an `eval`) may run its refused command
@@ -294,7 +304,7 @@ impl Walk<'_> {
         // project counts. A comment's or a sentence's `.` (`(first line only).`) sources nothing.
         let read = comments::sentence_periods(&comments::strip(text)).into_owned();
         if unread && super::trusted::sources(&read) {
-            self.patterns.insert("**".to_string());
+            self.add_pattern("**".to_string(), step_patterns::SOURCES);
         }
         self.named_files(root, text, &tokens, unread.then_some(here), &dirs, script);
     }
