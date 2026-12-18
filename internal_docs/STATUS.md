@@ -2818,7 +2818,15 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    cigen can't follow, so only a command that runs nothing may come after it, #431),
    a backslash escape, commands that change how
    later ones run or run other code (`strict/checks.rs`: `eval`, `source`, `alias`, `trap`, `shopt`, `mapfile`, `exec`,
-   `command`, `builtin`, `kill` and others), `set` options beyond errexit's kin, a variable `cd` reads (`CDPATH`,
+   `command`, `builtin`, `kill` and others; on CircleCI alone, a step's first command that is exactly
+   `source $BASH_ENV`, `source "$BASH_ENV"`, `. $BASH_ENV` or `. "$BASH_ENV"` on its own line, in a step whose shell is
+   bash, is blanked before the step is read, since bash read the file before it: `steps/bash_env.rs`, #918, not when
+   the job's `circleci:` sets `shell` or `executor`, nor after an earlier step that may have put more than the
+   grammar's `export` and `unset` lines in the file: one read leniently, trusted or in a job that isn't strict, whose
+   script mentions `BASH_ENV`, or one that may write an environment file cigen can't read (`Writer::left.env_file`),
+   since sourcing `cd sub` or `export PATH="$PATH:x"` twice isn't a no-op. In an image without bash, CircleCI falls
+   back to `/bin/sh`, which doesn't read `$BASH_ENV`: the variables in the file still come from steps cigen hashed,
+   so the step reads the same; `tests/circleci_bash_env_reread.rs`), `set` options beyond errexit's kin, a variable `cd` reads (`CDPATH`,
    `HOME`, `OLDPWD`, `PWD`, `DIRSTACK`), a startup or shell-setting variable (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`,
    `SHELLOPTS` and others), any other mention of `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` (and a file a step names
    that mentions one sets `Carried::env_file`, after which later steps read as after an unseen write,

@@ -36,6 +36,7 @@ const BASH_WITHOUT_ERREXIT: Shell = Shell {
 mod action_steps;
 mod actions;
 mod artifacts;
+mod bash_env;
 mod conditional;
 mod docker;
 mod env_files;
@@ -158,6 +159,15 @@ pub(super) struct Walk<'a> {
     /// The step being read, as written in the config (JSON), for its raw text
     /// (`docker::command_values`, `docker::later_use`).
     step_text: String,
+    /// On CircleCI alone, whether a run step that sets no `shell:` runs in bash, which has read
+    /// `$BASH_ENV` before its first command (`bash_env`, #918): the job sets no `shell` or
+    /// `executor` of its own.
+    bash_env_read: bool,
+    /// An earlier step may have put something other than the grammar's `export` and `unset`
+    /// lines in `$BASH_ENV`: one cigen read leniently (trusted, or in a job that isn't strict)
+    /// mentions it outside a blanked reread. Sourcing the file again may then do something, so
+    /// no later step's reread is blanked (#918).
+    bash_env_unread: bool,
     /// An earlier step's raw text mentions an environment file (`$GITHUB_ENV`, `$BASH_ENV`),
     /// which may give a command input's variable another value (`docker::command_values`).
     env_file_mentioned: bool,
@@ -245,6 +255,8 @@ impl<'a> Walk<'a> {
             step_tags: Default::default(),
             unseen_pull: None,
             step_text: String::new(),
+            bash_env_read: false,
+            bash_env_unread: false,
             env_file_mentioned: false,
             left_running: false,
             conditional: 0,
@@ -300,6 +312,15 @@ impl<'a> Walk<'a> {
                 .unwrap_or("~/project");
             self.rules = Rules::new(Some(working_directory));
         }
+        let own_shell = (job.circleci.as_ref())
+            .is_some_and(|block| block.get("shell").is_some() || block.get("executor").is_some());
+        self.bash_env_read = config
+            .providers
+            .iter()
+            .all(|provider| provider == "circleci")
+            && !config.providers.is_empty()
+            && !own_shell;
+        self.bash_env_unread = false;
         self.job_containers(config, job);
         self.rules.container = job.runs_in_github_container();
         self.rules.command_inputs = (config.command_inputs(&job.inputs).unwrap_or_default())
