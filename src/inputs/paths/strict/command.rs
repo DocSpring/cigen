@@ -232,6 +232,7 @@ impl Parser<'_> {
         }
         self.check_programs_after_writes(&name, rest, at)?;
         self.taint_artifacts(&name, rest);
+        self.note_script(command, &name, rest);
         if self.windows
             && [".ps1", ".bat", ".cmd"]
                 .iter()

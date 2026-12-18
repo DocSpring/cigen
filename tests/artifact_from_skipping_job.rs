@@ -24,7 +24,7 @@ fn config(skip: &str, two_levels: bool) -> String {
         ("build", "")
     };
     format!(
-        "provider: github\nworkflows:\n  ci:\n{skip}    jobs:\n      build:\n        image: rust:latest\n        inputs: ['src/**']\n        steps:\n          - run: cargo build\n          - uses: actions/upload-artifact@v4\n            with: {{ name: bin, path: target }}\n{middle}      test:\n        image: rust:latest\n        inputs: ['tests/**']\n        needs: [{test_needs}]\n        steps:\n          - uses: actions/download-artifact@v4\n            with: {{ name: bin }}\n          - run: ./target/test\n"
+        "provider: github\nworkflows:\n  ci:\n{skip}    jobs:\n      build:\n        image: rust:latest\n        inputs: ['src/**']\n        steps:\n          - run: cargo build\n          - uses: actions/upload-artifact@v4\n            with: {{ name: bin, path: target/test }}\n{middle}      test:\n        image: rust:latest\n        inputs: ['tests/**']\n        needs: [{test_needs}]\n        steps:\n          - uses: actions/download-artifact@v4\n            with: {{ name: bin }}\n          - run: ./test\n"
     )
 }
 

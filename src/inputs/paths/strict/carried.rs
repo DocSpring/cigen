@@ -114,6 +114,18 @@ pub(in crate::inputs) enum Placed {
     /// `.`): outside the project only after a `cd` above its root, which the step walk sees
     /// (#738's review).
     Download(String),
+    /// A script a shell runs (`sh tools/x.sh`, #622): one the job's hash doesn't read (outside
+    /// the project, or one git doesn't track) may differ between runs with the same hash.
+    Script(String),
+    /// A path run as the command word (`./bin/x`, #622), checked as [`Placed::Script`] is.
+    Ran(String),
+}
+
+impl Placed {
+    /// Whether it's a script the command runs ([`Placed::Script`], [`Placed::Ran`]).
+    pub(super) fn is_script(&self) -> bool {
+        matches!(self, Placed::Script(_) | Placed::Ran(_))
+    }
 }
 
 /// Why writes in `climbs` (#551) that can't be placed are refused: a download's never is set

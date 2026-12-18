@@ -51,6 +51,10 @@ const ADVICE: &[(&str, &str)] = &[
         "Commit the file the text comes from, name it from where the command runs, and write nothing into it earlier in the job, as in `cat ci/hosts | sudo tee -a /etc/hosts`.",
     ),
     (
+        "a script the step runs",
+        "Commit the script in the project and run it by its path from there, as in `sh tools/check.sh`; or add `trust_inputs` to the step and list the script's source in the job's `inputs`.",
+    ),
+    (
         "a `..` after a symbolic link",
         "Write the path without `..` past the link, to the directory it means.",
     ),

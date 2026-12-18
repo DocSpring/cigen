@@ -18,7 +18,10 @@ const CONFIG: &str = "provider: circleci\nworkflows:\n  ci:\n    jobs:\n      ho
 
 fn run(config: &str, args: &[&str]) -> (bool, String) {
     let repo = FixtureRepo::new();
-    repo.write("cigen.yml", config);
+    repo.write("cigen.yml", config)
+        .write("smoke", "echo smoke\n")
+        .write("migrate", "echo migrate\n")
+        .write("deploy", "echo deploy\n");
     repo.commit("initial");
     let output = support::cigen()
         .args(args)

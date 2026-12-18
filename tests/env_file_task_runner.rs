@@ -9,6 +9,7 @@ mod support;
 use support::fixture_repo::FixtureRepo;
 
 const BIN_RAKE: &str = "#!/usr/bin/env ruby\nrequire_relative \"../config/boot\"\nrequire \"rake\"\nRake.application.run\n";
+const BIN_RAILS: &str = "#!/usr/bin/env ruby\nAPP_PATH = File.expand_path(\"../config/application\", __dir__)\nrequire_relative \"../config/boot\"\nrequire \"rails/commands\"\n";
 const AUTOSPEC: &str = "task :autospec do\n  Open3.popen3(\"spec/regenerate_docs\")\nend\n";
 const REGENERATE: &str = "#!/bin/sh\ndir=\"${BASE}/docs/\"\n(cd $dir ; sh ${dir}changed.sh)\n";
 
@@ -51,6 +52,7 @@ fn a_computed_path_in_a_task_file_does_not_taint_rake_steps() {
     let files = [
         ("lib/tasks/autospec.rake", AUTOSPEC),
         ("spec/regenerate_docs", REGENERATE),
+        ("bin/rails", BIN_RAILS),
     ];
     for command in [
         "bin/rake db:create",

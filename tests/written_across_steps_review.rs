@@ -25,7 +25,8 @@ fn warning(first: &str, second: &str) -> Option<String> {
     repo.write(
         ".github/actions/check/action.yml",
         "name: check\nruns:\n  using: composite\n  steps:\n    - run: sh run.sh\n      shell: bash\n",
-    );
+    )
+    .write("run.sh", "echo run\n");
     repo.commit("an action");
     always_runs_warning(&repo)
 }
@@ -87,7 +88,8 @@ fn hash_with_action(first: &str) -> String {
     repo.write(
         ".github/actions/check/action.yml",
         "name: check\nruns:\n  using: composite\n  steps:\n    - run: sh run.sh\n      shell: bash\n",
-    );
+    )
+    .write("run.sh", "echo run\n");
     repo.commit("an action");
     let output = support::cigen()
         .current_dir(repo.path())

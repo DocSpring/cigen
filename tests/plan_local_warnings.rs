@@ -104,6 +104,8 @@ fn a_left_out_github_matrix_job_shows_no_hash() {
 #[test]
 fn edited_or_deleted_tracked_files_are_warned_about() {
     let repo = fixture_with_jobs("", "", "");
+    // A page the docs job hashes, to delete: deleting the script it runs would refuse the step.
+    repo.write("docs/index.md", "docs\n");
     repo.commit("fixture");
     let (_, stderr) = plan(repo.path());
     assert!(!stderr.contains("warning"), "{stderr}");
@@ -115,9 +117,9 @@ fn edited_or_deleted_tracked_files_are_warned_about() {
         "{stderr}"
     );
 
-    std::fs::remove_file(repo.path().join("docs/build.sh")).unwrap();
+    std::fs::remove_file(repo.path().join("docs/index.md")).unwrap();
     let (jobs, stderr) = plan(repo.path());
-    assert!(stderr.contains("`docs/build.sh`"), "{stderr}");
+    assert!(stderr.contains("`docs/index.md`"), "{stderr}");
     assert!(stderr.contains("may still skip in CI"), "{stderr}");
     assert_eq!(jobs["docs"]["verdict"], "runs");
 

@@ -10,7 +10,7 @@ impl Walk<'_> {
     /// climbs out of the project, or text from a file that isn't one the job's hash reads (one
     /// git ignores or doesn't have, which an earlier step may have put there).
     pub(in crate::inputs::steps) fn placed_out(
-        &self,
+        &mut self,
         dir: &str,
         placed: &Placed,
     ) -> Option<String> {
@@ -20,6 +20,7 @@ impl Walk<'_> {
             // Only a `cd` or a working directory outside the project takes it out, which
             // `follow` and `script` check.
             Placed::Download(_) => None,
+            Placed::Ran(path) | Placed::Script(path) => self.script_out(dir, path),
             Placed::Text(path) => {
                 // A walk without the checkout (the config's own, `unplaced`) can't tell which
                 // files the hash reads; the one with it decides.
@@ -52,10 +53,15 @@ impl Walk<'_> {
             .into_iter()
             .partition(|(at, _)| *at == index);
         *climbs = rest;
-        let out = (here.iter()).find_map(|(_, placed)| {
-            ran.iter()
-                .find_map(|place| self.placed_out(&place.at, placed))
-        });
+        let mut out = None;
+        'placed: for (_, placed) in &here {
+            for place in ran.iter() {
+                out = self.placed_out(&place.at, placed);
+                if out.is_some() {
+                    break 'placed;
+                }
+            }
+        }
         if let Some(why) = &out {
             self.unplaced.insert(why.clone());
         }

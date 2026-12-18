@@ -36,6 +36,7 @@ impl Parser<'_> {
             hooks: false,
             installs_hooks: false,
             functions: Vec::new(),
+            function_scripts: Vec::new(),
             path_values: Vec::new(),
             background: false,
             exported: Vec::new(),

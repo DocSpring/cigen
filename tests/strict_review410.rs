@@ -47,6 +47,16 @@ fn editing_moves_the_hash(steps: &[&str], edited: &str) {
 
 fn read(steps: &str) {
     let repo = fixture_in("", "", "", &block_step(steps), "tools/check.sh");
+    // The scripts the spellings run, each way a shell may read a backslash.
+    for script in [
+        "tools/run_me.sh",
+        "tools\\run_me.sh",
+        "tools\\ a.sh",
+        "tools/ a.sh",
+        "tools/a b.sh",
+    ] {
+        repo.write(script, "echo run_me\n");
+    }
     assert_eq!(always_runs_warning(&repo), None, "{steps}");
 }
 
