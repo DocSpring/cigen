@@ -609,7 +609,7 @@ A step cigen refuses (each case below that says so) is an error in `cigen genera
 are covered by the job's inputs, or set `strict_inputs: false` to set it aside with a warning: see
 [trusting a step](#trusting-a-step). A refused step with neither never lets the job skip.
 
-- A script a step runs that git doesn't track is never hashed, so cigen refuses the step (unreleased, on main). That
+- A script a step runs that git doesn't track is never hashed, so cigen refuses the step. That
   covers a script outside the project or under `~` (`sh ../other/x.sh`, `bash ~/x.sh`), and one CI gets from a cache
   or the image (`sh tools/local.sh` or `./tools/local.sh`, with `tools/local.sh` gitignored), whether or not your own
   disk has it. A shell function's script is checked where the function is called. A tool under `node_modules` is
@@ -1455,7 +1455,7 @@ What holds for a trusted step:
   doesn't read that text. It may `cd` elsewhere, export a variable a later command reads, or define a function that
   replaces a command (`docker() { ...; }`), so the step's own words no longer say what it reads.
 - [`cigen explain`](/docs/cli/#cigen-explain) gives each of these patterns its reason and names the step that added it,
-  as in ``tools/** (a directory named by a step cigen didn't read: step 0 `Copy`; 3 files)`` (unreleased, on main).
+  as in ``tools/** (a directory named by a step cigen didn't read: step 0 `Copy`; 3 files)``.
 - cigen still follows what it can read of the step, before the command it refuses and after it: files it writes by
   name (`curl -o tools/dl.sh …`) and symbolic links it makes (`ln -s tools lnk`) are carried to later steps as from
   any step, so a later step that runs a downloaded script or a path through the link is refused on its own, and the
