@@ -107,26 +107,8 @@ pub(super) fn may_move(text: &str) -> bool {
     word || dot
 }
 
-/// The shell words that may start a command before the command itself (`then . ./env.sh`,
-/// `builtin source env.sh`).
-const LEADERS: [&str; 11] = [
-    "then", "do", "else", "elif", "if", "while", "until", "!", "time", "builtin", "command",
-];
-
-/// Whether a step's `text` runs text in its own shell that cigen doesn't read: a script it
-/// sources (`source env.sh`, `. ./env.sh`) or an `eval`. That text may move the shell, export
-/// what a later command reads, or define a function in place of one (`docker() { ...; }`), so
-/// the step's own words no longer say what it reads (#903). A quoted command name counts too.
-pub(super) fn sources(text: &str) -> bool {
-    text.split(['\n', ';', '&', '|', '(', ')', '{', '}', '`'])
-        .any(|command| {
-            let unquoted = command.replace(['\'', '"', '\\'], "");
-            let mut words = unquoted
-                .split_whitespace()
-                .skip_while(|word| LEADERS.contains(word));
-            matches!(words.next(), Some("source" | "." | "eval"))
-        })
-}
+mod sources;
+pub(super) use sources::sources;
 
 impl Walk<'_> {
     /// The tracked directories the words `named` of an unread step name, from any of
@@ -184,44 +166,6 @@ impl Walk<'_> {
             Err(error) => {
                 self.unplaced.insert(format!("`{relative}`: {error}"));
             }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::sources;
-
-    #[test]
-    fn a_command_that_runs_unread_text_in_the_shell_sources() {
-        for text in [
-            "source scripts/env.sh",
-            ". ./env.sh",
-            "set -e\n  . env.sh\ndocker build img",
-            "make && source env.sh",
-            "if [ -f env.sh ]; then . env.sh; fi",
-            "builtin source env.sh",
-            "'source' env.sh",
-            "so\"urce\" env.sh",
-            "eval \"$(direnv export bash)\"",
-            "(cd a; . env.sh)",
-        ] {
-            assert!(sources(text), "{text}");
-        }
-    }
-
-    #[test]
-    fn a_word_that_only_names_one_doesnt() {
-        for text in [
-            "docker build -t app .",
-            "cp -r . /out",
-            "echo source",
-            "npx tsc --sourceMap",
-            "git log --source",
-            "ls ./env.sh",
-            "evaluate.sh",
-        ] {
-            assert!(!sources(text), "{text}");
         }
     }
 }
