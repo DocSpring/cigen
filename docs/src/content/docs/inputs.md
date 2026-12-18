@@ -389,9 +389,11 @@ On top of the job's `inputs`, a job's hash covers:
   the step's or the job's `env` with no other value of it in the job. A plain `docker build` may run on either
   builder, so a file counts unless both readings leave it out. To narrow by the Dockerfile's own file, use
   `docker buildx build` or set `DOCKER_BUILDKIT=1`. The ignore file and
-  the Dockerfile always count. cigen reads plain paths, `*`, `?`, a `**` that is a whole path segment, `#` comment
-  lines and blank lines. If the file holds anything else, the whole context counts, as it does with no ignore file: a
-  `!` exception, a character class (`[…]`), a `\` escape, `..`, or a `#` after spaces. So does a build with more than
+  the Dockerfile always count. cigen reads plain paths, `*`, `?`, a `**` that is a whole path segment, `!` exceptions,
+  `#` comment lines and blank lines. As in Docker, a pattern matches a file or any folder holding the file, and the last
+  pattern that matches decides, so `*` followed by `!app` leaves in only `app`. If the file holds anything else, the
+  whole context counts, as it does with no ignore file: a character class (`[…]`), a `\` escape, `..`, a `#` after
+  spaces, or a `!` that isn't the first character of its line. So does a build with more than
   one context or Dockerfile. `cigen explain` names the ignore file that narrowed each context, or the line it didn't
   read. cigen refuses the step when it can't read the build: a context or Dockerfile that is a variable, an
   expression, a glob, a URL or Git remote (`github.com/…`, `git@…`, a `#ref`), out of the project, or a context that
@@ -636,10 +638,13 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   the program into a script file the step names.
 - A checksum check reads the files its checklist names, which cigen doesn't hash, so one from a file
   (`sha256sum -c vendor/SHA256SUMS`, `-c < vendor/SHA256SUMS`, `{ sha256sum -c; } < vendor/SHA256SUMS`), through a
-  wrapper, `!` or not, in any spelling (`--ch`, `cksum -a sha256 -c`), makes cigen refuse the step. Write the sums into the step for files it downloads and pipe them in, or add `trust_inputs` to the step. `rhash -c`,
-  `sha3sum -c` and a gpg check that names only the signature (`gpg --verify file.asc`, `gpg --verify-files`,
-  `gpgv file.asc`, a bare `gpg file.asc`) still leave the job skipping (#637). Naming the data file as well
-  (`gpg --verify file.asc file`, `gpgv file.asc file`) moves the hash.
+  wrapper, `!` or not, in any spelling (`--ch`, `cksum -a sha256 -c`), makes cigen refuse the step. So do `sha3sum -c`, `b3sum -c`, `xxhsum -c` and
+  any `rhash` check (unreleased, on main). Write the sums into the step for files it downloads and pipe them in, or add
+  `trust_inputs` to the step.
+- A signature check that names only the signature reads the data file it finds from the signature's name, which cigen
+  doesn't hash. cigen refuses it (unreleased, on main): `gpg --verify file.asc`, `gpg --verify-files`, `gpgv file.asc`
+  and a bare `gpg file.asc`, which may verify by default. Name the data file as well
+  (`gpg --verify file.asc file`, `gpgv file.asc file`): cigen hashes both, and the step is read.
 - A committed symbolic link named like a log (`ci.log` pointing at `Makefile`) lets a step write through it to a file
   a program reads, and cigen takes the write for a log.
 - A step that may change directory in a way cigen can't follow exactly is refused, since a script there could be any

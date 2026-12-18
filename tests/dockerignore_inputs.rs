@@ -192,10 +192,25 @@ fn docker_buildkit_off_anywhere_doesnt_narrow() {
 }
 
 #[test]
-fn an_exception_leaves_the_whole_context_counted() {
+fn an_exception_puts_back_what_it_matches() {
     let ignore = "services/web\n!services/web/keep.txt\n";
-    assert!(reruns(FROM_ROOT, ignore, "", "services/web/main.txt"));
+    assert!(!reruns(FROM_ROOT, ignore, "", "services/web/main.txt"));
+    assert!(reruns(FROM_ROOT, ignore, "", "services/web/keep.txt"));
     assert!(reruns(FROM_ROOT, ignore, "", "README.md"));
+}
+
+#[test]
+fn an_allowlist_counts_only_what_it_names() {
+    let ignore = "*\n!services/web\nservices/web/tmp\n";
+    assert!(reruns(FROM_ROOT, ignore, "", "services/web/main.txt"));
+    assert!(!reruns(FROM_ROOT, ignore, "", "services/web/tmp/cache.txt"));
+    assert!(!reruns(FROM_ROOT, ignore, "", "README.md"));
+}
+
+#[test]
+fn an_exception_cigen_doesnt_read_leaves_the_whole_context_counted() {
+    let ignore = "services/web\n!services/web/[ab].txt\n";
+    assert!(reruns(FROM_ROOT, ignore, "", "services/web/main.txt"));
 }
 
 #[test]
@@ -213,8 +228,8 @@ fn explain_names_the_ignore_file_or_why_it_was_refused() {
         ),
         (
             FROM_ROOT,
-            "img\n!img/app.txt\n",
-            "Docker build: context `.` hashed whole: `services/worker/Dockerfile.dockerignore` line 2, `!img/app.txt`: a `!` exception, which cigen doesn't read",
+            "img\n!img/[ab].txt\n",
+            "Docker build: context `.` hashed whole: `services/worker/Dockerfile.dockerignore` line 2, `!img/[ab].txt`: a character class, which cigen doesn't read",
         ),
     ] {
         let repo = fixture(step, ignore, "");
