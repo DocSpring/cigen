@@ -32,6 +32,13 @@ pub struct Uploads {
     /// Per literal name a needed job uploads, the archives it holds by file name: only for an
     /// upload of one archive path with no glob or expression.
     names: BTreeMap<String, BTreeSet<String>>,
+    /// Per literal name a needed job uploads, the file name of each upload of one literal path
+    /// that doesn't end in `/`. Such a file lands in the download's directory under that name;
+    /// a directory's files land there under their own names, which this doesn't list.
+    files: BTreeMap<String, BTreeSet<String>>,
+    /// The literal names a needed job uploads as one directory (a literal path ending in `/`):
+    /// that directory's files land under the download's directory.
+    directories: BTreeSet<String>,
     /// Names a job outside the needed ones uploads, lowercased, where that upload may replace an
     /// artifact: any of them may supply a download of the name.
     clobbered: BTreeSet<String>,
@@ -170,7 +177,19 @@ impl Uploads {
         let one = !path.is_empty() && !path.contains(['\n', '*', '?', '[', '!', '$']);
         let archive = (one && ARCHIVES.iter().any(|extension| path.ends_with(extension)))
             .then(|| path.rsplit('/').next().unwrap_or(path).to_string());
+        let file = (one && !path.ends_with('/'))
+            .then(|| path.rsplit('/').next().unwrap_or(path))
+            .filter(|file| !matches!(*file, "" | "." | ".."))
+            .map(str::to_string);
+        let directory = one && path.ends_with('/') && !matches!(path, "/" | "./");
         for name in expanded.into_iter().flatten() {
+            if directory {
+                self.directories.insert(name.clone());
+            }
+            self.files
+                .entry(name.clone())
+                .or_default()
+                .extend(file.clone());
             let archives = self.names.entry(name).or_default();
             archives.extend(archive.clone());
         }
@@ -190,6 +209,16 @@ impl Uploads {
                     && (!replaceable || self.certain.contains(&lowered))
             });
         trusted.then_some(expanded)
+    }
+
+    /// The files a needed job uploads as `name`, each one an upload's only file (`files`).
+    pub fn files(&self, name: &str) -> impl Iterator<Item = &String> {
+        self.files.get(name).into_iter().flatten()
+    }
+
+    /// Whether a needed job uploads `name` as one directory (`directories`).
+    pub fn directory(&self, name: &str) -> bool {
+        self.directories.contains(name)
     }
 
     /// The archives a needed job uploads as `name`.

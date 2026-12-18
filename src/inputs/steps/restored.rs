@@ -87,7 +87,9 @@ impl Walk<'_> {
 impl Walk<'_> {
     /// Notes each archive the same-run artifact `name` puts in the project, under the directory
     /// it downloads into (`path`: `./`, `dist`; the root when there's none): the file a needed job
-    /// uploaded under exactly that name (#512, #579).
+    /// uploaded under exactly that name (#512, #579). Notes too the file of each upload of one
+    /// literal path, and the directory an upload of one directory lands in, for the scripts a step
+    /// runs (`artifact_files`, `artifact_dirs`).
     fn same_run_artifact(&self, path: Option<&Value>, name: &str) {
         let archives: Vec<String> = self.uploads.archives(name).cloned().collect();
         let path = path.and_then(Value::as_str);
@@ -99,6 +101,11 @@ impl Walk<'_> {
                 None => return,
             },
         };
+        (self.artifact_files.borrow_mut())
+            .extend(self.uploads.files(name).map(|file| format!("{dir}{file}")));
+        if !dir.is_empty() && self.uploads.directory(name) {
+            self.artifact_dirs.borrow_mut().insert(dir.clone());
+        }
         let mut carried = self.outside_written.borrow_mut();
         for archive in archives {
             let file = format!("{dir}{archive}");

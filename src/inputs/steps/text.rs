@@ -204,8 +204,15 @@ impl Walk<'_> {
         // A climb `follow` didn't reach a command for, from anywhere the step may be.
         let mut reached: BTreeSet<String> = followed.iter().cloned().collect();
         reached.insert(starts.start.clone());
-        let out = (climbs.iter())
-            .find_map(|(_, placed)| reached.iter().find_map(|dir| self.placed_out(dir, placed)));
+        let mut out = None;
+        'placed: for (_, placed) in &climbs {
+            for dir in &reached {
+                out = self.placed_out(dir, placed);
+                if out.is_some() {
+                    break 'placed;
+                }
+            }
+        }
         if let Some(why) = out {
             self.unplaced.insert(why);
             return;

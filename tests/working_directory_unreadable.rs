@@ -85,10 +85,16 @@ fn a_function_beside_a_move_always_runs() {
 fn more_than_16_places_always_runs() {
     let within = "test -d a && cd a; test -d b && cd b; test -d c && cd c; test -d d && cd d; \
                   sh tools/check.sh";
-    assert_eq!(
-        always_runs_warning(&fixture("", "", &quoted_step(within))),
-        None
-    );
+    let repo = fixture("", "", &quoted_step(within));
+    // The script in each of the 16 places.
+    for places in 1..16_u32 {
+        let dirs: String = (["a/", "b/", "c/", "d/"].iter().enumerate())
+            .filter(|(bit, _)| places & (1 << bit) != 0)
+            .map(|(_, dir)| *dir)
+            .collect();
+        repo.write(&format!("{dirs}tools/check.sh"), "echo checking\n");
+    }
+    assert_eq!(always_runs_warning(&repo), None);
     let past = format!("test -d e && cd e; {within}");
     let warning = always_runs_warning(&fixture("", "", &quoted_step(&past))).expect("a warning");
     assert!(

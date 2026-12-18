@@ -210,16 +210,16 @@ fn circleci_a_parallel_job_one_of_whose_containers_left_no_toolchains_records_no
 #[test]
 fn a_toolchains_file_a_step_overwrote_records_nothing() {
     // A well-formed record saying "no Rust channel", but not of this job's hash.
-    let repo = project_with(
+    let repo = project_with_files(
         "github",
         "",
         "",
         // A script, since the strict reader refuses this write as a step's own.
         "          - run: { name: Overwrite, command: sh tools/overwrite.sh }\n",
-    );
-    repo.write(
-        "tools/overwrite.sh",
-        "echo '{\"hash\":\"0\",\"toolchains\":{}}' > \"${RUNNER_TEMP:-/tmp}/cigen-toolchains.json\"\n",
+        &[(
+            "tools/overwrite.sh",
+            "echo '{\"hash\":\"0\",\"toolchains\":{}}' > \"${RUNNER_TEMP:-/tmp}/cigen-toolchains.json\"\n",
+        )],
     );
     let server = dist(SHA_A);
     let mut sim = simulator(&repo, server.path(), server.path());

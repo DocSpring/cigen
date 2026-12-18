@@ -609,6 +609,16 @@ A step cigen refuses (each case below that says so) is an error in `cigen genera
 are covered by the job's inputs, or set `strict_inputs: false` to set it aside with a warning: see
 [trusting a step](#trusting-a-step). A refused step with neither never lets the job skip.
 
+- A script a step runs that git doesn't track is never hashed, so cigen refuses the step (unreleased, on main). That
+  covers a script outside the project or under `~` (`sh ../other/x.sh`, `bash ~/x.sh`), and one CI gets from a cache
+  or the image (`sh tools/local.sh` or `./tools/local.sh`, with `tools/local.sh` gitignored), whether or not your own
+  disk has it. A shell function's script is checked where the function is called. A tool under `node_modules` is
+  read when an earlier step installs packages there (`npm ci`, then `./node_modules/.bin/eslint` in the next step),
+  and the lockfile is hashed. The file a needed job uploads as an artifact reads too, when the upload names that one
+  file (`path: target/app`, then `./app` after `actions/download-artifact`), since that job's hash is in this one's.
+  So does a file under the directory an uploaded directory downloads into (`path: out/`, then `sh out/run.sh` after a
+  download to `out`), unless that's the project's root. Other files under a download's directory don't. A script you've written but not committed yet
+  counts as hashed, as long as git doesn't ignore it.
 - A script given no arguments that reaches a downloaded file from its working directory (`tools/check.sh` running
   `dl/*.sh` after `curl -o dl/x.sh …`) leaves the job skipping: only a word naming the folder or the root counts.
 - In a local composite action, any expression mentioning the temporary directory or the workspace counts as naming a

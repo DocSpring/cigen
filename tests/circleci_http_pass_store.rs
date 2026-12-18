@@ -19,11 +19,17 @@ const BUILD: &str = "image: cimg/base:current\ninputs: \"src/**/*\"\nsteps:\n  -
 const SPLIT: &str = "image: cimg/base:current\ncircleci:\n  parallelism: 2\ninputs: \"src/**/*\"\nsteps:\n  - run:\n      name: Split\n      command: '[ \"$CIRCLE_NODE_INDEX\" != \"$(cat src/fail)\" ]'\n";
 
 fn fixture(store: &PassStore) -> FixtureRepo {
-    fixture_with(store, "", "")
+    fixture_with(store, "", "", &[])
 }
 
-/// The fixture with `build_step` and `split_step` (shell, run after each job's own step) added.
-fn fixture_with(store: &PassStore, build_step: &str, split_step: &str) -> FixtureRepo {
+/// The fixture with `build_step` and `split_step` (shell, run after each job's own step) added,
+/// and `scripts` (path, contents) written before it generates.
+fn fixture_with(
+    store: &PassStore,
+    build_step: &str,
+    split_step: &str,
+    scripts: &[(&str, &str)],
+) -> FixtureRepo {
     let extra = |step: &str| {
         if step.is_empty() {
             String::new()
@@ -32,6 +38,9 @@ fn fixture_with(store: &PassStore, build_step: &str, split_step: &str) -> Fixtur
         }
     };
     let repo = FixtureRepo::new();
+    for (path, contents) in scripts {
+        repo.write(path, contents);
+    }
     repo.write(
         ".cigen/config.yml",
         &format!("provider: circleci\npass_store:\n  url: {}\n", store.url()),
@@ -284,10 +293,15 @@ fn a_job_whose_token_doesnt_say_no_ssh_rerun_records_nothing() {
 fn a_hash_file_that_isnt_one_hash_records_nothing() {
     // `build` tries to record `split` for it, and `split`'s container 1 fails.
     let store = PassStore::start().unwrap();
-    let repo = fixture_with(&store, "sh tools/record.sh", ""); // the strict reader refuses it inline
-    repo.write(
-        "tools/record.sh",
-        r#"printf " --job split=%064d" 0 >> "${MOCKCI_TMP:-/tmp}/cigen/hashes/build""#,
+    // The strict reader refuses it inline.
+    let repo = fixture_with(
+        &store,
+        "sh tools/record.sh",
+        "",
+        &[(
+            "tools/record.sh",
+            r#"printf " --job split=%064d" 0 >> "${MOCKCI_TMP:-/tmp}/cigen/hashes/build""#,
+        )],
     );
     repo.write("src/fail", "1\n");
     let mut sim = simulator(&repo, &store);
@@ -305,10 +319,14 @@ fn a_hash_file_that_isnt_one_hash_records_nothing() {
 fn containers_that_hashed_differently_record_nothing() {
     let store = PassStore::start().unwrap();
     // A script, since the strict reader refuses this write as a step's own.
-    let repo = fixture_with(&store, "", "sh tools/tamper.sh");
-    repo.write(
-        "tools/tamper.sh",
-        r#"[ "$CIRCLE_NODE_INDEX" != 1 ] || printf %064d 1 > "${MOCKCI_TMP:-/tmp}/cigen/hashes/split""#,
+    let repo = fixture_with(
+        &store,
+        "",
+        "sh tools/tamper.sh",
+        &[(
+            "tools/tamper.sh",
+            r#"[ "$CIRCLE_NODE_INDEX" != 1 ] || printf %064d 1 > "${MOCKCI_TMP:-/tmp}/cigen/hashes/split""#,
+        )],
     );
     let mut sim = simulator(&repo, &store);
     let sha = repo.commit("initial");

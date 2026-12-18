@@ -41,12 +41,26 @@ pub fn project(provider: &str, workflow: &str, extra: &str) -> FixtureRepo {
 
 /// As `project`, with `steps` (indented as a job's steps) after the tests.
 pub fn project_with(provider: &str, workflow: &str, extra: &str, steps: &str) -> FixtureRepo {
+    project_with_files(provider, workflow, extra, steps, &[])
+}
+
+/// As `project_with`, with `files` (path, contents) written before it generates.
+pub fn project_with_files(
+    provider: &str,
+    workflow: &str,
+    extra: &str,
+    steps: &str,
+    files: &[(&str, &str)],
+) -> FixtureRepo {
     let image = if provider == "circleci" {
         "cimg/base:current"
     } else {
         "ubuntu-latest"
     };
     let repo = FixtureRepo::new();
+    for (path, contents) in files {
+        repo.write(path, contents);
+    }
     repo.write(
         ".cigen/config.yml",
         &format!(

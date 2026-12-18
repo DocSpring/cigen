@@ -19,7 +19,10 @@ fn explained(repo: &FixtureRepo) -> String {
 }
 
 fn runs(command: &str) -> bool {
-    explained(&fixture("", "", &step(&format!("'{command}'")))).contains(RUNS)
+    let repo = fixture("", "", &step(&format!("'{command}'")));
+    // The script some commands run, so a missing file isn't what makes them run.
+    repo.write("scripts/collect-skills", "echo collecting\n");
+    explained(&repo).contains(RUNS)
 }
 
 #[test]

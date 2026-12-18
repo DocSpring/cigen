@@ -69,7 +69,10 @@ fn a_write_that_does_the_same_on_every_run_skips() {
         "touch \"$RUNNER_TEMP/x\"",
         "chmod -R 0777 /__w/_temp/",
     ] {
-        let explained = explained(&fixture("", "", &step(&format!("'{command}'"))));
+        let repo = fixture("", "", &step(&format!("'{command}'")));
+        // The script `./configure` runs.
+        repo.write("configure", "echo configuring\n");
+        let explained = explained(&repo);
         assert!(!explained.contains(RUNS), "{command}: {explained}");
     }
 }

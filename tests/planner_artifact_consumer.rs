@@ -51,7 +51,9 @@ fn repo_with(config: &str) -> FixtureRepo {
 
 fn generate_stderr(config: &str) -> String {
     let repo = FixtureRepo::new();
-    repo.write(".cigen/config.yml", config);
+    repo.write(".cigen/config.yml", config)
+        .write("src/check.sh", "echo checked\n")
+        .write("report/report.sh", "cat got/bin/bin got/shots/shot.txt\n");
     let output = support::cigen()
         .arg("generate")
         .current_dir(repo.path())
