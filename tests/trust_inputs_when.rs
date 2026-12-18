@@ -9,8 +9,9 @@ use cigen_mockci::{Event, Outcome, PipelineReport, Simulator};
 use serde_json::Value as Json;
 use support::fixture_repo::FixtureRepo;
 
-/// A step the grammar refuses (`eval`), harmless to run.
-const REFUSED: &str = "eval \"echo checking\"";
+/// A step the grammar refuses (a command through a variable), harmless to run. Not `eval` or a
+/// sourced script, which hash every file (#903).
+const REFUSED: &str = "\"${CHECK:-true}\" restored";
 
 /// A config whose command `restore_and_check` holds `steps` inside a `when:` on its parameter,
 /// and whose job `test` calls it before reading `src/`.
@@ -95,7 +96,7 @@ fn a_trusted_step_inside_a_when_skips_and_reruns_on_its_inputs_its_step_and_its_
     let base = config(&checked(REFUSED, Some("only checks what the job restored")));
     let reason = config(&checked(REFUSED, Some("only checks the restored files")));
     let step = config(&checked(
-        "eval \"echo checking again\"",
+        "\"${CHECK:-true}\" restored again",
         Some("only checks the restored files"),
     ));
     assert_eq!(
@@ -137,7 +138,7 @@ fn the_trust_covers_its_own_step_alone() {
 
     // A refused step beside a trusted one is still refused.
     let steps = checked(REFUSED, Some("only checks what the job restored"))
-        + &checked("eval \"echo again\"", None);
+        + &checked("\"${CHECK:-true}\" again", None);
     let (valid, errors) = validate(&config(&steps));
     assert!(!valid);
     assert_eq!(errors.len(), 1, "{errors:?}");
