@@ -67,7 +67,7 @@ pub(in crate::inputs) fn restored_prefix(line: &str) -> Option<String> {
     if line.is_empty() || line.starts_with('!') {
         return None;
     }
-    let path = normalized(line);
+    let path = normalized(&from_workspace(line));
     let plain: Vec<&str> = path
         .split('/')
         .take_while(|part| !part.contains(['*', '?', '[', '{']))
@@ -77,6 +77,53 @@ pub(in crate::inputs) fn restored_prefix(line: &str) -> Option<String> {
         .iter()
         .any(|root| under(&prefix, root))
         .then_some(prefix)
+}
+
+/// Where a GitHub-hosted runner checks the project out: two levels under the `work` directory
+/// that holds `_temp` (`/home/runner/work/<repo>/<repo>`). A restore's relative `path:` and one
+/// from `${{ github.workspace }}` start there, so `../../_temp/d` is `$RUNNER_TEMP/d` (#474).
+const WORKSPACE: &str = "/home/runner/work/repo/repo";
+
+/// A restore's `path:` line written from the root: `${{ github.workspace }}` (any spacing) as
+/// [`WORKSPACE`], and a relative path under it. `~`, a variable and an absolute path stand.
+fn from_workspace(line: &str) -> String {
+    let unquoted = line.trim_matches(['"', '\'']);
+    if let Some(start) = unquoted.find("${{")
+        && let Some(end) = unquoted[start..].find("}}")
+    {
+        let inside: String = (unquoted[start + 3..start + end].chars())
+            .filter(|letter| !letter.is_whitespace())
+            .collect();
+        if start == 0 && inside == "github.workspace" {
+            return format!("{WORKSPACE}{}", &unquoted[end + 2..]);
+        }
+    }
+    if unquoted.starts_with(['/', '$', '~']) {
+        return line.to_string();
+    }
+    format!("{WORKSPACE}/{unquoted}")
+}
+
+/// Whether the relative path `text` (quotes aside) climbs above where it starts, by a `..` not
+/// matched by a component before it (`../x`, `a/../../x`); after `=`, its value counts.
+fn climbs(text: &str) -> bool {
+    let text = text.replace(['"', '\''], "");
+    let value = text
+        .rsplit_once('=')
+        .map_or(text.as_str(), |(_, value)| value);
+    if value.starts_with(['/', '$', '~']) {
+        return false;
+    }
+    let mut depth = 0usize;
+    for part in value.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if depth == 0 => return true,
+            ".." => depth -= 1,
+            _ => depth += 1,
+        }
+    }
+    false
 }
 
 /// Whether `path` is `prefix` or under it.
@@ -101,10 +148,13 @@ impl Parser<'_> {
                     .char_indices()
                     .filter(|(at, letter)| *at == 0 || matches!(letter, '/' | '$' | '='))
                     .map(|(at, letter)| if letter == '=' { at + 1 } else { at });
-                starts.into_iter().any(|at| {
-                    let path = normalized(&text[at..]);
-                    self.restored.iter().any(|prefix| under(&path, prefix))
-                })
+                // A relative word that climbs above the step's directory may land in one: cigen
+                // doesn't know which directory the step is in (#474).
+                climbs(text)
+                    || starts.into_iter().any(|at| {
+                        let path = normalized(&text[at..]);
+                        self.restored.iter().any(|prefix| under(&path, prefix))
+                    })
             })
     }
 }

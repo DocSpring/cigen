@@ -3209,7 +3209,11 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    `actions/download-artifact` step whose `path:` is in a temporary directory, any later word naming a path under it is
    refused, however it's spelled (`nohup /tmp/d/x`, `bash -o pipefail /tmp/d/x`, `sh //tmp/d/x`, `sh /var/../tmp/d/x`,
    `$RUNNER_TEMP`'s real path `/home/runner/work/_temp`; `NamesRestored`, `steps/restored.rs`, `strict/restored.rs`):
-   what's there came from project files cigen can't name. Restores elsewhere are known problem 58. A carried directory
+   what's there came from project files cigen can't name. A `path:` relative to the workspace, or from
+   `${{ github.workspace }}`, is read from a hosted runner's workspace (`/home/runner/work/<repo>/<repo>`), so
+   `../../_temp/d` is `$RUNNER_TEMP/d` (`restored::from_workspace`, #474). After such a restore, a relative word that
+   climbs above its step's directory (`cat ../../_temp/d/x`) is refused as well, since cigen can't tell where it lands
+   (`restored::climbs`; `tests/restored_relative_temp.rs`). Restores elsewhere are known problem 58. A carried directory
    name refuses a later write into it too (after `cp coverage.xml /tmp/artifacts/`,
    `pytest --junitxml=/tmp/artifacts/junit.xml`; after `cp x /tmp/`, any later word under `/tmp`): cigen can't tell a
    program's output option from one it reads. A build tool after such a write in an earlier step is
