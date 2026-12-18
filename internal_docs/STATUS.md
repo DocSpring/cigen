@@ -3211,9 +3211,11 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    `$RUNNER_TEMP`'s real path `/home/runner/work/_temp`; `NamesRestored`, `steps/restored.rs`, `strict/restored.rs`):
    what's there came from project files cigen can't name. A `path:` relative to the workspace, or from
    `${{ github.workspace }}`, is read from a hosted runner's workspace (`/home/runner/work/<repo>/<repo>`), so
-   `../../_temp/d` is `$RUNNER_TEMP/d` (`restored::from_workspace`, #474). After such a restore, a relative word that
-   climbs above its step's directory (`cat ../../_temp/d/x`) is refused as well, since cigen can't tell where it lands
-   (`restored::climbs`; `tests/restored_relative_temp.rs`). Restores elsewhere are known problem 58. A carried directory
+   `../../_temp/d` is `$RUNNER_TEMP/d` (`restored::from_workspace`, #474). After such a restore, a word with a `..`
+   cigen can't resolve is refused as well, since cigen can't tell where it lands (`restored::climbs`;
+   `tests/restored_relative_temp.rs`): one that climbs above its step's directory (`cat ../../_temp/d/x`), or one
+   that pops a variable, an expression or `~` (`$PWD/../x`). Those last are refused for the variable first today, so
+   `climbs` backs that refusal up. Restores elsewhere are known problem 58. A carried directory
    name refuses a later write into it too (after `cp coverage.xml /tmp/artifacts/`,
    `pytest --junitxml=/tmp/artifacts/junit.xml`; after `cp x /tmp/`, any later word under `/tmp`): cigen can't tell a
    program's output option from one it reads. A build tool after such a write in an earlier step is

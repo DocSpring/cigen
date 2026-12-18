@@ -104,23 +104,30 @@ fn from_workspace(line: &str) -> String {
     format!("{WORKSPACE}/{unquoted}")
 }
 
-/// Whether the relative path `text` (quotes aside) climbs above where it starts, by a `..` not
-/// matched by a component before it (`../x`, `a/../../x`); after `=`, its value counts.
+/// Whether `text` (quotes aside; after `=`, its value) has a `..` cigen can't resolve: one that
+/// climbs above where a relative path starts (`../x`, `a/../../x`), or one that undoes a
+/// variable, an expression or `~` (`$PWD/../x`, `${{ github.workspace }}/../x`, `~/../x`),
+/// which may be any number of directories deep.
 fn climbs(text: &str) -> bool {
     let text = text.replace(['"', '\''], "");
     let value = text
         .rsplit_once('=')
         .map_or(text.as_str(), |(_, value)| value);
-    if value.starts_with(['/', '$', '~']) {
-        return false;
-    }
-    let mut depth = 0usize;
+    let relative = !value.starts_with(['/', '~']);
+    let mut parts: Vec<&str> = Vec::new();
     for part in value.split('/') {
         match part {
             "" | "." => {}
-            ".." if depth == 0 => return true,
-            ".." => depth -= 1,
-            _ => depth += 1,
+            ".." => match parts.pop() {
+                Some(popped) if popped.contains('$') || popped == "~" => return true,
+                Some(_) => {}
+                None => {
+                    if relative {
+                        return true;
+                    }
+                }
+            },
+            part => parts.push(part),
         }
     }
     false
@@ -148,8 +155,8 @@ impl Parser<'_> {
                     .char_indices()
                     .filter(|(at, letter)| *at == 0 || matches!(letter, '/' | '$' | '='))
                     .map(|(at, letter)| if letter == '=' { at + 1 } else { at });
-                // A relative word that climbs above the step's directory may land in one: cigen
-                // doesn't know which directory the step is in (#474).
+                // A `..` cigen can't resolve may land in one: it doesn't know which directory the
+                // step is in, nor how deep a variable's directory is (#474).
                 climbs(text)
                     || starts.into_iter().any(|at| {
                         let path = normalized(&text[at..]);

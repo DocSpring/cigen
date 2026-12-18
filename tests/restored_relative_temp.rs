@@ -24,10 +24,17 @@ fn repo(uses: &str, path: &str, read: &str) -> support::fixture_repo::FixtureRep
 }
 
 /// Reads of the restored file, written out so nothing else in them is refused.
-const READS: [&str; 3] = [
+const READS: [&str; 8] = [
     "cat /home/runner/work/_temp/d/conf",
     "cp /home/runner/work/_temp/d/conf src/conf",
     "cat ../../_temp/d/conf",
+    // A `..` past a variable or an expression can land anywhere.
+    "cat \"$PWD/../../_temp/d/conf\"",
+    "cat \"$GITHUB_WORKSPACE/../../_temp/d/conf\"",
+    "cat \"${{ github.workspace }}/../../_temp/d/conf\"",
+    // `~` is `/home/runner`, so this climbs into `/home/runner/work/_temp`.
+    "cat ~/../../home/runner/work/_temp/d/conf",
+    "cat $HOME/../../home/runner/work/_temp/d/conf",
 ];
 
 #[test]
@@ -44,10 +51,13 @@ fn a_restore_into_temp_through_the_workspace_always_runs() {
             for read in READS {
                 let repo = repo(uses, path, read);
                 let warning = always_runs_warning(&repo);
+                // A read through a variable may be refused for the variable first.
+                let restored = "a path under a temporary directory a cache or an artifact restored";
                 assert!(
-                    warning.as_deref().is_some_and(|warning| warning.contains(
-                        "a path under a temporary directory a cache or an artifact restored"
-                    )),
+                    warning
+                        .as_deref()
+                        .is_some_and(|warning| warning.contains(restored)
+                            || (read.contains('$') && support::says_refused(warning))),
                     "{uses} to {path}, then `{read}`: the job must always run\n{warning:?}"
                 );
             }

@@ -969,9 +969,9 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   `actions/download-artifact` step restores into a temporary directory (`path: /tmp/d`), so does any later word naming
   a path under it, however it runs (`nohup /tmp/d/x`); a restore elsewhere (`~/.cache/d`) isn't checked. A `path:`
   relative to the workspace counts when it leads into the runner's temporary directory (`../../_temp/d`,
-  `${{ github.workspace }}/../../_temp/d`). After a restore into a temporary directory, a relative word that climbs
-  above its step's directory (`../../_temp/d/x`) makes cigen refuse the step too, since cigen can't tell where it leads
-  (unreleased, on main). Run scripts
+  `${{ github.workspace }}/../../_temp/d`). After a restore into a temporary directory, a word whose `..` climbs above
+  its step's directory (`../../_temp/d/x`), or above a variable (`$PWD/../x`), makes cigen refuse the step too, since
+  cigen can't tell where it leads (unreleased, on main). Run scripts
   from the project. A later word naming a folder under a temporary directory that a download or copy filled, or a path
   under it, makes the job always run too: after `curl -o "$RUNNER_TEMP/dl/x.sh" …`, a script may run what's in the
   folder `tools/check.sh "$RUNNER_TEMP/dl"` names. So does the temporary directory itself
