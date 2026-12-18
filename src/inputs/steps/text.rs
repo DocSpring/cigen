@@ -290,6 +290,12 @@ impl Walk<'_> {
             true => &dirs,
             false => &here,
         };
+        // A script it sources may change what every later word means (#903): the whole
+        // project counts. A comment's or a sentence's `.` (`(first line only).`) sources nothing.
+        let read = comments::sentence_periods(&comments::strip(text)).into_owned();
+        if unread && super::trusted::sources(&read) {
+            self.patterns.insert("**".to_string());
+        }
         self.named_files(root, text, &tokens, unread.then_some(here), &dirs, script);
     }
 }

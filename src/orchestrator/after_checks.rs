@@ -218,4 +218,6 @@ fn config_id<'a>(instance_id: &'a str, job: &'a Job) -> &'a str {
 }
 
 #[cfg(test)]
+mod stand_in_tests;
+#[cfg(test)]
 mod tests;
