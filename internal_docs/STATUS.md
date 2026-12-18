@@ -721,7 +721,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   allowlist: a moving command by its own name or a literal `echo`, `printf`, `true` or `:`, in the rest of the step,
   its `$( )` and `sh -c` text, and every later step, which must be a bash or sh run step whose raw text has no
   substitution, here-document or `&`; a `uses:`, module, command or `background:` step is a use, and so is a
-  background process, or an earlier action with a post step other than checkout's and cache's,
+  background process, or an earlier action with a post step other than checkout's and cache's (their names in any
+  case, #475),
   `Walk::left_running`; `later_step` records in the step's origin and `trust_inputs` is a run step's key, so a trusted
   later step's `trust_inputs` covers its use, #857); a step that may set variables unseen (`.`, `source`, `eval`, `exec`, a function, `set -a`,
   a builtin given a computed name: `command_values::may_set_variables`) leaves no command input seen

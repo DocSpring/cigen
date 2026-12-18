@@ -212,8 +212,9 @@ fn leaves_running(step: &Value) -> bool {
         return false;
     };
     if let Some(Value::String(uses)) = step.get("uses") {
-        let action = uses.split('@').next().unwrap_or(uses);
-        return !QUIET_POSTS.contains(&action);
+        // GitHub reads an action's owner and name in any case (#475).
+        let action = crate::action_inputs::action(uses);
+        return !QUIET_POSTS.contains(&action.as_str());
     }
     let background = (step.get("run").and_then(Value::as_object))
         .and_then(|body| body.get("background"))
@@ -268,6 +269,8 @@ mod tests {
         ));
         assert!(leaves_running(&json!({"uses": "some/action@v1"})));
         assert!(!leaves_running(&json!({"uses": "actions/checkout@v4"})));
+        assert!(!leaves_running(&json!({"uses": "Actions/Checkout@v4"})));
+        assert!(!leaves_running(&json!({"uses": "ACTIONS/CACHE/SAVE@v4"})));
         assert!(!leaves_running(&json!({"run": "make && make test"})));
     }
 }
