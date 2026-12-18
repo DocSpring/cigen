@@ -107,6 +107,9 @@ pub(super) fn may_move(text: &str) -> bool {
     word || dot
 }
 
+mod sources;
+pub(super) use sources::sources;
+
 impl Walk<'_> {
     /// The tracked directories the words `named` of an unread step name, from any of
     /// `dirs` (`cp -r tools /usr/local/tools`), and `.` for each of `here`, where it may be

@@ -1441,6 +1441,9 @@ What holds for a trusted step:
   directory (`cp -r tools /opt/tools`, `.`) hashes every file under it. `.` is where the step runs: under its own
   `working-directory`, `pip install -e .` hashes that directory, not the project. A step that may change directory
   (`cd`, `pushd`, `popd`, `eval`, `source` or `.` anywhere in it) hashes `.` from every directory it may be in.
+- A step that sources a script (`source env.sh`, `. ./env.sh`) or runs `eval` hashes every file in the project. cigen
+  doesn't read that text. It may `cd` elsewhere, export a variable a later command reads, or define a function that
+  replaces a command (`docker() { ...; }`), so the step's own words no longer say what it reads.
 - cigen still follows what it can read of the step, before the command it refuses and after it: files it writes by
   name (`curl -o tools/dl.sh …`) and symbolic links it makes (`ln -s tools lnk`) are carried to later steps as from
   any step, so a later step that runs a downloaded script or a path through the link is refused on its own, and the
