@@ -95,3 +95,20 @@ fn a_pattern_no_step_adds_names_none() {
         assert!(found.get("step").is_none(), "{json}");
     }
 }
+
+/// #886: a trusted step that may move its shell and starts from `$PWD` makes every tracked file
+/// an input, for its directory, and no `compgen` is named.
+#[test]
+fn a_trusted_step_from_pwd_names_its_directory() {
+    let (text, json) = explained(
+        "name: Checksum\n            run: |\n              cd tools\n              HERE=\"$(pwd)\"\n              \
+         \"$HERE/make-checksum\" 'src/**'\n            trust_inputs: writes a checksum of src, an input",
+    );
+    assert!(!text.contains("compgen"), "{text}");
+    let everything = pattern(&json, "**");
+    assert_eq!(
+        everything["reason"], "a directory named by a step cigen didn't read",
+        "{json}"
+    );
+    assert_eq!(everything["step"], "step 0 `Checksum`", "{json}");
+}
