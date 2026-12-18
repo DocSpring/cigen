@@ -53,8 +53,13 @@ impl Walk<'_> {
         if hashed(root, relative) {
             return true;
         }
-        // An artifact a needed job uploaded: that job's hash, which is in this one's, fixes it.
-        if (self.artifact_dirs.borrow().iter()).any(|dir| relative.starts_with(dir.as_str())) {
+        // A file a needed job uploaded and this job downloaded: that job's hash, which is in this
+        // one's, fixes it. Only the uploaded file itself, or a path under the directory an
+        // uploaded directory lands in: anything else may have come from a cache.
+        let under = |dir: &String| relative.starts_with(dir.as_str());
+        if self.artifact_files.borrow().contains(relative)
+            || self.artifact_dirs.borrow().iter().any(under)
+        {
             return true;
         }
         if let Some(lockfiles) = self.installed_lockfiles(root, relative) {

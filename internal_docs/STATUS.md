@@ -3040,8 +3040,11 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    tracked link or a submodule, which the walk follows. What the local disk holds never decides. A path under a
    `node_modules` that an earlier step's install (or a module's) filled is placed too, and the lockfiles of that
    directory and those above it are hashed (`Walk::installed_lockfiles`); an install earlier in the same step doesn't
-   count. So is a path under the directory a same-run artifact from a needed job downloads into (`Walk::artifact_dirs`,
-   noted by `restored.rs`), whose content that job's hash fixes; with no `path:`, that's the whole project. Anything
+   count. So is the one file of a same-run artifact from a needed job that uploads one literal path (`Walk::artifact_files`,
+   noted by `restored.rs` from `Uploads::files`): it lands under its own name in the download's directory, and that
+   job's hash fixes it. An upload of one directory (a literal path ending in `/`) places every path under the directory
+   it downloads into (`Walk::artifact_dirs`), unless that's the project's root, where it would place every script.
+   Anything else under a download's directory may come from a cache, so it isn't placed. Anything
    else, outside the project or under `~` included, is unplaced. Each reading of a backslash (a character of the name,
    or a Windows separator) must be placed, and a path under the job's checkout directory (`checkout: { path: app }`)
    is read from the project. A function's scripts are placed at

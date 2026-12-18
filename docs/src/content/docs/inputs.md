@@ -614,8 +614,10 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   or the image (`sh tools/local.sh` or `./tools/local.sh`, with `tools/local.sh` gitignored), whether or not your own
   disk has it. A shell function's script is checked where the function is called. A tool under `node_modules` is
   read when an earlier step installs packages there (`npm ci`, then `./node_modules/.bin/eslint` in the next step),
-  and the lockfile is hashed. A file from an artifact a needed job uploaded reads too (`./target/app` after
-  `actions/download-artifact`), since that job's hash is in this one's. A script you've written but not committed yet
+  and the lockfile is hashed. The file a needed job uploads as an artifact reads too, when the upload names that one
+  file (`path: target/app`, then `./app` after `actions/download-artifact`), since that job's hash is in this one's.
+  So does a file under the directory an uploaded directory downloads into (`path: out/`, then `sh out/run.sh` after a
+  download to `out`), unless that's the project's root. Other files under a download's directory don't. A script you've written but not committed yet
   counts as hashed, as long as git doesn't ignore it.
 - A script given no arguments that reaches a downloaded file from its working directory (`tools/check.sh` running
   `dl/*.sh` after `curl -o dl/x.sh …`) leaves the job skipping: only a word naming the folder or the root counts.
