@@ -1087,8 +1087,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `checkout_options::checks_out_submodules`) hashes every submodule's pin as a derived file (`inputs::derive`), which
   `explain` labels `submodule pin`, as it does a submodule a step names, and `.gitmodules` (`submodule settings`): a new
   `url` or `update = none` changes what the checkout fetches at the same pins. A pin fixes the submodule's own
-  submodules too, so `recursive` needs nothing more. A local composite action that checks out submodules or runs
-  `git submodule` isn't seen (#721). `git submodule` counts after git's global options and their values
+  submodules too, so `recursive` needs nothing more. A step of a local composite action the job uses counts the same
+  way, in an action that action uses too (`Walk::action_submodules`, set as `action_steps` reads each step with its
+  inputs filled in, #721). `git submodule` counts after git's global options and their values
   (`checkout_options::git_submodule`). `git submodule update --remote` may move a submodule past its pin, and so may a
   `foreach` command that can move it (`strict/git/foreach.rs`). Only a listed git subcommand leaves the pin alone
   (`status`, `log`, `fetch`, `clean`, `config`, `reflog`, `repack`, `prune`, `remote` and the like, `lfs` but

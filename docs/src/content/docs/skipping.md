@@ -795,8 +795,8 @@ whatever its `inputs` say, so it skips until a commit moves one. A pin fixes the
 submodules too. It hashes `.gitmodules` as well, since a new `url` or `update = none` changes what the checkout fetches
 at the same pins. A step that runs `git submodule` (`git submodule update --init`) counts the same way, when
 `trust_inputs` or `strict_inputs: false` lets cigen read it. `cigen explain` lists each pin as a `submodule pin`, and
-`.gitmodules` as the `submodule settings`. A local composite action that brings in submodules isn't seen yet
-([#721](https://github.com/DocSpring/cigen/issues/721)).
+`.gitmodules` as the `submodule settings`. A step in a local composite action the job uses counts too, and so does
+one in an action that action uses (unreleased, on main).
 
 When the planner can plan none of a workflow's jobs, the workflow gets no planner and every job runs on every commit.
 `cigen generate` and `cigen validate` warn about it and give each job's reason (`cigen validate --format json` lists the
