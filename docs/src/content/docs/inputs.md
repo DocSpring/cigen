@@ -1458,7 +1458,9 @@ What holds for a trusted step:
   `. "$BASH_ENV"`), alone on its line, reads as if that line weren't there (unreleased, on main). Bash reads
   `$BASH_ENV` before the step's first command, so sourcing it again there changes nothing. This holds only in a step
   that runs bash (no `shell:`, or one naming bash), in a job whose `circleci:` sets no `shell` or `executor`. Anywhere
-  later in the step, the line is read as sourcing a script, since an earlier line may have written to the file.
+  later in the step, the line is read as sourcing a script, since an earlier line may have written to the file. It's
+  read that way too after a trusted step, or a step in a job with `strict_inputs: false`, that mentions `$BASH_ENV`:
+  such a step may have written a line (`cd sub`) that does something when the file is sourced again.
 - [`cigen explain`](/docs/cli/#cigen-explain) gives each of these patterns its reason and names the step that added it,
   as in ``tools/** (a directory named by a step cigen didn't read: step 0 `Copy`; 3 files)``.
 - cigen still follows what it can read of the step, before the command it refuses and after it: files it writes by

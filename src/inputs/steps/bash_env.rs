@@ -3,6 +3,34 @@
 //! command; reading it again there changes nothing. What earlier steps write to it is held to
 //! the grammar's `export` and `unset` lines (`strict::env_files`), which read the same twice.
 //! Only the step's first command counts: later, a line of the step may have written to it.
+//! A step cigen reads leniently (trusted, or in a job that isn't strict) may write anything
+//! there (`cd sub`, `export PATH="$PATH:x"`), so after one that mentions `BASH_ENV`, or one
+//! that may write an environment file cigen can't read, nothing is blanked.
+//!
+//! In an image without bash, CircleCI runs the step with `/bin/sh`, which doesn't read
+//! `$BASH_ENV` and fails or reads the file on `source`: the variables come from earlier steps
+//! cigen hashed either way, so blanking the line reads the step the same.
+
+use super::Walk;
+
+impl Walk<'_> {
+    /// Whether what earlier steps of the job wrote to `$BASH_ENV` reads the same sourced twice:
+    /// none was read leniently with a mention of it, and none may have written an environment
+    /// file cigen can't read.
+    pub(super) fn bash_env_clean(&self) -> bool {
+        !self.bash_env_unread
+            && !self.outside_written.borrow().env_file
+            && !(self.writers.iter()).any(|writer| writer.left.env_file)
+    }
+
+    /// Notes that a script a step runs (a called command's included), read leniently and with
+    /// its reread blanked, mentions `BASH_ENV`: a later step's reread is then read as it stands.
+    pub(super) fn notes_bash_env_script(&mut self, script: &str) {
+        if self.lenient() && script.contains("BASH_ENV") {
+            self.bash_env_unread = true;
+        }
+    }
+}
 
 /// The forms that read `$BASH_ENV` again, each the whole of its line.
 const AGAIN: [&str; 4] = [

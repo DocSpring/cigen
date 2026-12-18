@@ -146,10 +146,16 @@ impl Walk<'_> {
                 ("run" | "command", Value::String(script)) => {
                     // On CircleCI, bash read `$BASH_ENV` before the first command (#918).
                     let shell = map.get("shell").and_then(Value::as_str);
-                    let reread = (self.bash_env_read && super::bash_env::bash(shell))
-                        .then(|| super::bash_env::without_reread(script))
-                        .flatten();
+                    let reread = if self.bash_env_read
+                        && super::bash_env::bash(shell)
+                        && self.bash_env_clean()
+                    {
+                        super::bash_env::without_reread(script)
+                    } else {
+                        None
+                    };
                     let script = reread.as_deref().unwrap_or(script);
+                    self.notes_bash_env_script(script);
                     self.text(script, starts, true);
                     self.notes_runner_env_file(&starts.start, &starts.dirs, script);
                 }

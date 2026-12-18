@@ -103,3 +103,72 @@ fn a_job_with_its_own_shell_reads_the_line_as_it_stands() {
         assert!(support::says_refused(&error), "{block}\n{error}");
     }
 }
+
+/// A CircleCI job `test` with `src/**` as inputs and `steps` (YAML list items, indented under
+/// `steps:`), after `extra` job keys.
+fn steps_repo(extra: &str, steps: &str) -> FixtureRepo {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &format!(
+            "provider: circleci\nworkflows:\n  ci:\n    jobs:\n      test:\n        image: cimg/base:current\n{extra}        \
+             inputs: ['src/**']\n        steps:\n{steps}"
+        ),
+    )
+    .write("src/test.sh", "echo testing\n");
+    repo
+}
+
+/// The later step that reads `$BASH_ENV` again first.
+const REREAD: &str = "          - run:\n              name: Run tests\n              command: |\n                \
+                      source $BASH_ENV\n                sh src/test.sh\n";
+
+/// An earlier step cigen read writes only `export` lines, which read the same sourced twice.
+#[test]
+fn a_reread_after_an_export_cigen_read_reads_as_nothing() {
+    let earlier = "          - run: echo 'export GREETING=hi' >> \"$BASH_ENV\"\n";
+    let repo = steps_repo("", &format!("{earlier}{REREAD}"));
+    repo.try_generate().expect("the reread reads as nothing");
+}
+
+/// A trusted step may write anything to `$BASH_ENV` (`cd sub`): sourcing it again may move.
+#[test]
+fn a_reread_after_a_trusted_write_is_read_as_it_stands() {
+    for write in ["echo 'cd sub' >> $BASH_ENV", "sh scripts/write-env.sh"] {
+        let earlier = format!(
+            "          - run:\n              name: Configure\n              command: {write}\n            \
+             trust_inputs: writes the environment\n"
+        );
+        let repo = steps_repo("", &format!("{earlier}{REREAD}"));
+        repo.write("scripts/write-env.sh", "echo 'cd sub' >> \"$BASH_ENV\"\n");
+        let error = repo.try_generate().expect_err(write);
+        assert!(support::says_refused(&error), "{write}\n{error}");
+        assert!(
+            error.contains("Run tests"),
+            "{write}: the reread step\n{error}"
+        );
+    }
+}
+
+/// In a job that isn't strict, an earlier step's write isn't read either: the later step is read
+/// as sourcing a script, so the job hashes every file.
+#[test]
+fn a_reread_after_a_write_in_a_lenient_job_hashes_every_file() {
+    let earlier = "          - run: echo 'cd sub' >> $BASH_ENV\n";
+    let repo = steps_repo(
+        "        strict_inputs: false\n",
+        &format!("{earlier}{REREAD}"),
+    );
+    repo.commit("initial");
+    let output = support::cigen()
+        .current_dir(repo.path())
+        .args(["explain", "test"])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{said}");
+    assert!(
+        said.contains("sources a script or runs `eval`: step 1 `Run tests`"),
+        "{said}"
+    );
+}
