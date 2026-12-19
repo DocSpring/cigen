@@ -971,7 +971,7 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   relative to the workspace counts when it leads into the runner's temporary directory (`../../_temp/d`,
   `${{ github.workspace }}/../../_temp/d`). After a restore into a temporary directory, a word whose `..` climbs above
   its step's directory (`../../_temp/d/x`), or above a variable (`$PWD/../x`), makes cigen refuse the step too, since
-  cigen can't tell where it leads (unreleased, on main). Run scripts
+  cigen can't tell where it leads. Run scripts
   from the project. A later word naming a folder under a temporary directory that a download or copy filled, or a path
   under it, makes the job always run too: after `curl -o "$RUNNER_TEMP/dl/x.sh" …`, a script may run what's in the
   folder `tools/check.sh "$RUNNER_TEMP/dl"` names. So does the temporary directory itself
@@ -1459,7 +1459,7 @@ What holds for a trusted step:
   doesn't read that text. It may `cd` elsewhere, export a variable a later command reads, or define a function that
   replaces a command (`docker() { ...; }`), so the step's own words no longer say what it reads.
 - On CircleCI, a step whose first command is `source $BASH_ENV` (or `source "$BASH_ENV"`, `. $BASH_ENV`,
-  `. "$BASH_ENV"`), alone on its line, reads as if that line weren't there (unreleased, on main). Bash reads
+  `. "$BASH_ENV"`), alone on its line, reads as if that line weren't there. Bash reads
   `$BASH_ENV` before the step's first command, so sourcing it again there changes nothing. This holds only in a step
   that runs bash (no `shell:`, or one naming bash), in a job whose `circleci:` sets no `shell` or `executor`. Anywhere
   later in the step, the line is read as sourcing a script, since an earlier line may have written to the file. It's
