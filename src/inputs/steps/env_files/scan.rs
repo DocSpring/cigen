@@ -258,7 +258,7 @@ impl<'r> Scan<'r> {
             let mut computed = false;
             for text in &views {
                 // Each reading is put in its own directory's terms once, for both searches.
-                let text = &own_dirs_replaced(dir, text);
+                let text = &own_dirs_replaced(dir, text, Some(relative));
                 let code = mentions::code(relative, text);
                 // A script by a computed path, or a move to a computed directory: where it leads
                 // isn't known. What the text names literally is followed all the same.
@@ -316,7 +316,7 @@ impl<'r> Scan<'r> {
     /// files do, or (when `nested`, a file cigen doesn't read with the shell grammar) runs a
     /// script by a path built from a value cigen can't see (`. "$D/setup.sh"`).
     pub fn text(&mut self, dir: &str, text: &str, nested: bool) -> bool {
-        let text = &own_dirs_replaced(dir, text);
+        let text = &own_dirs_replaced(dir, text, None);
         let (moves, computed) = self.moves(dir, text, false, false);
         if computed {
             self.trail = vec!["a move to a directory cigen can't see".to_string()];
