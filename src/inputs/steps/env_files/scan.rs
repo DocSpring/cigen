@@ -5,7 +5,7 @@
 
 use super::bytes::views;
 use super::cache::{self, Facts};
-use super::own_dirs::own_dirs_replaced;
+use super::own_dirs::{makefile, own_dirs_replaced, shown, split_curdir, with_curdir};
 use crate::inputs::paths::mentions_env_file;
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
@@ -161,8 +161,9 @@ impl<'r> Scan<'r> {
         }
         let facts = self.facts(relative);
         self.moved.extend(facts.dirs.iter().cloned());
+        let path = shown(relative).to_string();
         let mut leaf = |why: &str| {
-            self.trail = vec![format!("`{relative}`, which {why}")];
+            self.trail = vec![format!("`{path}`, which {why}")];
             true
         };
         if named && facts.not_utf8 {
@@ -192,9 +193,9 @@ impl<'r> Scan<'r> {
             if self
                 .trail
                 .first()
-                .is_none_or(|first| !first.starts_with(&format!("`{relative}`")))
+                .is_none_or(|first| !first.starts_with(&format!("`{path}`")))
             {
-                self.trail.insert(0, format!("`{relative}`"));
+                self.trail.insert(0, format!("`{path}`"));
             }
             cache::remember(self.root, &self.context, [&key], true);
         }
@@ -206,6 +207,8 @@ impl<'r> Scan<'r> {
     fn facts(&self, file: &str) -> Arc<Facts> {
         // A `package.json` read for the scripts a command runs (`npm.rs`, #816).
         let (relative, selected) = super::npm::split(file);
+        // A makefile read by a `make` that runs in a known directory (`runners.rs`).
+        let (relative, curdir) = split_curdir(relative);
         cache::facts(self.root, &self.context, file, || {
             if self.in_submodule(relative) {
                 return Facts {
@@ -258,7 +261,7 @@ impl<'r> Scan<'r> {
             let mut computed = false;
             for text in &views {
                 // Each reading is put in its own directory's terms once, for both searches.
-                let text = &own_dirs_replaced(dir, text, Some(relative));
+                let text = &own_dirs_replaced(dir, text, Some(relative), curdir);
                 let code = mentions::code(relative, text);
                 // A script by a computed path, or a move to a computed directory: where it leads
                 // isn't known. What the text names literally is followed all the same.
@@ -284,6 +287,13 @@ impl<'r> Scan<'r> {
                 computed |= computed_link || computed_move;
             }
             mentioned.extend(next.difference(&followed).cloned());
+            // A makefile this one includes is read by the same `make`, in the same directory.
+            let carried = |file: String| match curdir {
+                Some(curdir) if makefile(&file) => with_curdir(&file, curdir),
+                _ => file,
+            };
+            let next: BTreeSet<String> = next.into_iter().map(carried).collect();
+            let mentioned: BTreeSet<String> = mentioned.into_iter().map(carried).collect();
             Facts {
                 not_utf8,
                 writes: false,
@@ -316,7 +326,7 @@ impl<'r> Scan<'r> {
     /// files do, or (when `nested`, a file cigen doesn't read with the shell grammar) runs a
     /// script by a path built from a value cigen can't see (`. "$D/setup.sh"`).
     pub fn text(&mut self, dir: &str, text: &str, nested: bool) -> bool {
-        let text = &own_dirs_replaced(dir, text, None);
+        let text = &own_dirs_replaced(dir, text, None, None);
         let (moves, computed) = self.moves(dir, text, false, false);
         if computed {
             self.trail = vec!["a move to a directory cigen can't see".to_string()];

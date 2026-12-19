@@ -127,3 +127,19 @@ fn a_rake_file_in_lib_tasks_resolves_dunder_dir_from_there() {
         assert_eq!(skippable("rake setup", &all), expected);
     }
 }
+
+/// `$(CURDIR)` is where make runs, in a makefile the root one includes too: `make/common.mk`'s
+/// `$(CURDIR)/scripts/env.sh` is the root's `scripts/env.sh`, never `make/scripts/env.sh`
+/// (#705's review).
+#[test]
+fn an_included_makefile_puts_curdir_where_make_runs() {
+    let makefile = ("Makefile", "include make/common.mk\n");
+    let common = ("make/common.mk", "setup:\n\tsh $(CURDIR)/scripts/env.sh\n");
+    for (script, expected) in [(WRITER, false), (QUIET, true)] {
+        let files = [makefile, common, ("scripts/env.sh", script)];
+        assert_eq!(skippable("make setup", &files), expected, "make setup");
+    }
+    // The path is relative to the root (`./scripts/env.sh`), and a name is also looked up from
+    // the file's own directory, so a `make/scripts/env.sh` would be read as well. That reads one
+    // script too many, which can only make the job run.
+}

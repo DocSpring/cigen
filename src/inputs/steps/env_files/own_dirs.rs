@@ -1,9 +1,9 @@
 //! A script's own directory and the workspace, as the environment-file search reads them
 //! (`scan.rs`): each spelling (`$(dirname "$0")`, `$GITHUB_ACTION_PATH`, `$GITHUB_WORKSPACE`)
-//! is put as a path, and so is each variable set to one. A task runner's file names its own
-//! directory too: make's `$(CURDIR)` in a makefile (where `make` runs, which is the makefile's
-//! directory as cigen finds it), and Ruby's `__dir__` in a Rakefile or a `.rake` or `.rb` file
-//! (#705).
+//! is put as a path, and so is each variable set to one. A task runner's file names a directory
+//! of its own too (#705): make's `$(CURDIR)`, where `make` runs, in a makefile the search reached
+//! through a `make` it knows the directory of (`runners.rs` marks it), and Ruby's `__dir__`, the
+//! file's own directory, in a Rakefile or a `.rake` or `.rb` file.
 
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -47,8 +47,30 @@ static RUBY_JOIN: Lazy<Regex> = Lazy::new(|| {
 static RUBY_PART: Lazy<Regex> =
     Lazy::new(|| Regex::new(r#""([^"]*)"|'([^']*)'"#).expect("a valid regex"));
 
+/// A makefile's key marked with the directory `make` runs in (`runners.rs`), which every makefile
+/// it includes carries too.
+const CURDIR_MARK: &str = "\0curdir=";
+
+/// `path`, a makefile, marked as read by a `make` that runs in `dir`.
+pub(super) fn with_curdir(path: &str, dir: &str) -> String {
+    format!("{path}{CURDIR_MARK}{dir}")
+}
+
+/// A key's path and the directory `make` runs in, when [`with_curdir`] marked it.
+pub(super) fn split_curdir(key: &str) -> (&str, Option<&str>) {
+    match key.split_once(CURDIR_MARK) {
+        Some((path, dir)) => (path, Some(dir)),
+        None => (key, None),
+    }
+}
+
+/// A file's key as a person reads it: its path, without a mark (`with_curdir`, npm's scripts).
+pub(super) fn shown(key: &str) -> &str {
+    key.split_once('\0').map_or(key, |(path, _)| path)
+}
+
 /// Whether `file` is a makefile, which make reads `$(CURDIR)` in.
-fn makefile(file: &str) -> bool {
+pub(super) fn makefile(file: &str) -> bool {
     let name = file.rsplit('/').next().unwrap_or(file);
     matches!(name, "Makefile" | "makefile" | "GNUmakefile") || name.ends_with(".mk")
 }
@@ -62,16 +84,23 @@ fn ruby(file: &str) -> bool {
 }
 
 /// `text` from `file` (`None`: a step's own text), in `dir`, with each spelling of the file's
-/// own directory (`$(dirname "$0")`, an action's `$GITHUB_ACTION_PATH`, a makefile's
-/// `$(CURDIR)`, Ruby's `__dir__`) and of the workspace put as a path, and each variable set to
-/// one of them (`D="$(dirname "$0")"`) too.
-pub(super) fn own_dirs_replaced(dir: &str, text: &str, file: Option<&str>) -> String {
+/// own directory (`$(dirname "$0")`, an action's `$GITHUB_ACTION_PATH`, Ruby's `__dir__`), of
+/// make's `$(CURDIR)` when `curdir` says where make runs, and of the workspace put as a path,
+/// and each variable set to one of them (`D="$(dirname "$0")"`) too. With no `curdir`,
+/// `$(CURDIR)` stays a computed path.
+pub(super) fn own_dirs_replaced(
+    dir: &str,
+    text: &str,
+    file: Option<&str>,
+    curdir: Option<&str>,
+) -> String {
     let own = if dir.is_empty() { "." } else { dir };
     let mut text = text.to_string();
-    if file.is_some_and(makefile) {
+    if let Some(curdir) = curdir {
+        let curdir = if curdir.is_empty() { "." } else { curdir };
         for spelling in CURDIR {
             if text.contains(spelling) {
-                text = text.replace(spelling, own);
+                text = text.replace(spelling, curdir);
             }
         }
     }
