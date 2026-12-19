@@ -151,10 +151,23 @@ fn parse(config: &str, text: &str) -> Option<serde_yaml::Value> {
     serde_yaml::from_str(text).ok()
 }
 
-/// Why a lefthook config's `remotes:` may fetch other code on each run: a remote without a
-/// `ref`, which follows the default branch, or one whose `ref` isn't a full commit SHA.
+/// Why a lefthook config's `remotes:` (or older lefthook's single `remote:`) may fetch other
+/// code on each run: a remote without a `ref`, which follows the default branch, one whose
+/// `ref` isn't a full commit SHA, or a value that isn't the list or map lefthook reads.
 fn moving_remote(config: &serde_yaml::Value) -> Option<String> {
-    let remotes = config.get("remotes")?.as_sequence()?;
+    let mut remotes = Vec::new();
+    if let Some(list) = config.get("remotes") {
+        let Some(list) = list.as_sequence() else {
+            return Some("isn't a list cigen can read".to_string());
+        };
+        remotes.extend(list);
+    }
+    if let Some(remote) = config.get("remote") {
+        if !remote.is_mapping() {
+            return Some("(`remote:`) isn't a map cigen can read".to_string());
+        }
+        remotes.push(remote);
+    }
     for remote in remotes {
         let url = remote
             .get("git_url")
@@ -325,6 +338,21 @@ mod tests {
         let sha = "    ref: 0123456789abcdef0123456789abcdef01234567\n";
         assert!(moving_remote(&remote(sha)).is_none());
         assert!(moving_remote(&parse("x.yml", "pre-commit: {}\n").unwrap()).is_none());
+        // Not a list, and older lefthook's single `remote:`.
+        assert!(
+            moving_remote(&parse("x.yml", "remotes: https://example.com/h\n").unwrap()).is_some()
+        );
+        let single = |rest: &str| {
+            parse(
+                "x.yml",
+                &format!("remote:\n  git_url: https://example.com/h\n{rest}"),
+            )
+            .unwrap()
+        };
+        assert!(moving_remote(&single("  ref: v1\n")).is_some());
+        assert!(moving_remote(&single("")).is_some());
+        assert!(moving_remote(&single(&sha[2..])).is_none());
+        assert!(moving_remote(&parse("x.yml", "remote: x\n").unwrap()).is_some());
     }
 
     #[test]

@@ -155,9 +155,21 @@ fn what_lefthook_may_fetch_makes_the_hash_used_once() {
         "extends: ../elsewhere.yml\n".to_string(),
         "extends:\n  - /etc/lefthook.yml\n".to_string(),
         "pre-commit: [\n".to_string(),
+        // A `remotes:` that isn't a list, and older lefthook's single `remote:`.
+        "remotes: https://github.com/example/hooks\n".to_string(),
+        "remote:\n  git_url: https://github.com/example/hooks\n  ref: v1\n".to_string(),
     ] {
         assert_ne!(hash(&moving), hash(&moving), "{moving}");
     }
     let pinned = format!("{remote}{sha}");
     assert_eq!(hash(&pinned), hash(&pinned), "a remote at a full SHA holds");
+    let single = format!(
+        "remote:\n  git_url: https://github.com/example/hooks\n  {}",
+        &sha[4..]
+    );
+    assert_eq!(
+        hash(&single),
+        hash(&single),
+        "a single remote at a full SHA holds"
+    );
 }
