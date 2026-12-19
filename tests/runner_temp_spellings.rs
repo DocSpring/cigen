@@ -1,6 +1,6 @@
 //! #916: every GitHub-hosted runner's temporary directory is `$RUNNER_TEMP`, however it's
 //! spelled: Linux's `/home/runner/work/_temp`, macOS's `/Users/runner/work/_temp`, a container
-//! job's `/__w/_temp` and Windows' `D:\a\_temp`. A cache restored there in one spelling and read
+//! job's `/__w/_temp` and Windows' `D:\a\_temp` (any drive letter). A cache restored there in one spelling and read
 //! in another makes the job always run.
 
 mod support;
@@ -35,6 +35,8 @@ fn each_runners_temp_directory_is_runner_temp() {
         "D:/a/_temp/d",
         "D:\\a\\_temp\\d",
         "d:/a/_temp/d",
+        // Larger runners and some images keep it on C.
+        "C:\\a\\_temp\\d",
         "../../_temp/d",
     ] {
         for read in [
@@ -42,6 +44,7 @@ fn each_runners_temp_directory_is_runner_temp() {
             "cat /Users/runner/work/_temp/d/conf",
             "cat /__w/_temp/d/conf",
             "cat D:/a/_temp/d/conf",
+            "cat C:/a/_temp/d/conf",
         ] {
             let warning = always_runs_warning(&repo(path, read));
             assert!(

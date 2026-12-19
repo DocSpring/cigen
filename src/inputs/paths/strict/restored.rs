@@ -17,13 +17,17 @@ const ROOTS: &[&str] = &[
 ];
 
 /// Where each GitHub-hosted runner keeps `$RUNNER_TEMP` (#916): Linux, macOS, a job's container
-/// (where the runner mounts its work directory) and Windows, its drive letter read as `D`.
-const RUNNER_TEMPS: [&str; 4] = [
+/// (where the runner mounts its work directory) and Windows after its drive letter
+/// ([`WINDOWS_TEMP`]).
+const RUNNER_TEMPS: [&str; 3] = [
     "/home/runner/work/_temp",
     "/Users/runner/work/_temp",
     "/__w/_temp",
-    "D:/a/_temp",
 ];
+
+/// Windows runners' `$RUNNER_TEMP` after the drive letter, which is `D` on most images and `C`
+/// on some, so any letter counts (`D:\a\_temp`, `C:/a/_temp`).
+const WINDOWS_TEMP: &str = ":/a/_temp";
 
 /// `text` as a path with its spellings evened out: quotes dropped, `${{ runner.temp }}`, `${RUNNER_TEMP}` and
 /// each runner's temp directory ([`RUNNER_TEMPS`]) read as `$RUNNER_TEMP`, `${TMPDIR}` as `$TMPDIR`,
@@ -69,14 +73,14 @@ pub(super) fn normalized(text: &str) -> String {
     } else {
         joined
     };
-    for temp in RUNNER_TEMPS {
-        if let Some(rest) = path.strip_prefix(temp)
-            && (rest.is_empty() || rest.starts_with('/'))
-        {
-            return format!("$RUNNER_TEMP{rest}");
-        }
+    let windows = (drive(&path).is_some()).then(|| &path[1..]);
+    let found = (RUNNER_TEMPS.iter())
+        .find_map(|temp| path.strip_prefix(temp))
+        .or_else(|| windows.and_then(|path| path.strip_prefix(WINDOWS_TEMP)));
+    match found {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("$RUNNER_TEMP{rest}"),
+        _ => path,
     }
-    path
 }
 
 /// The drive letter of a Windows path that starts with one (`D:\a`, `D:/a`).

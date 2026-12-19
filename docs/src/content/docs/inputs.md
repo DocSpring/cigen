@@ -998,7 +998,7 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   own paths name the roots too (`/home/runner/work/_temp`, `/Users/runner/work/_temp`,
   `/home/runner/work/<repo>/<repo>`). After a cache or an artifact restored into the temporary directory, a read of it
   in any hosted runner's spelling makes the job run every time: `/home/runner/work/_temp`, `/Users/runner/work/_temp`,
-  a container job's `/__w/_temp` and Windows' `D:\a\_temp` (unreleased, on main). In a local composite action, any expression that mentions the temporary
+  a container job's `/__w/_temp` and Windows' `D:\a\_temp` on any drive (unreleased, on main). In a local composite action, any expression that mentions the temporary
   directory or the workspace (`${{ format('{0}/dl', runner.temp) }}`, `${{ runner['temp'] }}`) counts as naming
   either, and so does a `with:` value that names a written folder or file, since its `run:` may use it through
   `inputs`.
