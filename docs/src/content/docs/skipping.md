@@ -881,6 +881,13 @@ runner's `bash -e`) or comes straight before the run with `&&`. Its step has no 
 CircleCI `when:`. A build anywhere else may not run, so the run pulls the tag and cigen looks the tag up. So does a
 build in another job, a build inside `$( )` or a shell's `-c` text, and a build after the run.
 
+The tag may hold a variable cigen can't see the value of, as in `docker build -t "app:${SHA}" .` then
+`docker run "app:${SHA}"` (unreleased, on main). The run counts as the build's when its image is written in the same
+words, in the same script, as the tag the build gave. Nothing between the two may give the variable another value
+(`SHA=x`, `read SHA`, `export SHA=…`), and the step may set no variable in a way its text doesn't show (`source`,
+`eval`, a function, `set -a`). Otherwise cigen can't see which image runs, and it refuses the step. Only plain `$NAME`
+and `${NAME}` count: `${SHA:-x}` and `$(git rev-parse HEAD)` don't.
+
 A name that `docker tag` gave an image is followed to the image it names. After
 `docker tag example/ci:1.4 app:test`, a container started from `app:test` runs `example/ci:1.4`, so the hash covers
 `example/ci:1.4`'s digest and the registry's `app:test` isn't looked up. A chain of tags is followed through, and a

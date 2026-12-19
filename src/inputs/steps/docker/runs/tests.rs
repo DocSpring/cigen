@@ -101,3 +101,44 @@ fn a_reference_with_a_variable_is_returned_for_the_walk_to_refuse() {
     assert!(!super::is_literal("example/ci:$TAG"));
     assert!(!super::is_literal("`cat tag`"));
 }
+
+/// #933: a run of a tag a build gave in the same words, when nothing between them may set
+/// the tag's variables.
+#[test]
+fn an_unseen_tag_holds_while_nothing_sets_its_variables() {
+    use super::unseen_tag_holds;
+    let between = |commands: &[&[&'static str]]| -> Vec<Vec<&'static str>> {
+        commands.iter().map(|words| words.to_vec()).collect()
+    };
+    assert!(unseen_tag_holds("a:${H}", &[]));
+    assert!(unseen_tag_holds(
+        "a:$H-x",
+        &between(&[&["echo", "$H", "${H}"]])
+    ));
+    assert!(unseen_tag_holds(
+        "a:${H}",
+        &between(&[&["echo", "HOME", "XH"]])
+    ));
+    for setting in [
+        &["H=b"][..],
+        &["export", "H=b"],
+        &["read", "H"],
+        &["unset", "H"],
+        &["printf", "-v", "H", "x"],
+    ] {
+        assert!(
+            !unseen_tag_holds("a:${H}", &between(&[setting])),
+            "{setting:?}"
+        );
+    }
+    // Anything but plain expansions isn't read.
+    for reference in [
+        "a:${H:-x}",
+        "a:$(git rev-parse HEAD)",
+        "a:${1}",
+        "a:$",
+        "a:${H",
+    ] {
+        assert!(!unseen_tag_holds(reference, &[]), "{reference}");
+    }
+}
