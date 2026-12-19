@@ -763,7 +763,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   every other config mise reads in the root and in each of those directories, hashed whole: `.miserc.toml`, every
   environment's `mise.<env>.toml` (`MISE_ENV` isn't resolved), `.config/mise/`, `.config/mise.toml`, `mise/`,
   `.mise/` and their `conf.d/`, with a mise monorepo task's `//dir:task` directory counted as a step's and `//...`
-  counting every mise config, `inputs/mise_configs.rs`, `tests/mise_config_locations.rs`), lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
+  counting every mise config, `mise -C dir`/`--cd dir` adding `dir` from the root and from each step directory (a
+  glob, variable, `~`, absolute or climbing `dir` counting every config), and the five `MISE_CONFIG_FILE`-like
+  settings (job or step `env:`, or `NAME=<literal>` in a step's text) adding the configs they name in the project, any
+  other value or mention making the hash a value used once (#934 review), `inputs/mise_configs.rs`,
+  `tests/mise_config_locations.rs`), lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
   Files Rust compiles in (#554, `inputs/compiled_in.rs`, `hashing/hasher/compiled_in.rs`): after the declared inputs,

@@ -587,8 +587,11 @@ On top of the job's `inputs`, a job's hash covers:
   in those directories counts too (unreleased, on main): `.miserc.toml`, each environment's `mise.<env>.toml` (cigen
   doesn't work out which `MISE_ENV` a step sets), and the configs under `.config/mise/`, `.config/`, `mise/` and
   `.mise/`, `conf.d/` included. A mise monorepo task (`mise //server:install`, `mise run //server:test`) reads
-  `server`'s configs and pins, so that directory counts as if a step ran there; `//...:task` counts every mise config
-  in the project. The files a mise config's
+  `server`'s configs and pins, so that directory counts as if a step ran there, and so does `mise -C server` (or
+  `--cd`, from where the step runs); `//...:task`, or a `-C` directory cigen can't place, counts every mise config in
+  the project. A config that `MISE_CONFIG_FILE`, `MISE_CONFIG_DIR`, `MISE_DEFAULT_CONFIG_FILENAME`,
+  `MISE_OVERRIDE_CONFIG_FILENAMES` or `MISE_OVERRIDE_TOOL_VERSIONS_FILENAMES` names counts too, set in the job's or a
+  step's `env:` or the step's text. One cigen can't place in the project makes the job run every time. The files a mise config's
   `[env]` loads count too (unreleased, on main): each `_.file`, each `_.source` script, and everything under each
   `_.path` directory, placed from the config's directory or `{{config_root}}` (a `_.path` of `.` at the root counts
   every file). A `_.file` or `_.source` cigen can't

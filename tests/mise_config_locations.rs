@@ -116,3 +116,120 @@ fn a_config_in_another_directory_isnt_an_input() {
         hash("cargo test", "", &files, "server/mise.toml", "two = 2\n")
     );
 }
+
+/// `mise -C dir` and `--cd dir` read `dir`'s configs and pins, as `//dir:task` does (#934).
+#[test]
+fn mise_sent_to_a_directory_reads_its_configs() {
+    let files: [(&str, &str); 0] = [];
+    for command in [
+        "mise -C server install",
+        "mise -C ./server/ run test",
+        "mise -Cserver install",
+    ] {
+        for edited in [
+            "server/mise.toml",
+            "server/.config/mise.toml",
+            "server/.tool-versions",
+        ] {
+            editing_moves_the_hash(command, "", &files, edited);
+        }
+    }
+    // `--cd` holds the word `cd`, which the strict grammar reads as a move it can't follow: the
+    // job runs every time, whatever changes.
+    for command in ["mise --cd server run test", "mise --cd=./server install"] {
+        let one = hash(command, "", &files, "server/mise.toml", "one = 1\n");
+        assert_ne!(
+            one,
+            hash(command, "", &files, "server/mise.toml", "one = 1\n"),
+            "{command}"
+        );
+    }
+}
+
+/// A directory cigen can't place may be any: the job always runs.
+#[test]
+fn mise_sent_where_cigen_cant_place_reads_every_config() {
+    let files = [("apps/web/mise.toml", "one = 1\n")];
+    for command in [
+        "mise -C ../elsewhere install",
+        "mise -C ~/app install",
+        "mise -C /opt/app install",
+    ] {
+        editing_moves_the_hash(command, "", &files, "apps/web/mise.toml");
+    }
+}
+
+/// The variables that send mise to another config (#934): a literal path in the project is
+/// hashed, from the job's `env:` or the step's text.
+#[test]
+fn a_config_a_mise_setting_names_is_an_input() {
+    let files = [("mise.toml", "[tools]\nrust = '1.80'\n")];
+    for (extra, command, edited) in [
+        (
+            "        env:\n          MISE_CONFIG_FILE: ci/mise.toml\n",
+            "cargo test",
+            "ci/mise.toml",
+        ),
+        (
+            "        env:\n          MISE_CONFIG_DIR: ci/mise\n",
+            "cargo test",
+            "ci/mise/tools.toml",
+        ),
+        (
+            "        env:\n          MISE_OVERRIDE_CONFIG_FILENAMES: mise.toml:ci-tools.toml\n",
+            "cargo test",
+            "ci-tools.toml",
+        ),
+        (
+            "        env:\n          MISE_DEFAULT_CONFIG_FILENAME: tools.toml\n",
+            "cd web && cargo test",
+            "web/tools.toml",
+        ),
+        (
+            "        env:\n          MISE_OVERRIDE_TOOL_VERSIONS_FILENAMES: .versions\n",
+            "cargo test",
+            ".versions",
+        ),
+        (
+            "",
+            "export MISE_CONFIG_FILE=ci/mise.toml && cargo test",
+            "ci/mise.toml",
+        ),
+        (
+            "",
+            "MISE_CONFIG_FILE='ci/mise.toml' mise install",
+            "ci/mise.toml",
+        ),
+    ] {
+        editing_moves_the_hash(command, extra, &files, edited);
+    }
+}
+
+/// A setting cigen can't place sends mise anywhere: the job always runs.
+#[test]
+fn a_mise_setting_cigen_cant_place_makes_the_hash_used_once() {
+    let files: [(&str, &str); 0] = [];
+    for (extra, command) in [
+        (
+            "        env:\n          MISE_CONFIG_FILE: /etc/mise.toml\n",
+            "cargo test",
+        ),
+        (
+            "        env:\n          MISE_CONFIG_DIR: ~/.config/ci\n",
+            "cargo test",
+        ),
+        (
+            "        env:\n          MISE_OVERRIDE_CONFIG_FILENAMES: ../x.toml\n",
+            "cargo test",
+        ),
+        ("", "export MISE_CONFIG_FILE=\"$CI_CONFIG\" && cargo test"),
+        ("", "read MISE_CONFIG_FILE < x && cargo test"),
+    ] {
+        let one = hash(command, extra, &files, "src/other.rs", "x\n");
+        assert_ne!(
+            one,
+            hash(command, extra, &files, "src/other.rs", "x\n"),
+            "{extra}{command}"
+        );
+    }
+}

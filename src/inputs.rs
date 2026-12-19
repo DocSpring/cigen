@@ -294,19 +294,36 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     // a step placed there would (#569); `//...` reaches every directory.
     let tasks = mise_configs::task_dirs(&texts);
     let mut pin_dirs = step_dirs.clone();
-    pin_dirs.extend(tasks.iter().flatten().cloned());
+    if let Some(tasks) = &tasks {
+        pin_dirs.extend(tasks.from_root.iter().cloned());
+        // `mise -C dir` reads `dir` from where the step runs: the root, or a step's directory.
+        for dir in &tasks.from_step {
+            pin_dirs.insert(dir.clone());
+            pin_dirs.extend(
+                (step_dirs.iter())
+                    .map(|step| step.trim_matches('/').trim_start_matches("./"))
+                    .filter(|step| !step.is_empty() && *step != ".")
+                    .map(|step| format!("{step}/{dir}")),
+            );
+        }
+    }
     dir_pins::add(project_root, &pin_dirs, &derived.narrowing, &mut files)?;
     // Every other config mise reads in those directories and the root (#569): `.miserc.toml`,
     // each `MISE_ENV`'s, and those under `.config/`, `mise/` and `.mise/`. The root's shared
     // pins stay narrowed above.
-    let mise_configs = match tasks {
+    let mut config_dirs = dir_pins::ancestors(&pin_dirs);
+    config_dirs.insert(String::new());
+    let mut mise_configs = match tasks {
         None => mise_configs::configs(project_root, None)?,
-        Some(_) => {
-            let mut dirs = dir_pins::ancestors(&pin_dirs);
-            dirs.insert(String::new());
-            mise_configs::configs(project_root, Some(&dirs))?
-        }
+        Some(_) => mise_configs::configs(project_root, Some(&config_dirs))?,
     };
+    // What `MISE_CONFIG_FILE` and the like send mise to (#934).
+    let settings = mise_configs::settings(project_root, &job.env, &steps, &texts, &config_dirs)?;
+    mise_configs.extend(settings.files);
+    derived.patterns.extend(settings.patterns);
+    derived.floating.extend(
+        (settings.unplaced.into_iter()).map(crate::hashing::floating::FloatingPin::unhashable),
+    );
     files.extend(
         (mise_configs.iter())
             .filter(|config| !families::SHARED_PINS.contains(&config.as_str()))
