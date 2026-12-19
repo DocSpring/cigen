@@ -1,5 +1,7 @@
 //! Whether a step runs text in its own shell that cigen doesn't read (#903).
 
+mod split;
+
 /// The shell words that may start a command before the command itself (`then . ./env.sh`,
 /// `builtin source env.sh`).
 const LEADERS: [&str; 11] = [
@@ -11,15 +13,32 @@ const LEADERS: [&str; 11] = [
 /// what a later command reads, or define a function in place of one (`docker() { ...; }`), so
 /// the step's own words no longer say what it reads. The command may follow a leader
 /// ([`LEADERS`], `time -p`), assignments (`FOO=1 source env.sh`) and redirections
-/// (`2>/dev/null . env.sh`), and its name may be quoted.
+/// (`2>/dev/null . env.sh`), and its name may be quoted. Only a command's own word counts: a
+/// `.` another command is given (`docker build -t "a:${H}" .`) is an argument (#925). Text
+/// whose quoting doesn't balance is cut at every separator, quoted or not, and any word of a
+/// piece that leaves a quote open counts.
 pub(in crate::inputs::steps) fn sources(text: &str) -> bool {
+    match split::commands(text) {
+        Some(commands) => commands.iter().any(|command| match shell_words(command) {
+            Some(words) => first_command(&words).is_some_and(runs_text),
+            None => any_word(command),
+        }),
+        None => cut_anywhere(text),
+    }
+}
+
+/// Whether any word of `command`, its quotes taken out, is one of the commands.
+fn any_word(command: &str) -> bool {
+    (command.split_whitespace()).any(|word| runs_text(&word.replace(['\'', '"', '\\'], "")))
+}
+
+/// [`sources`] for text whose quoting doesn't balance: cut at every separator.
+fn cut_anywhere(text: &str) -> bool {
     commands(text).any(|command| match shell_words(command) {
         Some(words) => first_command(&words).is_some_and(runs_text),
         // A quote this piece doesn't close (a separator inside quotes split it): any word
         // that is one of the commands counts.
-        None => {
-            (command.split_whitespace()).any(|word| runs_text(&word.replace(['\'', '"', '\\'], "")))
-        }
+        None => any_word(command),
     })
 }
 
@@ -148,6 +167,13 @@ mod tests {
             "&>/dev/null source env.sh",
             "time -p source env.sh",
             "echo \"a;b\" source env.sh; FOO=\"x;y\" source env.sh",
+            // In a command substitution, quoted or not (#925).
+            "echo \"$(. ./env.sh; echo x)\"",
+            "X=\"${A:-$(source env.sh)}\"",
+            "a `eval x` b",
+            "docker build -t \"a:${H}\" .\n. ./env.sh",
+            // Quoting that doesn't balance: any word counts.
+            "echo \"a . env.sh",
         ] {
             assert!(sources(text), "{text}");
         }
@@ -167,6 +193,10 @@ mod tests {
             "> log echo source",
             "time -p make source",
             "FOO=\"source\" make",
+            // A build context beside a quoted variable (#925).
+            "docker build -t \"a:${H}\" .\ndocker run \"a:${H}\"",
+            "docker build -t \"a:$(git rev-parse HEAD)\" .",
+            "docker build -t 'a:${H}' . && docker run \"a:${H}\"",
         ] {
             assert!(!sources(text), "{text}");
         }
