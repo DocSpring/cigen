@@ -25,6 +25,8 @@ fn an_awk_program_that_writes_a_file_always_runs() {
         "awk '{ printf \"%s\\n\", NR > \"out.txt\" }' tools/check.sh",
         "awk '{ print (\"a\") > FILENAME \".bak\" }' tools/check.sh",
         "awk -F, '/x/ { print > \"/usr/local/bin/x\" }' tools/check.sh",
+        // A `/` cigen can't tell from division doesn't hide the redirection after it.
+        "awk '{ print NR++ / 2 > \"/usr/local/bin/x\"; y = 1/3 }' tools/check.sh",
         // Two steps: the program a later one runs.
         "awk 'BEGIN { print \"#!/bin/sh\" > \"/usr/local/bin/x\" }'\nx",
     ] {

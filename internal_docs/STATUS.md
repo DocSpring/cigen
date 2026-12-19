@@ -2935,7 +2935,8 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    `tsx -e`, `Rscript -e`, `lua -e` and PowerShell's `-Command` included, may run a script cigen never sees), an
    `awk` program that writes a file from its own text (`strict/inline/awk_program.rs`, #610: a `>` inside `{ }`,
    outside parentheses, strings and regular expressions, so `print > "f"` and `printf … >> f`; a string or regular
-   expression that never closes counts as one; `Why::AwkWrite`, in `LEAVES_OUTSIDE`, so a job that isn't strict
+   expression that never closes counts as one, and so does a `/` after neither an operand nor one of `( , ~ ! { } ; &
+   | ? : =`, a newline or the program's start, where cigen can't tell division from a regular expression (`x++ / 2`); `Why::AwkWrite`, in `LEAVES_OUTSIDE`, so a job that isn't strict
    doesn't set it aside either, since cigen can't tell where the file lands; a `>` in a pattern or in parentheses
    compares and is read as before), a
    database client's option or SQL outside a short list (`strict/wrapped/sql.rs`: no backslash, no line starting with
