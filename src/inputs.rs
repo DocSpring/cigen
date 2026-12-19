@@ -36,6 +36,7 @@ mod dir_pins;
 pub mod families;
 mod images;
 pub mod loaded;
+mod mise_configs;
 mod mise_env;
 mod named;
 pub mod narrow;
@@ -289,11 +290,33 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
             files.insert((*pin).to_string());
         }
     }
-    dir_pins::add(project_root, &step_dirs, &derived.narrowing, &mut files)?;
+    // A mise monorepo task (`mise //server:install`) reads `server`'s configs from the root, as
+    // a step placed there would (#569); `//...` reaches every directory.
+    let tasks = mise_configs::task_dirs(&texts);
+    let mut pin_dirs = step_dirs.clone();
+    pin_dirs.extend(tasks.iter().flatten().cloned());
+    dir_pins::add(project_root, &pin_dirs, &derived.narrowing, &mut files)?;
+    // Every other config mise reads in those directories and the root (#569): `.miserc.toml`,
+    // each `MISE_ENV`'s, and those under `.config/`, `mise/` and `.mise/`. The root's shared
+    // pins stay narrowed above.
+    let mise_configs = match tasks {
+        None => mise_configs::configs(project_root, None)?,
+        Some(_) => {
+            let mut dirs = dir_pins::ancestors(&pin_dirs);
+            dirs.insert(String::new());
+            mise_configs::configs(project_root, Some(&dirs))?
+        }
+    };
+    files.extend(
+        (mise_configs.iter())
+            .filter(|config| !families::SHARED_PINS.contains(&config.as_str()))
+            .cloned(),
+    );
     // What each mise config's `[env]` loads (#569), the root's whether or not the job narrows.
     let mut loaded = mise_env::Loaded::default();
     let configs: std::collections::BTreeSet<String> =
         (mise_env::CONFIGS.iter().map(ToString::to_string))
+            .chain(mise_configs.iter().cloned())
             .chain(
                 files
                     .iter()
