@@ -3119,6 +3119,17 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    from the lockfile counts: none that names a package, `-g`, `--no-package-lock` or `--no-lockfile`. An install
    counts even when it may not run (an `if`, `|| true`, a step's `if:`), since a cache hit that skips it leaves the
    same `node_modules`. `--no`, `--no-install`, `--offline` and `-c` without `--package` fetch nothing.
+   A command that names a git hook runner (`pre-commit`, `prek`, `python -m pre_commit`, `lefthook`, by its file name
+   and however it's started; `steps/hook_runners.rs`, #544) joins its config to the job's files: pre-commit's
+   `.pre-commit-config.yaml` or `.yml`, lefthook's `lefthook` and `lefthook-local` files in each format with or without
+   a leading dot, and a `-c`/`--config` file from where the step may be. The project files its hooks run join too: each
+   word of a pre-commit `repo: local` hook's `entry` and of every lefthook `run` that names a project file. lefthook's
+   `.lefthook/` and `.lefthook-local/` script directories join as patterns. lefthook's `extends:` files join and are
+   read in turn, and a glob there joins as a pattern. An `extends:` path outside the project, a `remotes:` entry (or
+   older lefthook's single `remote:`) whose `ref` isn't a full commit SHA (a tag, a branch, or none, which follows the
+   default branch), a `remotes:` that isn't a list, and a lefthook config
+   cigen can't parse make the hash a value used once. A remote pre-commit hook is pinned by its `rev` in the config
+   (`tests/hook_runner_configs.rs`).
    A symbolic link's text is placed from the link's directory, or from both readings of a destination that may be a
    directory (`strict/writers/links.rs`); `ln -r` and hard links read theirs from the command's directory. Each placed
    text (`a/b/up/../outdir`) goes to the step walk's "`..` after a symbolic link" check with the step's words
@@ -3232,7 +3243,9 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    any step (`RunsTemporary`, `carried::runs_temporary`). After an `actions/cache`, `actions/cache/restore` or
    `actions/download-artifact` step whose `path:` is in a temporary directory, any later word naming a path under it is
    refused, however it's spelled (`nohup /tmp/d/x`, `bash -o pipefail /tmp/d/x`, `sh //tmp/d/x`, `sh /var/../tmp/d/x`,
-   `$RUNNER_TEMP`'s real path `/home/runner/work/_temp`; `NamesRestored`, `steps/restored.rs`, `strict/restored.rs`):
+   `$RUNNER_TEMP`'s real path on each hosted runner, `/home/runner/work/_temp`, `/Users/runner/work/_temp`, a container
+   job's `/__w/_temp` and Windows' `D:\a\_temp` or `D:/a/_temp` on any drive (`C:` on larger runners), whose backslashes and drive letter are evened out,
+   #916, `tests/runner_temp_spellings.rs`; `NamesRestored`, `steps/restored.rs`, `strict/restored.rs`):
    what's there came from project files cigen can't name. A `path:` relative to the workspace, or from
    `${{ github.workspace }}`, is read from a hosted runner's workspace (`/home/runner/work/<repo>/<repo>`), so
    `../../_temp/d` is `$RUNNER_TEMP/d` (`restored::from_workspace`, #474). After such a restore, a word with a `..`

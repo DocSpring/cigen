@@ -20,6 +20,8 @@ pub const UNREAD_DIRECTORY: &str = "a directory named by a step cigen didn't rea
 /// A step cigen didn't read sources a script or runs `eval`, which may change what every later
 /// word means (#903): the whole project counts.
 pub const SOURCES: &str = "a step cigen didn't read sources a script or runs `eval`";
+/// The directories a git hook runner a step runs takes hook scripts from (`.lefthook/`, #544).
+pub const HOOK_SCRIPTS: &str = "hook scripts a git hook runner the step runs may run";
 
 impl Walk<'_> {
     /// Adds `pattern` to the job's inputs for `reason`, from the step being read. A pattern two
