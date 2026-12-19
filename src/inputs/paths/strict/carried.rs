@@ -79,8 +79,10 @@ pub(in crate::inputs) struct Left {
     /// It writes a file cigen can't name, at this line
     pub unnamed: bool,
     pub unnamed_line: Option<String>,
-    /// It names a file that writes `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`
+    /// It names a file that writes `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, reached
+    /// through these files (`env_files::Scan::trail`, #658)
     pub env_file: bool,
+    pub env_file_trail: Option<String>,
     /// It may install git hooks
     pub hooks: bool,
 }
@@ -93,6 +95,9 @@ impl Left {
             self.unnamed_line = other.unnamed_line.clone();
         }
         self.env_file |= other.env_file;
+        if self.env_file_trail.is_none() {
+            self.env_file_trail = other.env_file_trail.clone();
+        }
         self.hooks |= other.hooks;
         self
     }

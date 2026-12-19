@@ -3361,7 +3361,9 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    a step (in a parameter's value) is read both before and after every step. A step refused only for what an earlier step left (a write cigen can't name, a named file that writes
    `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, git hooks it may have installed) is blamed on every earlier step that
    left it, in one pass, each an error saying "cigen can't follow what it leaves for later steps" that quotes the write
-   cigen couldn't name and names the later step (`steps/origins.rs`, #595 fixed). Each step's own leftovers are recorded
+   cigen couldn't name and names the later step (`steps/origins.rs`, #595 fixed). For an environment file it names the
+   files the search went through and why the last counts: it names one, cigen can't read it, it isn't text, or it runs
+   a script by a path cigen can't see (`env_files::Scan::trail`, `Left::env_file_trail`, #658). Each step's own leftovers are recorded
    apart (`Carried::left`), so a second writer is named too. When every writer it would
    name is trusted and the step is still refused, what refused it came from no recorded writer, so the step holds its
    own error too (`Walk::blamed`, #626). A local action whose steps run git after a hooks install is
