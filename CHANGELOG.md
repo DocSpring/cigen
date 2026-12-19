@@ -2,6 +2,31 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.0
+
+### Skipping
+
+- An action's name is matched in any case everywhere cigen recognises one, as GitHub resolves it
+  ([#475](https://github.com/DocSpring/cigen/issues/475)). Restores, checkouts and uploads already were (#668). Now
+  `Actions/Checkout` and `Actions/Cache` also count as quiet post steps after an unseen `docker pull`, so they no
+  longer make a later read always run.
+- On CircleCI, a step that starts with `source $BASH_ENV` (or `. "$BASH_ENV"`) no longer makes the job always run or
+  hash every file ([#918](https://github.com/DocSpring/cigen/issues/918)). Bash has read `$BASH_ENV` before the step's
+  first command, so the line changes nothing there. It counts only as the step's first command, alone on its line, in
+  a step that runs bash, and not after a trusted or non-strict step that writes to `$BASH_ENV`.
+- A cache or an artifact restored into the runner's temporary directory through a path relative to the workspace
+  (`path: ../../_temp/d`, or `${{ github.workspace }}/../../_temp/d`) now counts as a restore into temp. Before, a later
+  step that read from it could leave the job skipping when the restored files changed
+  ([#474](https://github.com/DocSpring/cigen/issues/474)). After such a restore, a word whose `..` climbs above its
+  step's directory (`cat ../../_temp/d/x`), or above a variable, makes cigen refuse the step as well.
+
+### Commands
+
+- `cigen generate` and `cigen validate` warn when a step makes its job hash every file in the project
+  ([#917](https://github.com/DocSpring/cigen/issues/917)). That happens with a trusted step that sources a script or
+  runs `eval`, or one that names the project's root. The warning (`step_hashes_every_file`) names the job, the step and
+  the reason, and counts the jobs that depend on it, since they rerun with it.
+
 ## 0.12.0
 
 ### Skipping
