@@ -271,6 +271,7 @@ impl Walk<'_> {
             self.docker_mounts(&tokens, &dirs);
             self.docker_runs(&tokens, errexit);
             self.docker_composes(&tokens, &dirs);
+            self.hook_runners(&tokens, &dirs);
         }
         if let Some(why) = self.node_packages(root, &starts.start, &here, &dirs, &packages.borrow())
         {

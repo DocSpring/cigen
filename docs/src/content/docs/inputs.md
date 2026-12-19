@@ -859,7 +859,12 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   Makefile that installs hooks (`sh tools/setup.sh`, `make setup`) isn't seen, as cigen doesn't read the commands in it
   (#529), nor is a third-party action that commits after an install (`git-auto-commit-action`), nor a tool that runs git
   itself (`semantic-release`, `standard-version`, `git-cz`, `gh repo sync`, `cargo release`), nor `cargo-husky`, which
-  installs hooks from a build script during `cargo test`: list the hook files in the job's `inputs` there. `npm version`
+  installs hooks from a build script during `cargo test`: list the hook files in the job's `inputs` there. A step that
+  runs the hooks itself (`pre-commit run`, `prek run`, `lefthook run`, however it's started) hashes the runner's config,
+  a `--config` file it names, and the project scripts its hooks run (unreleased, on main): a pre-commit `repo: local`
+  hook's `entry`, lefthook's `run` commands and its `.lefthook/` directory. The files lefthook's `extends:` names count
+  too. A lefthook `remotes:` entry fetches another repository's config, so the job always runs unless every remote's
+  `ref` is a full commit SHA. A remote pre-commit hook is pinned by the `rev` in its config. `npm version`
   and `yarn version` commit with hooks, so they count as git commands. git takes a long option abbreviated, so
   `--templ=` counts as `--template`, `ls-remote --exec` as `--upload-pack`, and each `git config` option is read against
   git's own list with the value it takes (`--comm get` is `--comment get`): one not on it is refused. A
