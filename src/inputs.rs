@@ -36,6 +36,7 @@ mod dir_pins;
 pub mod families;
 mod images;
 pub mod loaded;
+mod mise_env;
 mod named;
 pub mod narrow;
 mod packages;
@@ -66,6 +67,7 @@ pub use unplaced::{refusals, unplaced_directories, unplaced_instances};
 pub const TOOLCHAIN_PINS: &[&str] = &[
     ".go-version",
     ".java-version",
+    ".mise.local.toml",
     ".mise.toml",
     ".node-version",
     ".nvmrc",
@@ -73,6 +75,8 @@ pub const TOOLCHAIN_PINS: &[&str] = &[
     ".ruby-version",
     ".terraform-version",
     ".tool-versions",
+    "mise.local.toml",
+    "mise.lock",
     "mise.toml",
     "rust-toolchain",
     "rust-toolchain.toml",
@@ -274,7 +278,9 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     }
     for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
         // A narrowed job leaves out other families' toolchains from a file that pins any tool (#555).
-        if derived.narrowing.narrowed && families::SHARED_PINS.contains(pin) {
+        // `mise.lock` holds no pins to leave out: it's hashed whole (#569).
+        if derived.narrowing.narrowed && families::SHARED_PINS.contains(pin) && *pin != "mise.lock"
+        {
             let part = shared_pins::part(project_root, pin, &derived.narrowing, &texts)?;
             derived.config.extend(part);
             continue;
@@ -284,6 +290,31 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
         }
     }
     dir_pins::add(project_root, &step_dirs, &derived.narrowing, &mut files)?;
+    // What each mise config's `[env]` loads (#569), the root's whether or not the job narrows.
+    let mut loaded = mise_env::Loaded::default();
+    let configs: std::collections::BTreeSet<String> =
+        (mise_env::CONFIGS.iter().map(ToString::to_string))
+            .chain(
+                files
+                    .iter()
+                    .filter(|file| {
+                        let name = file.rsplit('/').next().unwrap_or(file);
+                        mise_env::CONFIGS.contains(&name)
+                    })
+                    .cloned(),
+            )
+            .collect();
+    for config in &configs {
+        mise_env::read(project_root, config, &mut loaded)?;
+    }
+    files.extend(loaded.files);
+    derived.patterns.extend(loaded.patterns);
+    derived.floating.extend(
+        loaded
+            .unplaced
+            .into_iter()
+            .map(crate::hashing::floating::FloatingPin::unhashable),
+    );
     // A checkout that sets `submodules` brings their files in, and each submodule's pin fixes
     // them (its own submodules too): moving a pin runs the job.
     if steps

@@ -17,7 +17,14 @@ pub struct Family {
 }
 
 /// Files that can pin any tool, in every job whatever it narrows to.
-pub const SHARED_PINS: &[&str] = &[".mise.toml", ".tool-versions", "mise.toml"];
+pub const SHARED_PINS: &[&str] = &[
+    ".mise.local.toml",
+    ".mise.toml",
+    ".tool-versions",
+    "mise.local.toml",
+    "mise.lock",
+    "mise.toml",
+];
 
 pub const FAMILIES: &[Family] = &[
     Family {

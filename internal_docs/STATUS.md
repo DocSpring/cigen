@@ -756,7 +756,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   toolchain narrowing and the after-checks scan; one input set twice in two cases makes the job unhashable where it
   matters, #668; mockci matches actions and inputs the same way),
   toolchain pins (also each one in a directory a step is placed in or a script's `cd` reaches, or between it and the
-  root, `inputs/dir_pins.rs`, `tests/working_directory_pins.rs`, #701), lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
+  root, `inputs/dir_pins.rs`, `tests/working_directory_pins.rs`, #701; `mise.local.toml`, `.mise.local.toml` and
+  `mise.lock` too, #569, the lock hashed whole even in a narrowed job; each mise config's `[env]` `_.file`, `_.source`
+  and `_.path` targets, placed from the config's directory or `{{config_root}}`, a `_.file` or `_.source` cigen can't
+  place making the hash a value used once, and a `_.path` outside the project left out as the machine's, `inputs/mise_env.rs`, `tests/mise_env_files.rs`), lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
   Files Rust compiles in (#554, `inputs/compiled_in.rs`, `hashing/hasher/compiled_in.rs`): after the declared inputs,

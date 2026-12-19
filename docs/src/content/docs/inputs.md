@@ -578,11 +578,17 @@ On top of the job's `inputs`, a job's hash covers:
 
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
-  `.mise.toml`, and `package.json`'s `packageManager`. The same files in a directory a step runs in count too, and so
+  `.mise.toml`, `mise.local.toml`, `.mise.local.toml`, `mise.lock`, and `package.json`'s `packageManager`. The same
+  files in a directory a step runs in count too, and so
   do those in each directory between it and the root. That covers a step's `working-directory`,
   an action's `working_directory` input, `defaults.run.working-directory` and each directory a script's `cd` reaches.
   mise and asdf read a version file from where they run upward, so `cd mobile && mise run test` runs what
-  `mobile/mise.toml` pins. `ruby/setup-ruby` reads the one in its `working-directory`.
+  `mobile/mise.toml` pins. `ruby/setup-ruby` reads the one in its `working-directory`. The files a mise config's
+  `[env]` loads count too (unreleased, on main): each `_.file`, each `_.source` script, and everything under each
+  `_.path` directory, placed from the config's directory or `{{config_root}}`. A `_.file` or `_.source` cigen can't
+  place there (an absolute path, `~`, a variable or another template) makes the job run every time. A `_.path`
+  directory outside the project (`{{env.HOME}}/.cargo/bin`) is part of the machine, like the image's tools, and isn't
+  hashed.
 - **Lockfiles** in the project root: `Cargo.lock`, `Gemfile.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`,
   `bun.lock`, `bun.lockb`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `composer.lock`, `go.sum`.
 - **Every `package.json`** in the project, tracked by git. `npm run test` runs whatever the `test` script says, and
@@ -1332,7 +1338,8 @@ A job with a `toolchains` list hashes the root lockfiles and pins of:
   root `package.json` scripts it runs. This is a plain text match, so a word in a comment counts too: it can only add a
   toolchain, never drop one, and it doesn't make up for a short list.
 
-`.tool-versions`, `mise.toml` and `.mise.toml` can pin any tool, so a job without the list hashes all of each. A job
+`.tool-versions` and the mise files (`mise.toml`, `.mise.toml`, their `.local` forms and `mise.lock`) can pin any
+tool, so a job without the list hashes all of each. A job
 with it leaves out the pins of other families' toolchains: a Rust job no longer reruns when
 `mise.toml` pins a newer Node, whether it's spelled `node`, `nodejs`, `asdf:mise-plugins/asdf-nodejs` or
 `aqua:nodejs/node`, unless its steps run a Node command. Every other pin still counts, since cigen can't tell what runs
