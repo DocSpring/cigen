@@ -46,11 +46,15 @@ impl Walk<'_> {
     }
 
     /// Notes that the step being read may write an environment file, for later steps and as
-    /// what this step leaves (`Carried::left`).
-    fn wrote_env_file(&self) {
+    /// what this step leaves (`Carried::left`), with the files the search went through to find
+    /// it (`trail`), which the error names (#658).
+    fn wrote_env_file(&self, trail: Option<String>) {
         let mut carried = self.outside_written.borrow_mut();
         carried.env_file = true;
         carried.left.env_file = true;
+        if carried.left.env_file_trail.is_none() {
+            carried.left.env_file_trail = trail;
+        }
     }
 
     /// Notes for later steps that `relative`, a word of a step's `script` placed in the project,
@@ -71,7 +75,7 @@ impl Walk<'_> {
         let mut scan = Scan::new(root, dirs.iter().map(String::as_str));
         let found = scan.file(relative);
         if scan.finish(found) {
-            self.wrote_env_file();
+            self.wrote_env_file(scan.trail());
         }
     }
 
@@ -90,7 +94,7 @@ impl Walk<'_> {
         let mut scan = Scan::new(root, dirs).only_reading(only_read);
         let found = scan.text(start, script, false);
         if scan.finish(found) {
-            self.wrote_env_file();
+            self.wrote_env_file(scan.trail());
         }
     }
 
@@ -108,7 +112,10 @@ impl Walk<'_> {
             ));
         }
         if writes {
-            self.wrote_env_file();
+            let trail = scan
+                .trail()
+                .unwrap_or_else(|| format!("a step of `./{relative}`"));
+            self.wrote_env_file(Some(trail));
         }
     }
 }

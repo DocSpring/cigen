@@ -22,6 +22,9 @@ pub(super) struct Facts {
     pub not_utf8: bool,
     /// It writes an environment file, or may (unreadable, or in a submodule).
     pub writes: bool,
+    /// cigen couldn't read it, or it's in a submodule: `writes` for what it can't see, which the
+    /// error says (#658).
+    pub unread: bool,
     /// It runs a script by a path, or moves into a directory, built from a value cigen can't
     /// see: a write in a file it names. Read through a task runner's files, that doesn't count
     /// (`scan.rs`).

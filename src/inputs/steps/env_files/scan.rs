@@ -57,6 +57,9 @@ pub(super) struct Scan<'r> {
     /// Files the step's own script only reads (#775): not followed from its text, though one a
     /// file it runs reaches still is.
     only_read: BTreeSet<String>,
+    /// How the last search that found a write got there: each file it went through, the last
+    /// with why it counts (#658).
+    trail: Vec<String>,
 }
 
 impl<'r> Scan<'r> {
@@ -79,6 +82,7 @@ impl<'r> Scan<'r> {
                 .unwrap_or_default(),
             moved: BTreeSet::new(),
             only_read: BTreeSet::new(),
+            trail: Vec::new(),
         }
     }
 
@@ -157,23 +161,41 @@ impl<'r> Scan<'r> {
         }
         let facts = self.facts(relative);
         self.moved.extend(facts.dirs.iter().cloned());
+        let mut leaf = |why: &str| {
+            self.trail = vec![format!("`{relative}`, which {why}")];
+            true
+        };
         if named && facts.not_utf8 {
-            return true;
+            return leaf("isn't text");
         }
         if mentioned {
-            return facts.writes;
+            return facts.writes && leaf("names one");
         }
         if let Some(found) = cache::known(self.root, &self.context, &key) {
-            return found;
+            return found && leaf("leads to one");
         }
-        let found = facts.writes
-            || (facts.computed && !through_runner)
+        let found = (facts.writes
+            && leaf(if facts.unread {
+                "cigen can't read"
+            } else {
+                "names one"
+            }))
+            || (facts.computed
+                && !through_runner
+                && leaf("runs a script by a path cigen can't see"))
             || (facts.next.iter()).any(|file| {
                 let mentioned = facts.mentioned.contains(file);
                 self.reached(file, false, through_runner, mentioned)
             })
             || (facts.runner_next.iter()).any(|file| self.reached(file, false, true, false));
         if found {
+            if self
+                .trail
+                .first()
+                .is_none_or(|first| !first.starts_with(&format!("`{relative}`")))
+            {
+                self.trail.insert(0, format!("`{relative}`"));
+            }
             cache::remember(self.root, &self.context, [&key], true);
         }
         found
@@ -188,6 +210,7 @@ impl<'r> Scan<'r> {
             if self.in_submodule(relative) {
                 return Facts {
                     writes: true,
+                    unread: true,
                     ..Facts::default()
                 };
             }
@@ -197,6 +220,7 @@ impl<'r> Scan<'r> {
                 Err(_) => {
                     return Facts {
                         writes: true,
+                        unread: true,
                         ..Facts::default()
                     };
                 }
@@ -263,6 +287,7 @@ impl<'r> Scan<'r> {
             Facts {
                 not_utf8,
                 writes: false,
+                unread: false,
                 computed,
                 next: next.into_iter().collect(),
                 mentioned: mentioned.into_iter().collect(),
@@ -270,6 +295,12 @@ impl<'r> Scan<'r> {
                 dirs: dirs.into_iter().collect(),
             }
         })
+    }
+
+    /// How the last search that found a write got there, as an error names it: `a.sh` → `b.sh`,
+    /// which names one (#658).
+    pub fn trail(&self) -> Option<String> {
+        (!self.trail.is_empty()).then(|| self.trail.join(" → "))
     }
 
     /// Records, when a search from here found no write, that none of the files it went
@@ -288,6 +319,7 @@ impl<'r> Scan<'r> {
         let text = &own_dirs_replaced(dir, text);
         let (moves, computed) = self.moves(dir, text, false, false);
         if computed {
+            self.trail = vec!["a move to a directory cigen can't see".to_string()];
             return true;
         }
         self.moved.extend(moves);
@@ -296,12 +328,13 @@ impl<'r> Scan<'r> {
             if !nested {
                 next.retain(|file| !scan.only_read.contains(file));
             }
-            computed
-                || (next.iter()).any(|file| {
-                    let mentioned = markdown(file) && !run.contains(file);
-                    scan.reached(file, false, false, mentioned)
-                })
-                || (runners.iter()).any(|file| scan.reached(file, false, true, false))
+            (computed && {
+                scan.trail = vec!["a script by a path cigen can't see".to_string()];
+                true
+            }) || (next.iter()).any(|file| {
+                let mentioned = markdown(file) && !run.contains(file);
+                scan.reached(file, false, false, mentioned)
+            }) || (runners.iter()).any(|file| scan.reached(file, false, true, false))
         })
     }
 }
