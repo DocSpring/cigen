@@ -242,3 +242,47 @@ fn the_substitutions_edges_are_read_exactly_or_stop_joining() {
     // Inside `"$( )"`, past a nested `( )`, a quote still opens a quote.
     unjoined("echo \"$( (cd a) && echo 'x \\\ny' )\"");
 }
+
+/// A move word inside a longer word, a URL or a path isn't a command (#941).
+#[test]
+fn a_move_word_inside_a_url_or_path_passes() {
+    for text in [
+        "echo https://example.com/my-cd-tool",
+        "ls build/my-cd-tool",
+        "echo /opt/source-files",
+        "echo /opt/source/files",
+        "sh tools/cd.sh",
+        "echo x.eval",
+        "ls build/call-sites",
+    ] {
+        assert!(!fires(text), "{text}");
+    }
+}
+
+/// Each character the shell may put before or after a command word still sets one apart
+/// (#941): the guard reads the raw text, before the grammar.
+#[test]
+fn each_boundary_of_a_move_word_still_counts() {
+    let before = [
+        "", " ", "\t", "\n", ";", "&", "|", "(", ")", "{", "}", "`", "!", "\"", "'", "=", "<", "/",
+    ];
+    for left in before {
+        let text = format!("x{left}cd tools");
+        let text = if left.is_empty() {
+            "cd tools".to_string()
+        } else {
+            text
+        };
+        assert!(MOVE_WORD.is_match(&text), "before: {text:?}");
+    }
+    let after = [
+        "", " ", "\t", "\n", ";", "&", "|", ")", "}", "`", "\"", "'", "<", ">", "(",
+    ];
+    for right in after {
+        let text = format!("x; cd{right}");
+        assert!(MOVE_WORD.is_match(&text), "after: {text:?}");
+    }
+    for word in ["x-cd tools", "x.cd tools", "x; cd-x", "x; cd.x", "x; cd/x"] {
+        assert!(!MOVE_WORD.is_match(word), "{word:?}");
+    }
+}

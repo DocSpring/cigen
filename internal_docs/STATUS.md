@@ -2749,7 +2749,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    reads it (continued lines joined, CircleCI's `\<<` as `<<` and a template such as `<< parameters.x >>` as a variable;
    `src/inputs/paths/guard.rs`). `guard::lines_joined` follows single and double quotes, comments and `$( )` and
    backticks (#794), and stops joining at an ANSI-C quote, a `${…}` with a quote, escape or expansion inside, a
-   here-doc, a `case` inside `$( )` or an open quote. The grammar is an allow-list: plain commands and literal words,
+   here-doc, a `case` inside `$( )` or an open quote. Before the grammar, `guard::MOVE_WORD` refuses a move word (`cd`,
+   `source`, `eval`, `call` and the rest) only where the shell may read it as a whole command word: after the start, a
+   blank, an operator, a bracket, a quote, `=`, `<` or `/`, and before the end, a blank, an operator, a closing
+   bracket, a quote, a redirection or `(`. A `-` or `.` on either side, or a `/` after it, makes it part of a longer
+   word (`my-cd-tool`, `cd.sh`, `/opt/source/x`), #941. The grammar is an allow-list: plain commands and literal words,
    single quotes (under bash and sh), double quotes with POSIX escapes, `$NAME`, `$( )` and read-only defaults
    (`${NAME:-word}`) in arguments, lists, pipes, `!` before a command that doesn't move or set an option (where a
    command starts, or after
