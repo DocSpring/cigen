@@ -31,6 +31,35 @@ pub(super) fn entry(dir: &Path, rel: &Path) -> Result<Entry> {
     Ok(listing.entry(&path))
 }
 
+/// The files in the listing of the repository `dir` is in, under `dir`, whose path from `dir`
+/// `keep` accepts, as paths from `dir`: tracked, or untracked and not ignored. None outside a
+/// git repository. No git command runs inside a snapshot, and no directory is listed, so a
+/// file name git can't print as UTF-8 elsewhere in the tree doesn't matter.
+pub fn files_matching(dir: &Path, keep: impl Fn(&str) -> bool) -> Result<Option<Vec<String>>> {
+    let Some(top) = repository_top(dir)? else {
+        return Ok(None);
+    };
+    let Some(base) = std::fs::canonicalize(dir)
+        .ok()
+        .and_then(|dir| normalised(dir.strip_prefix(&top).ok()?))
+    else {
+        return Ok(None);
+    };
+    let listing = crate::pathspec::snapshot_listing(&top, || read(&top))?;
+    let prefix = if base.is_empty() {
+        String::new()
+    } else {
+        format!("{base}/")
+    };
+    let found = (listing.tracked.keys())
+        .chain(listing.untracked.iter().filter(|path| !path.ends_with('/')))
+        .filter_map(|path| path.strip_prefix(&prefix))
+        .filter(|path| keep(path))
+        .map(str::to_string)
+        .collect::<BTreeSet<_>>();
+    Ok(Some(found.into_iter().collect()))
+}
+
 impl Listing {
     fn entry(&self, path: &str) -> Entry {
         if path.is_empty() {

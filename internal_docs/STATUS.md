@@ -765,7 +765,15 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   root, `inputs/dir_pins.rs`, `tests/working_directory_pins.rs`, #701; `mise.local.toml`, `.mise.local.toml` and
   `mise.lock` too, #569, the lock hashed whole even in a narrowed job; each mise config's `[env]` `_.file`, `_.source`
   and `_.path` targets, placed from the config's directory or `{{config_root}}`, a `_.file` or `_.source` cigen can't
-  place making the hash a value used once, and a `_.path` outside the project left out as the machine's, `inputs/mise_env.rs`, `tests/mise_env_files.rs`), lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
+  place making the hash a value used once, and a `_.path` outside the project left out as the machine's, `inputs/mise_env.rs`, `tests/mise_env_files.rs`;
+  every other config mise reads in the root and in each of those directories, hashed whole: `.miserc.toml`, every
+  environment's `mise.<env>.toml` (`MISE_ENV` isn't resolved), `.config/mise/`, `.config/mise.toml`, `mise/`,
+  `.mise/` and their `conf.d/`, with a mise monorepo task's `//dir:task` directory counted as a step's and `//...`
+  counting every mise config, `mise -C dir`/`--cd dir` adding `dir` from the root and from each step directory (a
+  glob, variable, `~`, absolute or climbing `dir` counting every config), and the five `MISE_CONFIG_FILE`-like
+  settings (job or step `env:`, or `NAME=<literal>` in a step's text) adding the configs they name in the project, any
+  other value or mention making the hash a value used once (#934 review), `inputs/mise_configs.rs`,
+  `tests/mise_config_locations.rs`), lockfiles and `package.json` `packageManager`, every tracked `package.json` (its
   scripts are what `npm run` runs; `src/inputs/packages.rs`), plus each module's resolved parameters, its steps for
   every provider the config names, and the files it contributes. Each rule includes too much rather than too little.
   Files Rust compiles in (#554, `inputs/compiled_in.rs`, `hashing/hasher/compiled_in.rs`): after the declared inputs,

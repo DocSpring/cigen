@@ -583,7 +583,15 @@ On top of the job's `inputs`, a job's hash covers:
   do those in each directory between it and the root. That covers a step's `working-directory`,
   an action's `working_directory` input, `defaults.run.working-directory` and each directory a script's `cd` reaches.
   mise and asdf read a version file from where they run upward, so `cd mobile && mise run test` runs what
-  `mobile/mise.toml` pins. `ruby/setup-ruby` reads the one in its `working-directory`. The files a mise config's
+  `mobile/mise.toml` pins. `ruby/setup-ruby` reads the one in its `working-directory`. Every other config mise reads
+  in those directories counts too (unreleased, on main): `.miserc.toml`, each environment's `mise.<env>.toml` (cigen
+  doesn't work out which `MISE_ENV` a step sets), and the configs under `.config/mise/`, `.config/`, `mise/` and
+  `.mise/`, `conf.d/` included. A mise monorepo task (`mise //server:install`, `mise run //server:test`) reads
+  `server`'s configs and pins, so that directory counts as if a step ran there, and so does `mise -C server` (or
+  `--cd`, from where the step runs); `//...:task`, or a `-C` directory cigen can't place, counts every mise config in
+  the project. A config that `MISE_CONFIG_FILE`, `MISE_CONFIG_DIR`, `MISE_DEFAULT_CONFIG_FILENAME`,
+  `MISE_OVERRIDE_CONFIG_FILENAMES` or `MISE_OVERRIDE_TOOL_VERSIONS_FILENAMES` names counts too, set in the job's or a
+  step's `env:` or the step's text. One cigen can't place in the project makes the job run every time. The files a mise config's
   `[env]` loads count too (unreleased, on main): each `_.file`, each `_.source` script, and everything under each
   `_.path` directory, placed from the config's directory or `{{config_root}}` (a `_.path` of `.` at the root counts
   every file). A `_.file` or `_.source` cigen can't

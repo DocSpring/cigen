@@ -36,6 +36,7 @@ mod dir_pins;
 pub mod families;
 mod images;
 pub mod loaded;
+mod mise_configs;
 mod mise_env;
 mod named;
 pub mod narrow;
@@ -289,11 +290,50 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
             files.insert((*pin).to_string());
         }
     }
-    dir_pins::add(project_root, &step_dirs, &derived.narrowing, &mut files)?;
+    // A mise monorepo task (`mise //server:install`) reads `server`'s configs from the root, as
+    // a step placed there would (#569); `//...` reaches every directory.
+    let tasks = mise_configs::task_dirs(&texts);
+    let mut pin_dirs = step_dirs.clone();
+    if let Some(tasks) = &tasks {
+        pin_dirs.extend(tasks.from_root.iter().cloned());
+        // `mise -C dir` reads `dir` from where the step runs: the root, or a step's directory.
+        for dir in &tasks.from_step {
+            pin_dirs.insert(dir.clone());
+            pin_dirs.extend(
+                (step_dirs.iter())
+                    .map(|step| step.trim_matches('/').trim_start_matches("./"))
+                    .filter(|step| !step.is_empty() && *step != ".")
+                    .map(|step| format!("{step}/{dir}")),
+            );
+        }
+    }
+    dir_pins::add(project_root, &pin_dirs, &derived.narrowing, &mut files)?;
+    // Every other config mise reads in those directories and the root (#569): `.miserc.toml`,
+    // each `MISE_ENV`'s, and those under `.config/`, `mise/` and `.mise/`. The root's shared
+    // pins stay narrowed above.
+    let mut config_dirs = dir_pins::ancestors(&pin_dirs);
+    config_dirs.insert(String::new());
+    let mut mise_configs = match tasks {
+        None => mise_configs::configs(project_root, None)?,
+        Some(_) => mise_configs::configs(project_root, Some(&config_dirs))?,
+    };
+    // What `MISE_CONFIG_FILE` and the like send mise to (#934).
+    let settings = mise_configs::settings(project_root, &job.env, &steps, &texts, &config_dirs)?;
+    mise_configs.extend(settings.files);
+    derived.patterns.extend(settings.patterns);
+    derived.floating.extend(
+        (settings.unplaced.into_iter()).map(crate::hashing::floating::FloatingPin::unhashable),
+    );
+    files.extend(
+        (mise_configs.iter())
+            .filter(|config| !families::SHARED_PINS.contains(&config.as_str()))
+            .cloned(),
+    );
     // What each mise config's `[env]` loads (#569), the root's whether or not the job narrows.
     let mut loaded = mise_env::Loaded::default();
     let configs: std::collections::BTreeSet<String> =
         (mise_env::CONFIGS.iter().map(ToString::to_string))
+            .chain(mise_configs.iter().cloned())
             .chain(
                 files
                     .iter()
