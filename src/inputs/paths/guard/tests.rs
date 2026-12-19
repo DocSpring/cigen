@@ -265,6 +265,7 @@ fn a_move_word_inside_a_url_or_path_passes() {
 fn each_boundary_of_a_move_word_still_counts() {
     let before = [
         "", " ", "\t", "\n", ";", "&", "|", "(", ")", "{", "}", "`", "!", "\"", "'", "=", "<", "/",
+        "\\", ",",
     ];
     for left in before {
         let text = format!("x{left}cd tools");
@@ -276,11 +277,15 @@ fn each_boundary_of_a_move_word_still_counts() {
         assert!(MOVE_WORD.is_match(&text), "before: {text:?}");
     }
     let after = [
-        "", " ", "\t", "\n", ";", "&", "|", ")", "}", "`", "\"", "'", "<", ">", "(",
+        "", " ", "\t", "\n", ";", "&", "|", ")", "}", "`", "\"", "'", "<", ">", "(", "\\", ",", "{",
     ];
     for right in after {
         let text = format!("x; cd{right}");
         assert!(MOVE_WORD.is_match(&text), "after: {text:?}");
+    }
+    // Through the whole guard: an alias skipped, a continued line, brace expansion.
+    for text in ["x;\\cd tools", "cd\\\n  tools", "{,cd} tools", "{cd,x}"] {
+        assert!(fires(text), "{text:?}");
     }
     for word in ["x-cd tools", "x.cd tools", "x; cd-x", "x; cd.x", "x; cd/x"] {
         assert!(!MOVE_WORD.is_match(word), "{word:?}");

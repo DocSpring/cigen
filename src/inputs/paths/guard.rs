@@ -191,16 +191,18 @@ pub(in crate::inputs) fn templates_restored(text: &str, message: &str) -> String
 
 /// A word that changes directory, or runs text as a script in this shell, where the shell may
 /// read it as a whole command word (#941). Before it: the start, a blank, an operator or
-/// grouping character, a quote, `=` or `<`, or a `/` (`x/cd` runs a program by that name).
-/// After it: the end, a blank, an operator, a closing bracket, a quote, a redirection
-/// (`cd>/dev/null`), or `(` (PowerShell's `iex(…)`). A `-` or `.` on either side makes it part
-/// of a longer word (`my-cd-tool`, `cd.sh`), and so does a `/` after it (`/opt/source/x`).
+/// grouping character, a quote, `=` or `<`, a `/` (`x/cd` runs a program by that name), a
+/// backslash (`\cd` skips aliases) or a comma (`{,cd}`). After it: the end, a blank, an
+/// operator, a closing bracket, a quote, a redirection (`cd>/dev/null`), `(` (PowerShell's
+/// `iex(…)`), a backslash (a continued line), or a comma or `{` (brace expansion, `{cd,x}`). A
+/// `-` or `.` on either side makes it part of a longer word (`my-cd-tool`, `cd.sh`), and so
+/// does a `/` after it (`/opt/source/x`).
 static MOVE_WORD: Lazy<Regex> = Lazy::new(|| {
     Regex::new(concat!(
-        r#"(?i)(?:^|[\s;&|(){}`!"'=</])"#,
+        r#"(?i)(?:^|[\s;&|(){}`!"'=</\\,])"#,
         r"(?:cd|pushd|popd|chdir|sl|set-location|push-location|pop-location|setcurrentdirectory",
         r"|eval|source|iex|invoke-expression|call)",
-        r#"(?:$|[\s;&|)}`"'<>(])"#,
+        r#"(?:$|[\s;&|)}`"'<>(\\,{])"#,
     ))
     .expect("a valid regex")
 });
