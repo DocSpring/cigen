@@ -924,8 +924,10 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   parent (`$RUNNER_WORKSPACE/x`, `${{ runner.workspace }}/x` or `$(dirname "$GITHUB_WORKSPACE")/x`), `$(realpath ..)`
   at the root, and a download into the step's directory after a `cd` above the root (`cd .. && curl -o x URL`). So
   does a download into the step's directory, with `-o`, `>` or `tee`, after a `cd` to the home directory (`cd ~`,
-  `cd $HOME` or a bare `cd`) or to an absolute path that isn't a temporary directory (`cd /etc`), or in a
+  `cd $HOME` or a bare `cd`) or to an absolute path that isn't a temporary directory (`cd /etc`, `cd /tmp/../etc`), or in a
   `working-directory` or `defaults.run.working-directory` outside the project (`..`, `${{ runner.workspace }}`). A
+  `cd` to a variable cigen can't see (`cd "$RUNNER_TOOL_CACHE"`) counts as leaving the project, and so does a later
+  `cd` out of a temporary directory (`cd /tmp && cd .. && curl -o x URL`) (unreleased, on main). A
   package runner that fetches a package at whatever version the registry has makes the job always run too: `pnpm dlx`, `pnpx`, `yarn dlx`, `uvx`, `uv tool run` and `pipx run` of a package without
   an exact version (`create-vite@5.5.2`, `ruff==0.6.9` and `ruff@0.6.9` are exact; `@latest`, `^1` and a bare name
   aren't), a `uv run --with` of one, and `npx`, `npm exec`, `npm x`, `bunx` and `bun x` of one that

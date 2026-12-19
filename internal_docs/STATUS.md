@@ -3108,7 +3108,12 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    directory (`~/test.log`, `targets::home_data`); build output to a
    path built from a value (`go build -o "$OUT/x"`) is #616. In a job that runs in a container on GitHub
    (`Job::runs_in_github_container`), `/__w/_temp` is `RUNNER_TEMP` and passes as a temporary directory
-   (`Rules::temporary`).
+   (`Rules::temporary`). A download after a `cd` that leaves the project is outside it (#746): `..` in an absolute
+   path is resolved first (`/tmp/../etc`), a `cd` to a variable cigen can't see counts as leaving
+   (`Rules::cd_leaves_project`), and past a first `cd` the walk can't follow, each later one is checked from there
+   (`Rules::cd_from_unknown_leaves`: `cd /tmp && cd ..` is `/`; a relative path that doesn't climb stays; `popd` or
+   `cd -` ends the check), #757. A `cd` to a path built from a variable or an expression (`cd "${X}/bin"`) is refused
+   by the strict reader before the walk, so with `strict_inputs: false` a download after it is still set aside.
    A package runner that fetches a package at whatever version the registry has is refused as `PackageDownload` (#715,
    `strict/writers/runners.rs`, from `record_writer`, so a wrapper's words count too): `pnpm dlx`, `pnpx`, `yarn dlx`,
    `uvx`, `uv tool run` and `pipx run` of a package with no exact version (three numbers for node, `==` or `@` for

@@ -72,17 +72,47 @@ impl Walk<'_> {
     /// URL`, `cd ~`, `cd /etc`), as outside it: the walk stops there, and setting the step aside
     /// would hide it (#738's review, #746). `climbs` holds only the entries of commands not yet
     /// reached.
+    ///
+    /// When that `cd` stays in a temporary directory (`cd /tmp`), each later one in `later` (the
+    /// moves after it, from `index`) is checked as well: from there `cd ..` is `/`, and a
+    /// download after it lands outside the project too (#757).
     pub(super) fn downloads_after_cd(
         &mut self,
         dir: &str,
         step: &Move,
         climbs: &[(usize, Placed)],
+        later: &[Move],
+        index: usize,
     ) {
         let (Move::Cd(target) | Move::Push(target)) = step else {
             return;
         };
-        if self.rules.leaves_project(dir, target) {
+        if self.rules.cd_leaves_project(dir, target) {
             self.downloads_outside(climbs, &format!("after a `cd` to {}", quoted(target)));
+            return;
+        }
+        for (offset, step) in later.iter().enumerate() {
+            match step {
+                Move::Cd(next) | Move::Push(next) => {
+                    if self.rules.cd_from_unknown_leaves(next) {
+                        let at = index + 1 + offset;
+                        let after: Vec<(usize, Placed)> = (climbs.iter())
+                            .filter(|(command, _)| *command > at)
+                            .cloned()
+                            .collect();
+                        let why = format!(
+                            "after a `cd` to {}, then to {}",
+                            quoted(target),
+                            quoted(next)
+                        );
+                        self.downloads_outside(&after, &why);
+                        return;
+                    }
+                }
+                // `popd` or `cd -` goes back where cigen can't tell: most often the project.
+                Move::Pop | Move::Back => return,
+                _ => {}
+            }
         }
     }
 
