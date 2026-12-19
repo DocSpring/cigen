@@ -3117,8 +3117,11 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    `.pre-commit-config.yaml` or `.yml`, lefthook's `lefthook` and `lefthook-local` files in each format with or without
    a leading dot, and a `-c`/`--config` file from where the step may be. The project files its hooks run join too: each
    word of a pre-commit `repo: local` hook's `entry` and of every lefthook `run` that names a project file. lefthook's
-   `.lefthook/` and `.lefthook-local/` script directories join as patterns. A remote pre-commit hook is pinned by its
-   `rev` in the config (`tests/hook_runner_configs.rs`).
+   `.lefthook/` and `.lefthook-local/` script directories join as patterns. lefthook's `extends:` files join and are
+   read in turn, and a glob there joins as a pattern. An `extends:` path outside the project, a `remotes:` entry whose
+   `ref` isn't a full commit SHA (a tag, a branch, or none, which follows the default branch), and a lefthook config
+   cigen can't parse make the hash a value used once. A remote pre-commit hook is pinned by its `rev` in the config
+   (`tests/hook_runner_configs.rs`).
    A symbolic link's text is placed from the link's directory, or from both readings of a destination that may be a
    directory (`strict/writers/links.rs`); `ln -r` and hard links read theirs from the command's directory. Each placed
    text (`a/b/up/../outdir`) goes to the step walk's "`..` after a symbolic link" check with the step's words

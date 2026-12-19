@@ -110,3 +110,54 @@ fn a_job_that_runs_no_hook_runner_doesnt_hash_its_config() {
     };
     assert_eq!(hash("repos: []\n"), hash("repos: [] # edited\n"));
 }
+
+/// lefthook merges in what `extends:` names (#930 review): a file, a glob, or one that extends
+/// another in turn.
+#[test]
+fn a_config_lefthook_extends_is_an_input() {
+    let files = [
+        (
+            "lefthook.yml",
+            "extends:\n  - ./hooks/base.yml\n  - hooks/more/*.yml\n",
+        ),
+        ("hooks/base.yml", "extends: hooks/deeper.yml\n"),
+        ("hooks/deeper.yml", LEFTHOOK),
+        ("hooks/more/a.yml", "pre-push: {}\n"),
+        ("scripts/check.sh", "echo check\n"),
+    ];
+    for edited in [
+        "hooks/base.yml",
+        "hooks/deeper.yml",
+        "hooks/more/a.yml",
+        "scripts/check.sh",
+    ] {
+        editing_moves_the_hash("lefthook run pre-commit", &files, edited);
+    }
+}
+
+/// A config fetched at a ref that can move, an extended path outside the project, and a
+/// config cigen can't parse each make the job run every time.
+#[test]
+fn what_lefthook_may_fetch_makes_the_hash_used_once() {
+    let remote = "remotes:\n  - git_url: https://github.com/example/hooks\n";
+    let sha = "    ref: 0123456789abcdef0123456789abcdef01234567\n";
+    let hash = |lefthook: &str| {
+        let config = config("lefthook run pre-commit");
+        job_hash(&[
+            (".cigen/config.yml", config.as_str()),
+            ("src/lib.rs", "pub fn one() {}\n"),
+            ("lefthook.yml", lefthook),
+        ])
+    };
+    for moving in [
+        format!("{remote}    ref: v1\n"),
+        remote.to_string(),
+        "extends: ../elsewhere.yml\n".to_string(),
+        "extends:\n  - /etc/lefthook.yml\n".to_string(),
+        "pre-commit: [\n".to_string(),
+    ] {
+        assert_ne!(hash(&moving), hash(&moving), "{moving}");
+    }
+    let pinned = format!("{remote}{sha}");
+    assert_eq!(hash(&pinned), hash(&pinned), "a remote at a full SHA holds");
+}
