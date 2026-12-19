@@ -84,6 +84,20 @@ fn a_build_and_run_in_one_step_skips_for_a_file_neither_reads() {
     }
 }
 
+/// DocSpring's shape: a smoke test with no mounts, whose `--tmpfs` value holds commas and colons
+/// and isn't a mount of the project. Also `&&` between the build and the run.
+#[test]
+fn a_smoke_test_of_the_built_image_skips() {
+    let build = "HASH=\"${GITHUB_SHA}\"\ndocker build -t \"app:${HASH}\" -f app/Dockerfile .";
+    let run = "docker run --rm --read-only --tmpfs /tmp:rw,exec,size=512m --user 993:993 \\\n  \
+               --entrypoint app_smoke_test \"app:${HASH}\"\n";
+    for script in [format!("{build}\n{run}"), format!("{build} && {run}")] {
+        let repo = fixture(&script, &[]);
+        assert!(!reruns(&repo, "README.md"), "{script}");
+        assert!(reruns(&repo, "app/main.sh"), "{script}");
+    }
+}
+
 #[test]
 fn a_mounted_file_runs_the_job() {
     for run in [
@@ -116,6 +130,10 @@ fn a_strict_step_reads_the_build_and_refuses_a_tag_set_again() {
     let run = "docker run \"a:${H}\"\n";
     let repo = written(&format!("{BUILD}{run}"), "", &[]);
     assert_eq!(repo.try_generate(), Ok(()));
+    // Straight after the build's `&&` too.
+    let built_and_run = format!("{}&& {run}", BUILD.trim_end());
+    let repo = written(&built_and_run, "", &[]);
+    assert_eq!(repo.try_generate(), Ok(()), "{built_and_run}");
     for between in [
         "H=other\n",
         "read H < smoke/check.sh\n",
@@ -124,6 +142,25 @@ fn a_strict_step_reads_the_build_and_refuses_a_tag_set_again() {
         let repo = written(&format!("{BUILD}{between}{run}"), "", &[]);
         let refused = repo.try_generate().expect_err(between);
         assert!(refused.contains(UNSEEN_RUN), "{between}{refused}");
+    }
+    // The run may start an image the build didn't make (#935 review): a build in a subshell, in
+    // the background, under a condition or in a pipeline; a run in a subshell or a pipeline
+    // stage; and an image no build tagged.
+    for script in [
+        "(H=x; docker build -t \"a:$H\" -f app/Dockerfile .); docker run \"a:$H\"\n",
+        "docker build -t \"a:${H}\" -f app/Dockerfile . &\ndocker run \"a:${H}\"\n",
+        "if [ -n \"$CI\" ]; then docker build -t \"a:${H}\" -f app/Dockerfile .; fi\ndocker run \"a:${H}\"\n",
+        "docker build -t \"a:${H}\" -f app/Dockerfile . || true\ndocker run \"a:${H}\"\n",
+        "docker build -t \"a:${H}\" -f app/Dockerfile . | tee build.log\ndocker run \"a:${H}\"\n",
+        "docker build -t \"a:${H}\" -f app/Dockerfile .\n(H=x; docker run \"a:${H}\")\n",
+        "docker build -t \"a:${H}\" -f app/Dockerfile .\n(docker run \"a:${H}\")\n",
+        "docker build -t \"a:${H}\" -f app/Dockerfile .\ndocker run \"a:${H}\" | tee run.log\n",
+        "docker build -t \"a:${H}\" -f app/Dockerfile .\necho \"$(docker run \"a:${H}\")\"\n",
+        "docker build -t \"a:${H}\" -f app/Dockerfile .\ndocker run \"b:${H}\"\n",
+    ] {
+        let repo = written(script, "", &[]);
+        let refused = repo.try_generate().expect_err(script);
+        assert!(refused.contains(UNSEEN_RUN), "{script}{refused}");
     }
     // A step that may set variables its text doesn't show (allexport) reads no unseen tag.
     let repo = written(&format!("set -a\n{BUILD}{run}"), "", &[]);

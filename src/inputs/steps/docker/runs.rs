@@ -11,8 +11,10 @@
 //!
 //! A run of the image a `docker build` earlier in the same script tagged with the same words
 //! (`docker build -t "a:${H}" .` then `docker run "a:${H}"`, #933) runs that build's output,
-//! though cigen can't see the variable's value: nothing between them may set it
-//! ([`unseen_tag_holds`]), and the step sets no variable its text doesn't show.
+//! though cigen can't see the variable's value: the build surely ran first ([`Order`]: not in
+//! the background, a condition or a subshell), the run stands at the top level too, nothing
+//! between them may set the variable ([`unseen_tag_holds`]), and the step sets no variable its
+//! text doesn't show.
 //!
 //! The `FROM` of a Dockerfile a step builds is read in `dockerfile.rs`, and a compose file's
 //! `image:` entries in `compose`. Not read: an image a script the step runs starts (STATUS.md).
@@ -311,20 +313,24 @@ impl Walk<'_> {
         let mut unseen_built: Vec<(String, usize)> = Vec::new();
         let all_words: Vec<Vec<&str>> = listed.iter().map(|(_, words, _)| words.clone()).collect();
         let hidden_sets = super::command_values::may_set_variables(own, &self.step_text);
+        // Tags the build just before `&&` gave in such words: the next command alone may use them.
+        let mut unseen_next: Vec<String> = Vec::new();
         for (index, (before, words, after)) in listed.into_iter().enumerate() {
             let place = order.place(before, &words);
+            let unseen_just_built = std::mem::take(&mut unseen_next);
             let next_only = std::mem::take(&mut order.next_only);
             let next_tags = std::mem::take(&mut order.next_tags);
             let counted =
                 place.and_then(|_| order.counts(after, index == last, self.conditional == 0));
             if let Some(Build::Context { tags, .. }) = build_in(&words) {
-                if counted == Some(Counts::Job) && !hidden_sets {
-                    unseen_built.extend(
-                        (tags
-                            .iter()
-                            .filter(|tag| !is_literal(tag) && variables(tag).is_some()))
-                        .map(|tag| (tag.clone(), index)),
-                    );
+                let unseen =
+                    (tags.iter()).filter(|tag| !is_literal(tag) && variables(tag).is_some());
+                match counted {
+                    Some(Counts::Job) if !hidden_sets => {
+                        unseen_built.extend(unseen.map(|tag| (tag.clone(), index)));
+                    }
+                    Some(Counts::Next) if !hidden_sets => unseen_next.extend(unseen.cloned()),
+                    _ => {}
                 }
                 let built =
                     (tags.iter().filter(|tag| is_literal(tag))).filter_map(|tag| same_image(tag));
@@ -354,10 +360,20 @@ impl Walk<'_> {
             if let Some(found) = image_in(&words) {
                 let built =
                     |image: &str| self.built_images.contains(image) || next_only.contains(image);
+                // The run stands at the top level too, in the build's own shell: in `( )` or a
+                // pipeline stage another value may stand for the variable (#935 review).
+                // Straight after the build's `&&`, it needs only the build's own shell.
+                let in_shell = order.depth == 0 && order.case == 0 && !order.lost;
+                let after_build = before == Some("&&") && in_shell && !unseen_just_built.is_empty();
+                let run_on_top =
+                    (place.is_some() || after_build) && !matches!(after, Some("|" | "|&"));
                 let local = |reference: &str| {
-                    unseen_built.iter().any(|(tag, at)| {
-                        tag == reference && unseen_tag_holds(reference, &all_words[at + 1..index])
-                    })
+                    run_on_top
+                        && (unseen_just_built.iter().any(|tag| tag == reference)
+                            || unseen_built.iter().any(|(tag, at)| {
+                                tag == reference
+                                    && unseen_tag_holds(reference, &all_words[at + 1..index])
+                            }))
                 };
                 let found = match found {
                     RunImage::Reference(reference) if local(&reference) => Vec::new(),

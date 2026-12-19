@@ -697,7 +697,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `$( )` or `sh -c` is one that may not have run, chains follow through, and a later build or tag of the name replaces
   it) (`tests/step_image_digests.rs`); a run whose image is written in the same words as a tag a surely-run build in
   the same script gave, holding plain `$NAME`/`${NAME}` expansions cigen can't see, runs that build's output too, while
-  no command between them names one of those variables other than as an expansion (`runs::unseen_tag_holds`) and the
+  the run stands at the top level, or straight after the build's `&&` in its shell (not in `( )`, `$( )` or a
+  pipeline stage), no command between them names one of those variables other than as an expansion (`runs::unseen_tag_holds`) and the
   step sets no variable its text doesn't show (`may_set_variables`); the strict grammar takes any quoted word as a
   run's image and leaves it to this reader (`strict/proven.rs` `image_reference`, #933,
   `tests/docker_run_after_build.rs`); each image a step's Docker build pulls (`FROM`, `COPY --from`, `RUN --mount`
