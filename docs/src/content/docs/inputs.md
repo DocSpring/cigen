@@ -585,7 +585,8 @@ On top of the job's `inputs`, a job's hash covers:
   mise and asdf read a version file from where they run upward, so `cd mobile && mise run test` runs what
   `mobile/mise.toml` pins. `ruby/setup-ruby` reads the one in its `working-directory`. The files a mise config's
   `[env]` loads count too (unreleased, on main): each `_.file`, each `_.source` script, and everything under each
-  `_.path` directory, placed from the config's directory or `{{config_root}}`. A `_.file` or `_.source` cigen can't
+  `_.path` directory, placed from the config's directory or `{{config_root}}` (a `_.path` of `.` at the root counts
+  every file). A `_.file` or `_.source` cigen can't
   place there (an absolute path, `~`, a variable or another template) makes the job run every time. A `_.path`
   directory outside the project (`{{env.HOME}}/.cargo/bin`) is part of the machine, like the image's tools, and isn't
   hashed.

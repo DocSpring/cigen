@@ -50,6 +50,12 @@ pub(super) fn read(project_root: &Path, config: &str, loaded: &mut Loaded) -> Re
         for (key, is_dir) in [("file", false), ("source", false), ("path", true)] {
             for path in paths(directives.get(key)) {
                 match placed(dir, &path) {
+                    // The config's own directory at the root: the whole project.
+                    Some(placed) if placed.is_empty() => {
+                        if is_dir {
+                            loaded.patterns.insert("**".to_string());
+                        }
+                    }
                     Some(placed) => {
                         let tree = Path::new(&placed);
                         if is_dir && crate::tree::is_dir(project_root, tree)? {
@@ -83,10 +89,10 @@ fn paths(value: Option<&toml::Value>) -> Vec<String> {
     }
 }
 
-/// `path`, as mise reads it from a config in `dir`, from the project's root: None for one cigen
-/// can't place.
+/// `path`, as mise reads it from a config in `dir`, from the project's root (empty for the root
+/// itself): None for one cigen can't place.
 fn placed(dir: &str, path: &str) -> Option<String> {
-    let path = match path.strip_prefix("{{config_root}}") {
+    let path = match config_root(path) {
         Some(rest) => format!(".{rest}"),
         None => path.to_string(),
     };
@@ -103,7 +109,15 @@ fn placed(dir: &str, path: &str) -> Option<String> {
             part => parts.push(part),
         }
     }
-    (!parts.is_empty()).then(|| parts.join("/"))
+    Some(parts.join("/"))
+}
+
+/// What follows a leading `{{config_root}}`, with any spaces inside the braces (Tera allows
+/// `{{ config_root }}`).
+fn config_root(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix("{{")?.trim_start();
+    let rest = rest.strip_prefix("config_root")?.trim_start();
+    rest.strip_prefix("}}")
 }
 
 #[cfg(test)]
@@ -119,13 +133,23 @@ mod tests {
             Some("shared/env.sh")
         );
         assert_eq!(placed("", "{{config_root}}/bin").as_deref(), Some("bin"));
+        assert_eq!(placed("", "{{ config_root }}/bin").as_deref(), Some("bin"));
+        assert_eq!(
+            placed("web", "{{  config_root}}/bin").as_deref(),
+            Some("web/bin")
+        );
+        // The config's own directory.
+        for own in [".", "./", "{{config_root}}", "{{ config_root }}/"] {
+            assert_eq!(placed("", own).as_deref(), Some(""), "{own}");
+            assert_eq!(placed("web", own).as_deref(), Some("web"), "{own}");
+        }
         for unplaced in [
             "{{env.HOME}}/x",
             "$HOME/.env",
             "~/.env",
             "/etc/env",
             "../x",
-            ".",
+            "{{ config_rooty }}/x",
         ] {
             assert_eq!(placed("", unplaced), None, "{unplaced}");
         }

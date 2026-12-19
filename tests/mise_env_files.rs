@@ -104,3 +104,30 @@ fn a_path_outside_the_project_is_the_machines() {
         assert_ne!(hash(outside), hash(outside), "{outside}");
     }
 }
+
+/// `{{ config_root }}` with spaces, and the config's own directory, are inside the project
+/// (#932 review): a script there is an input.
+#[test]
+fn a_path_in_the_configs_own_directory_is_an_input() {
+    let config = config("");
+    let hash = |mise: &str, script: &str| {
+        job_hash(&[
+            (".cigen/config.yml", config.as_str()),
+            ("src/lib.rs", "pub fn one() {}\n"),
+            ("mise.toml", mise),
+            ("bin/tool", script),
+            (".env", script),
+        ])
+    };
+    for mise in [
+        "[env]\n_.path = '{{ config_root }}/bin'\n",
+        "[env]\n_.file = '{{ config_root }}/.env'\n",
+        "[env]\n_.path = '.'\n",
+        "[env]\n_.path = './'\n",
+        "[env]\n_.path = '{{config_root}}'\n",
+    ] {
+        let one = hash(mise, "one\n");
+        assert_eq!(one, hash(mise, "one\n"), "{mise}");
+        assert_ne!(one, hash(mise, "two\n"), "{mise}");
+    }
+}
