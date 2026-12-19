@@ -2,6 +2,30 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.2
+
+### Skipping
+
+- A step that builds an image and runs it, the tag holding a variable cigen can't see
+  (`docker build -t "app:${SHA}" .` then `docker run "app:${SHA}"`), is now read: the run counts as the build's
+  ([#933](https://github.com/DocSpring/cigen/issues/933)). Before, a trusted step stopped being read there, and the
+  build's `.` made the job hash every file. A variable set again between the build and the run is still refused.
+- A step that runs `pre-commit run` or `lefthook run` now hashes the runner's config and the project scripts its hooks
+  run ([#544](https://github.com/DocSpring/cigen/issues/544)). Before, editing `.pre-commit-config.yaml`,
+  `lefthook.yml`, a file its `extends:` names or a local hook's script left the job skipping. A lefthook `remotes:`
+  entry that isn't pinned to a commit makes the job run every time.
+- Jobs now hash every config mise reads: `.miserc.toml`, each environment's `mise.<env>.toml`, and those under
+  `.config/mise/`, `.config/`, `mise/` and `.mise/`, `conf.d/` included
+  ([#569](https://github.com/DocSpring/cigen/issues/569)). A mise monorepo task (`mise //server:install`) counts
+  `server`'s configs and pins as if a step ran there, and so does `mise -C server`. A config that `MISE_CONFIG_FILE`
+  or another of mise's config settings names counts too; one cigen can't place in the project makes the job run every
+  time.
+- Jobs now hash `mise.lock`, `mise.local.toml` and `.mise.local.toml`, and the files a mise config's `[env]` loads
+  (`_.file`, `_.source` and the directories `_.path` adds), wherever the config is
+  ([#569](https://github.com/DocSpring/cigen/issues/569)). Before, editing one of them left the job skipping. A `_.file`
+  or `_.source` cigen can't place in the project makes the job run every time; a `_.path` directory outside it is part
+  of the machine and isn't hashed.
+
 ## 0.13.1
 
 ### Skipping

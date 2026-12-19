@@ -25,16 +25,16 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        bb398970e2126ee1fa29a313c57dc113f0e854e1f0b3101aaf44e1d2b5110ddd  .github/cigen/skip-start/action.yml
+        42402d52db7ee61b6c02de3ea34368bcdd83505bbba379001b5d89898fe921f1  .github/cigen/skip-start/action.yml
         E
       shell: bash
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: api
-        digest: 6b02f2e3c17e7fd410fbff7eacaa4189987f771bc325359097a58874eb638ecf
+        digest: 8998cf0e9d378cef5e1db02a4e32c883797856402b5725ee8440cfdac18bf415
         hash-args: --job api --base-dir . --modules-digest 7a1f5d3ff810a513 --definition-digest d8922b9dd41a2ad2 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.13.1
+        cigen-version: 0.13.2
     - name: Set up Python
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
@@ -92,16 +92,16 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        bb398970e2126ee1fa29a313c57dc113f0e854e1f0b3101aaf44e1d2b5110ddd  .github/cigen/skip-start/action.yml
+        42402d52db7ee61b6c02de3ea34368bcdd83505bbba379001b5d89898fe921f1  .github/cigen/skip-start/action.yml
         E
       shell: bash
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: test
-        digest: 6b02f2e3c17e7fd410fbff7eacaa4189987f771bc325359097a58874eb638ecf
+        digest: 8998cf0e9d378cef5e1db02a4e32c883797856402b5725ee8440cfdac18bf415
         hash-args: --job test --base-dir . --modules-digest 84c767cea4532cf5 --definition-digest d4dfe69b23ec8ce8 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.13.1
+        cigen-version: 0.13.2
     - name: Set up Python
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
