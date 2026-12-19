@@ -3890,11 +3890,13 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     release. Generating every config with one cigen release avoids it (#628).
 68. **A remote composite action's steps are only checked for downloads.** A local composite action's `run:` steps go
     through the strict reader like the job's own (#722). An action from another repository is hashed by its commit,
-    and its `sh` and `bash` steps are checked only for a download piped into a shell or interpreter, an unlisted
-    download, or a package runner at the registry's current version (#926, `refusals::download_run`, called from
-    `action_images::composite`). Any of those makes the job run every time. Other run-time downloads (`curl -o` then
-    run, a `version: latest` input the caller passes, a JavaScript action's own fetch) still change what the job runs
-    at the same hash. Such an action needs a pinned `version:` input, a reason in `trust_inputs`, or vendoring as a
+    and its `sh` and `bash` steps are checked only for a download piped into a shell or interpreter or run by the
+    name it was written to (`fetched_runs`), an unlisted download, or a package runner at the registry's current
+    version (#926, `refusals::download_run`, called from `action_images::composite`). `${{ inputs.X }}` takes the
+    caller's literal `with:` value or the input's literal default, and counts as pinned unless it's `latest`, `*`,
+    `stable` or empty (`action_images::inputs`). Any of those makes the job run every time. Other run-time downloads
+    (a file run by another name, an environment variable naming a version, a JavaScript action's own fetch) still
+    change what the job runs at the same hash. Such an action needs a pinned `version:` input, a reason in `trust_inputs`, or vendoring as a
     local action.
 69. **An exact package pin doesn't fix the package's own dependencies.** `npx prettier@3.3.3`, `pnpm dlx
 create-vite@5.5.2` and `uvx ruff@0.6.9` read as pinned (#715), but the runner resolves the package's dependencies

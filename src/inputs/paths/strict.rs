@@ -16,6 +16,7 @@ mod counters;
 mod env_files;
 mod expansions;
 mod exports;
+mod fetched_runs;
 mod git;
 mod hints;
 mod hooks;

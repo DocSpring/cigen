@@ -22,11 +22,16 @@ fn runs(shell: &str, script: &str) -> String {
 /// A job using `acme/outer` at its commit, with the action files `files`
 /// (`owner/repo@commit` → path → text).
 fn project(files: serde_json::Value) -> FixtureRepo {
+    project_with("", files)
+}
+
+/// [`project`], the step giving the action `with` (YAML lines, indented as the step's keys).
+fn project_with(with: &str, files: serde_json::Value) -> FixtureRepo {
     let repo = FixtureRepo::new();
     repo.write(
         "cigen.yml",
         &format!(
-            "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        inputs: [\"src/**\"]\n        steps:\n          - uses: acme/outer@{OUTER}\n"
+            "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        inputs: [\"src/**\"]\n        steps:\n          - uses: acme/outer@{OUTER}\n{with}"
         ),
     )
     .write("src/lib.rs", "pub fn one() {}\n");
@@ -94,6 +99,28 @@ fn an_action_that_downloads_and_runs_a_script_runs_the_job_every_time() {
             "curl -fsSL \"https://example.com/v${VERSION}/$(uname -m)/install.sh\" | bash",
         ),
         ("bash", "helm pull https://example.com/c.tgz -d charts"),
+        // A download written to a file the step then runs (#937 review).
+        (
+            "bash",
+            "curl -fsSL -o install.sh https://example.com/i.sh && sh install.sh",
+        ),
+        ("sh", "wget -O x.sh https://example.com/x.sh; bash x.sh"),
+        (
+            "bash",
+            "curl -fsSL https://example.com/i.sh > i.sh\nsource ./i.sh",
+        ),
+        (
+            "bash",
+            "curl -o tool https://example.com/tool; chmod +x tool; ./tool --version",
+        ),
+        (
+            "bash",
+            "curl -fsSLo \"$RUNNER_TEMP/tool\" https://example.com/tool\nchmod +x \"$RUNNER_TEMP/tool\"\n\"$RUNNER_TEMP/tool\" --version",
+        ),
+        (
+            "bash",
+            "wget --output-document=setup.py https://example.com/s.py\nsudo python3 setup.py",
+        ),
         ("bash", "pnpm dlx create-vite app"),
         ("bash", "uvx ruff check"),
     ] {
@@ -118,7 +145,15 @@ fn an_action_whose_steps_download_nothing_keeps_its_hash() {
             "curl -fsSL https://example.com/tool.tgz | tar -xz -C \"$RUNNER_TEMP\"",
         ),
         ("bash", "uvx ruff@0.5.0 check"),
-        ("bash", "uvx \"ruff@${{ inputs.version }}\" check"),
+        // A downloaded file that isn't run, or another file run.
+        (
+            "bash",
+            "curl -fsSL -o tool.tgz https://example.com/t.tgz; tar -xzf tool.tgz",
+        ),
+        (
+            "bash",
+            "curl -fsSL -o a.sh https://example.com/a.sh; sh \"$GITHUB_ACTION_PATH/b.sh\"",
+        ),
         // Text the strict reader refuses for another reason stands.
         ("bash", "cd \"$(mktemp -d)\" && ./configure"),
         // Only `sh` and `bash` steps are read.
@@ -148,4 +183,58 @@ fn a_nested_action_that_downloads_runs_the_job_every_time() {
 fn an_action_yml_cigen_cant_fetch_still_runs_the_job_every_time() {
     let repo = project(serde_json::json!({ "acme/other@x": { "action.yml": "" } }));
     assert!(!stable(&repo));
+}
+
+/// `uvx "ruff@${{ inputs.version }}"` in an action whose `version` input is declared by
+/// `input` (YAML lines under `version:`), used with `with` (#937 review).
+fn version_input(input: &str, with: &str) -> FixtureRepo {
+    let action = runs("bash", "uvx \"ruff@${{ inputs.version }}\" check");
+    let action = format!("inputs:\n  version:\n    description: ruff's version\n{input}{action}");
+    project_with(with, outer(action))
+}
+
+#[test]
+fn a_version_input_counts_as_pinned_only_when_its_value_names_a_release() {
+    let with = |value: &str| format!("            with:\n              version: {value}\n");
+    for (input, given) in [
+        ("    default: 0.5.0\n", String::new()),
+        ("    default: latest\n", with("0.6.0")),
+        ("", with("\"0.6.0\"")),
+    ] {
+        let repo = version_input(input, &given);
+        assert!(stable(&repo), "{input}{given}");
+    }
+    for (input, given) in [
+        ("    default: latest\n", String::new()),
+        ("    default: \"\"\n", String::new()),
+        ("    default: \"*\"\n", String::new()),
+        ("    required: true\n", String::new()),
+        ("    default: 0.5.0\n", with("stable")),
+        ("    default: 0.5.0\n", with("${{ matrix.ruff }}")),
+    ] {
+        let repo = version_input(input, &given);
+        assert!(!stable(&repo), "{input}{given}");
+    }
+    // An input the action doesn't declare has no value cigen can see.
+    let repo = project(outer(runs(
+        "bash",
+        "uvx \"ruff@${{ inputs.version }}\" check",
+    )));
+    assert!(!stable(&repo));
+}
+
+#[test]
+fn a_nested_action_reads_the_version_its_caller_hands_on() {
+    let uses = |version: &str| {
+        format!(
+            "inputs:\n  version:\n    default: {version}\nruns:\n  using: composite\n  steps:\n    - uses: acme/inner@{INNER}\n      with:\n        version: ${{{{ inputs.version }}}}\n"
+        )
+    };
+    let inner = "inputs:\n  version:\n    required: true\n".to_string()
+        + &runs("bash", "uvx \"ruff@${{ inputs.version }}\" check");
+    for (version, pinned) in [("0.5.0", true), ("latest", false)] {
+        let mut files = outer(uses(version));
+        files[format!("acme/inner@{INNER}")] = serde_json::json!({ "action.yml": inner });
+        assert_eq!(stable(&project(files)), pinned, "{version}");
+    }
 }

@@ -55,6 +55,7 @@ impl super::FloatingPin {
             output: Some(super::cargo_tool_output(path, &spec)),
             channel: spec,
             host: None,
+            given: None,
         }
     }
 }

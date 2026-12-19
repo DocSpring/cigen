@@ -38,7 +38,7 @@ impl Parser<'_> {
 
 /// The shells and interpreters that run the text a pipe hands them (`curl … | sh`, `| sudo
 /// bash`, `| python3 -`): a download piped into one runs whatever the server sent (#926).
-const RUN_TEXT: [&str; 12] = [
+pub(super) const RUN_TEXT: [&str; 12] = [
     "sh", "bash", "dash", "zsh", "ksh", "fish", "python", "python3", "node", "perl", "ruby", "pwsh",
 ];
 

@@ -46,12 +46,20 @@ pub(crate) fn download_run(text: &str) -> Option<String> {
     let text = crate::inputs::paths::guard::normalize(&text, false);
     let rules = crate::inputs::paths::Rules::default();
     let moves = super::strict_moves_after(&text, false, &rules, &mut super::Carried::default());
-    match moves.as_slice() {
+    let refusal = match moves.as_slice() {
         [crate::inputs::paths::Move::Unreadable(entry)] => (refused(entry))
             .filter(|why| super::why::DOWNLOADS.contains(why))
             .map(|_| entry.clone()),
         _ => None,
-    }
+    };
+    // A download written to a file the step then runs (#937 review).
+    refusal.or_else(|| {
+        let (download, run) = super::fetched_runs::runs_fetched(&text)?;
+        Some(format!(
+            "{} (`{download}`, then `{run}`)",
+            super::why::Why::DownloadRuns.text()
+        ))
+    })
 }
 
 /// Whether an entry `strict_moves` gave is a step refused only for what an earlier step left

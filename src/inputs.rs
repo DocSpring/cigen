@@ -238,9 +238,9 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     derived
         .floating
         .extend(named.images.into_iter().map(FloatingPin::image));
-    derived
-        .floating
-        .extend(named.remote.into_iter().map(FloatingPin::action_images));
+    derived.floating.extend(
+        (named.remote.into_iter()).map(|(uses, given)| FloatingPin::action_images(uses, given)),
+    );
     // The images the steps start containers from, as the job's own image is (#807).
     derived
         .floating

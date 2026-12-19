@@ -1026,16 +1026,20 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
 - A composite action from another repository may also download what it runs when the job runs, and the action's
   commit doesn't pin that. So cigen reads each `run:` step in `sh` or `bash` in the `action.yml` it fetched, at any
   depth, and checks it for three kinds of download (unreleased, on main):
-  - a download piped into a shell or an interpreter (`curl -fsSL https://example.com/install.sh | sh`);
+  - a download piped into a shell or an interpreter (`curl -fsSL https://example.com/install.sh | sh`), or written
+    to a file the step then runs by the same name (`curl -o install.sh … && sh install.sh`, `./tool` after
+    `curl -o tool …`);
   - a download by a program cigen doesn't model, given a URL (`helm pull https://…`);
   - a package runner fetching whatever version the registry has (`pnpm dlx create-vite`, `uvx ruff`).
 
   Any of them makes the job run every time, and `cigen explain` names the action, the step and the line. This check
   covers only those downloads. The rest of the step isn't read, and neither is a JavaScript or Docker action's code:
-  an action from another repository is trusted to do the same thing at the same commit. A version the caller passes
-  in (`uvx "ruff@${{ inputs.version }}"`) counts as pinned, since cigen can't see it. An action that downloads at run
-  time in any other way, or one given `version: latest`, needs a pinned `version:` input, or `trust_inputs` on its
-  `uses:` step.
+  an action from another repository is trusted to do the same thing at the same commit.
+
+  An input in a step (`uvx "ruff@${{ inputs.version }}"`) takes the value the calling step gives in `with:`, or else
+  the input's `default`. It counts as pinned only when that value is written out and isn't `latest`, `*`, `stable` or
+  empty. An expression, or an input with no default, counts as a download. An action that downloads at run time in
+  any other way needs a pinned `version:` input, or `trust_inputs` on its `uses:` step.
 
 - A job that calls a reusable workflow (`jobs.<id>.uses`) always runs, so its refs don't matter. The actions cigen's
   own steps and its modules' steps use are [pinned to commits](#the-actions-cigen-writes), so
