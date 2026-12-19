@@ -15,6 +15,11 @@
 //! job-start check (`actions_moved`) asks again for them too. A nested `./path` runs from the
 //! caller's workspace, so cigen can't tie it to the action's commit: the job is unhashable, as
 //! it is for a cycle, nesting deeper than 10, or anything it can't fetch, read or resolve.
+//!
+//! A composite action's `run:` steps are checked for what they download at run time (#926): a
+//! download piped into a shell, a download by a program cigen doesn't model, or a package runner
+//! fetching the registry's current version makes the job unhashable too. Nothing else in those
+//! steps is read: the action is trusted to do the same at the same commit.
 
 use super::action::{commit_of, files, in_parallel, is_commit};
 use super::{Resolution, Source, fixed, image, unresolved};
@@ -275,6 +280,20 @@ fn walk(
     Ok(images(references))
 }
 
+/// What a composite action's step runs from a server with no pin of its own, for a `run:` in
+/// `sh` or `bash` (#926): the strict reader's refusal, when it's a download
+/// ([`crate::inputs::download_run`]). Only downloads count; the rest of the step stands.
+fn downloads(step: &serde_yaml::Value) -> Option<String> {
+    let run = step["run"].as_str()?;
+    let shell = step["shell"].as_str().unwrap_or("bash").trim();
+    let program = shell.split_whitespace().next().unwrap_or_default();
+    let program = program.rsplit('/').next().unwrap_or(program);
+    if !matches!(program, "bash" | "sh") {
+        return None;
+    }
+    crate::inputs::download_run(run)
+}
+
 /// What the steps of the composite action whose metadata is `file` in `repository` use: each
 /// action from another repository, with its commit and what it runs, and each `docker://` image.
 fn composite(
@@ -290,7 +309,14 @@ fn composite(
         ));
     };
     let mut parts = Vec::new();
-    for step in steps {
+    for (index, step) in steps.iter().enumerate() {
+        if let Some(entry) = downloads(step) {
+            let name = (step["name"].as_str()).map_or(String::new(), |name| format!(" (`{name}`)"));
+            return Err(format!(
+                "`{repository}/{file}` step {}{name} runs {entry}: a remote action is hashed by its commit, which doesn't pin what it downloads",
+                index + 1
+            ));
+        }
         let Some(uses) = step["uses"].as_str() else {
             continue;
         };

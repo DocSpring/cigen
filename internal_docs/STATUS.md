@@ -3888,11 +3888,14 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     overwrites the first's actions, and every skip job of the first config's workflows fails its digest check (it
     runs no steps and records no pass, so it never skips falsely) until that config is generated again with the same
     release. Generating every config with one cigen release avoids it (#628).
-68. **A remote composite action's steps aren't read.** A local composite action's `run:` steps go through the strict
-    reader like the job's own (#722), but an action from another repository is hashed by its commit alone. A step in
-    it that runs whatever a URL serves (`curl … | sh`), or fetches a package at the registry's newest version, can
-    change what the job runs while the hash stays the same. Until its steps are read too, give such an action's `uses:`
-    step a reason in `trust_inputs`, or vendor it as a local action.
+68. **A remote composite action's steps are only checked for downloads.** A local composite action's `run:` steps go
+    through the strict reader like the job's own (#722). An action from another repository is hashed by its commit,
+    and its `sh` and `bash` steps are checked only for a download piped into a shell or interpreter, an unlisted
+    download, or a package runner at the registry's current version (#926, `refusals::download_run`, called from
+    `action_images::composite`). Any of those makes the job run every time. Other run-time downloads (`curl -o` then
+    run, a `version: latest` input the caller passes, a JavaScript action's own fetch) still change what the job runs
+    at the same hash. Such an action needs a pinned `version:` input, a reason in `trust_inputs`, or vendoring as a
+    local action.
 69. **An exact package pin doesn't fix the package's own dependencies.** `npx prettier@3.3.3`, `pnpm dlx
 create-vite@5.5.2` and `uvx ruff@0.6.9` read as pinned (#715), but the runner resolves the package's dependencies
     when it fetches it. A dependency's version range (eslint 9.0.0 depends on `espree` by a caret range) can then pick

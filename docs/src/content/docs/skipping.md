@@ -1023,6 +1023,20 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   the job checks them again when it starts. A nested `./path` runs from the calling workflow's workspace, not the
   action's repository, so cigen can't tie it to the action's commit: such a job runs every time, as it does for a
   nested `uses:` with an expression, a cycle, or anything cigen can't fetch or resolve.
+- A composite action from another repository may also download what it runs when the job runs, and the action's
+  commit doesn't pin that. So cigen reads each `run:` step in `sh` or `bash` in the `action.yml` it fetched, at any
+  depth, and checks it for three kinds of download (unreleased, on main):
+  - a download piped into a shell or an interpreter (`curl -fsSL https://example.com/install.sh | sh`);
+  - a download by a program cigen doesn't model, given a URL (`helm pull https://…`);
+  - a package runner fetching whatever version the registry has (`pnpm dlx create-vite`, `uvx ruff`).
+
+  Any of them makes the job run every time, and `cigen explain` names the action, the step and the line. This check
+  covers only those downloads. The rest of the step isn't read, and neither is a JavaScript or Docker action's code:
+  an action from another repository is trusted to do the same thing at the same commit. A version the caller passes
+  in (`uvx "ruff@${{ inputs.version }}"`) counts as pinned, since cigen can't see it. An action that downloads at run
+  time in any other way, or one given `version: latest`, needs a pinned `version:` input, or `trust_inputs` on its
+  `uses:` step.
+
 - A job that calls a reusable workflow (`jobs.<id>.uses`) always runs, so its refs don't matter. The actions cigen's
   own steps and its modules' steps use are [pinned to commits](#the-actions-cigen-writes), so
   they need no lookup.

@@ -68,7 +68,7 @@ pub(in crate::inputs) use env_files::mentions as mentions_env_file;
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use literals::literal_words;
 pub(in crate::inputs) use refusals::{EarlierStep, after_earlier_step};
-pub(crate) use refusals::{leaves_outside, refusal_hint};
+pub(crate) use refusals::{download_run, leaves_outside, refusal_hint};
 pub(in crate::inputs) use restored::restored_prefix;
 use wording::numbered;
 pub(in crate::inputs) use wording::{climbs_out, download_outside};

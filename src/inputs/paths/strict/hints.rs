@@ -142,7 +142,7 @@ impl Why {
                 "Put the PowerShell in a script file the step runs by name, as in `pwsh ci/step.ps1`."
             }
             Why::EnvFile | Why::WorkflowCommand => GITHUB_ENV,
-            Why::PipeRuns => PIPE,
+            Why::PipeRuns | Why::DownloadRuns => PIPE,
             Why::ChecksumFiles => {
                 "Write the sums into the step for files it downloads, and pipe them in, as in \
                  `echo \"9f86d081  $RUNNER_TEMP/tool.tgz\" | sha256sum -c`; or add `trust_inputs` to the step."

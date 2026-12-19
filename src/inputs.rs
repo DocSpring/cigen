@@ -57,7 +57,7 @@ pub(crate) use commands::commands_used;
 pub use packages::PACKAGE_FILES;
 use packages::package_manager;
 use paths::words;
-pub(crate) use paths::{leaves_outside, project_path, refusal_hint};
+pub(crate) use paths::{download_run, leaves_outside, project_path, refusal_hint};
 use std::path::Path;
 pub use steps::{UNLISTED_RELEASE_CODE, unlisted_releases};
 pub(crate) use steps::{dockerfile_references, github_matrix_values};

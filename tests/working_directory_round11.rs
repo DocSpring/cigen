@@ -242,8 +242,13 @@ fn a_script_named_through_a_pipe_always_runs() {
         ("S=tools/check.sh; echo $S | xargs sh", "`xargs` running"),
         ("printf tools/%s.sh check | xargs -n1 sh", "`xargs` running"),
         (
-            "curl -sSf https://example.invalid/install.sh | sh",
+            "cat tools/list | sh",
             "a command after a pipe that may run what it reads",
+        ),
+        // A download has its own reason since #926.
+        (
+            "curl -sSf https://example.invalid/install.sh | sh",
+            "a download piped into a command that may run it",
         ),
     ] {
         always_runs_and_follows_edits(&fixture("", "", &step(command)), why);

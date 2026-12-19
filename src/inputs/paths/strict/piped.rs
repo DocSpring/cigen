@@ -29,8 +29,21 @@ impl Parser<'_> {
             || unwrap::unwrapped(name, rest)
                 .is_some_and(|(program, _)| expansions::reads_without_running(program));
         match piped && !reads {
+            true if self.piped_download && runs_text(name, rest) => Err((Why::DownloadRuns, at)),
             true => Err((Why::PipeRuns, at)),
             false => Ok(()),
         }
     }
+}
+
+/// The shells and interpreters that run the text a pipe hands them (`curl … | sh`, `| sudo
+/// bash`, `| python3 -`): a download piped into one runs whatever the server sent (#926).
+const RUN_TEXT: [&str; 12] = [
+    "sh", "bash", "dash", "zsh", "ksh", "fish", "python", "python3", "node", "perl", "ruby", "pwsh",
+];
+
+/// Whether `name`, with any wrapper (`sudo`, `env`) taken off, runs the text a pipe hands it.
+fn runs_text(name: &str, rest: &[Word]) -> bool {
+    let program = unwrap::unwrapped(name, rest).map_or(unwrap::base(name), |(program, _)| program);
+    RUN_TEXT.contains(&program)
 }
