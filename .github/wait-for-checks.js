@@ -34,13 +34,33 @@ function readSettings() {
   return { maxAttempts, intervalMs };
 }
 
-// The checks on `ref`, or null when the call failed in a way worth retrying.
-// Throws when it isn't, or when it has failed MAX_CONSECUTIVE_ERRORS times in a row.
-async function listChecks({ github, core, owner, repo, ref, poll }) {
+// The newest run of each check in `names` on `ref`, or null when a call failed in a way worth
+// retrying. One call per name, filtered by GitHub (`check_name`), so a commit with many checks
+// can't push a wanted one past the first page. A commit can hold several runs of one check (a
+// release branch's push and pull request runs both report `cigen_gate`); the newest one counts.
+// Throws when a call fails in a way not worth retrying, or MAX_CONSECUTIVE_ERRORS times in a row.
+async function listChecks({ github, core, owner, repo, ref, names, poll }) {
   try {
-    const { data } = await github.rest.checks.listForRef({ owner, repo, ref });
+    const runs = [];
+    for (const name of names) {
+      const { data } = await github.rest.checks.listForRef({
+        owner,
+        repo,
+        ref,
+        check_name: name,
+        filter: "all",
+        per_page: 100,
+      });
+      const newest = data.check_runs.reduce(
+        (latest, run) => (latest === null || run.id > latest.id ? run : latest),
+        null
+      );
+      if (newest !== null) {
+        runs.push(newest);
+      }
+    }
     poll.consecutiveErrors = 0;
-    return data;
+    return runs;
   } catch (error) {
     poll.consecutiveErrors += 1;
     if (
@@ -58,10 +78,9 @@ async function listChecks({ github, core, owner, repo, ref, poll }) {
   }
 }
 
-// True when every wanted check completed successfully, false while any is missing or
-// running. Throws when one completed without success.
-function allPassed(data, checkSet) {
-  const runs = data.check_runs.filter((run) => checkSet.has(run.name));
+// True when every wanted check's newest run completed successfully, false while any is
+// missing or running. Throws when one completed without success.
+function allPassed(runs, checkSet) {
   if (runs.length !== checkSet.size) {
     return false;
   }
@@ -106,12 +125,20 @@ module.exports = async function waitForChecks({
   const poll = { attempt: 0, maxAttempts, intervalMs, consecutiveErrors: 0 };
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     poll.attempt = attempt;
-    const data = await listChecks({ github, core, owner, repo, ref, poll });
-    if (data === null) {
+    const runs = await listChecks({
+      github,
+      core,
+      owner,
+      repo,
+      ref,
+      names: checkSet,
+      poll,
+    });
+    if (runs === null) {
       await sleep(intervalMs);
       continue;
     }
-    if (allPassed(data, checkSet)) {
+    if (allPassed(runs, checkSet)) {
       core.info("All required checks completed successfully.");
       return;
     }
