@@ -37,6 +37,11 @@ impl Walk<'_> {
             named.extend(words(&uncommented));
             self.unread_directories(root, &named, dirs, here);
         }
+        // A project folder given to a project script the step runs (`tools/check.sh tools`): the
+        // script may read or run any file in it (#664).
+        if script {
+            self.folders_given(root, text, dirs);
+        }
         let mut named = spoken;
         named.extend(words(text));
         // A file the script only reads (`cp .env.test .env.development`) isn't run, so what
@@ -78,6 +83,32 @@ impl Walk<'_> {
                     Ok(false) => {}
                     Err(error) => {
                         self.unplaced.insert(format!("`{relative}`: {error}"));
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Walk<'_> {
+    /// Every file in each tracked project folder `text` gives a project script it runs, from
+    /// each of `dirs` (#664). A word that isn't a folder is left to the file search.
+    fn folders_given(&mut self, root: &Path, text: &str, dirs: &BTreeSet<String>) {
+        for (script, words) in crate::inputs::paths::script_arguments(text) {
+            let is_script = |dir: &String| {
+                (resolve_each(dir, &script).into_iter())
+                    .any(|path| crate::tree::is_file(root, Path::new(&path)).unwrap_or(false))
+            };
+            if !dirs.iter().any(is_script) {
+                continue;
+            }
+            for word in &words {
+                for relative in dirs.iter().flat_map(|dir| resolve_each(dir, word)) {
+                    let folder = relative.is_empty()
+                        || crate::tree::is_dir(root, Path::new(&relative)).unwrap_or(false);
+                    if folder {
+                        let why = super::super::step_patterns::FOLDER_GIVEN;
+                        self.unread_directory(root, word, &relative, why);
                     }
                 }
             }

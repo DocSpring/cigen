@@ -127,23 +127,31 @@ impl Walk<'_> {
         for word in named {
             if word.trim_end_matches('/') == "." {
                 for dir in here {
-                    self.unread_directory(root, word, dir);
+                    self.unread_directory(root, word, dir, super::step_patterns::UNREAD_DIRECTORY);
                 }
                 continue;
             }
             for dir in dirs {
                 let found = crate::inputs::paths::resolve_each(dir, word);
                 for relative in found {
-                    self.unread_directory(root, word, &relative);
+                    let why = super::step_patterns::UNREAD_DIRECTORY;
+                    self.unread_directory(root, word, &relative, why);
                 }
             }
         }
     }
 
-    /// [`Walk::unread_directories`] for one path, `relative` to the root (`""` for it).
-    fn unread_directory(&mut self, root: &std::path::Path, word: &str, relative: &str) {
+    /// [`Walk::unread_directories`] for one path, `relative` to the root (`""` for it): every
+    /// file under it, an input for the reason `why`.
+    pub(super) fn unread_directory(
+        &mut self,
+        root: &std::path::Path,
+        word: &str,
+        relative: &str,
+        why: &'static str,
+    ) {
         if relative.is_empty() {
-            self.add_pattern("**".to_string(), super::step_patterns::UNREAD_DIRECTORY);
+            self.add_pattern("**".to_string(), why);
             return;
         }
         if let Some(link) = super::links_out::link_out_of(root, relative) {
@@ -161,7 +169,7 @@ impl Walk<'_> {
         match crate::tree::is_dir(root, std::path::Path::new(&relative)) {
             Ok(true) => {
                 let pattern = format!("{relative}/**");
-                self.add_pattern(pattern, super::step_patterns::UNREAD_DIRECTORY);
+                self.add_pattern(pattern, why);
             }
             Ok(false) => {}
             Err(error) => {

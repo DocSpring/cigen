@@ -3189,7 +3189,10 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    `/Users/runner/work/_temp`, `/__w/_temp`; `…/work/<r>/<r>` as the workspace). In a local composite action's
    `run:`, any expression mentioning `runner` and `temp`, or `workspace`, other than the bare forms, counts as naming
    a root (`folders::names_a_root`), and the step's `with:` values are matched as its `run:` text is
-   (`steps/actions.rs`).
+   (`steps/actions.rs`). A tracked project folder a step gives a project script it runs (`tools/check.sh tools`, `sh
+   tools/check.sh tools`) makes every file under it an input (`strict::script_arguments`, `Walk::folders_given`,
+   `tests/folder_given_to_script.rs`, #664). Only plain words count; a folder a script reaches some other way (a
+   variable, a default inside the script) is still the script's to name.
    A writer whose files cigen can't list (a download named by its URL, a git work-tree
    command, an extraction, a directory copy, a name it can't see or a token, a copy found
    inside another command) carries `Carried::unnamed`, after which a later step may run nothing

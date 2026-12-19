@@ -17,6 +17,9 @@ pub const LISTED: &str = "listed by `compgen -G`";
 pub const UNREAD_GLOB: &str = "a glob in a step cigen didn't read";
 /// A tracked directory a step cigen didn't read names: every file under it counts.
 pub const UNREAD_DIRECTORY: &str = "a directory named by a step cigen didn't read";
+/// A project folder a step gives a project script it runs (`tools/check.sh tools`), which may
+/// read or run any file in it (#664).
+pub const FOLDER_GIVEN: &str = "a folder a step gives a script";
 /// A step cigen didn't read sources a script or runs `eval`, which may change what every later
 /// word means (#903): the whole project counts.
 pub const SOURCES: &str = "a step cigen didn't read sources a script or runs `eval`";

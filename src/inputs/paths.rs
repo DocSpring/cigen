@@ -18,6 +18,7 @@ pub(super) use moves::{Move, Shell, cd_moves};
 pub(in crate::inputs) use shell::group_end;
 pub(super) use shell::{SEPARATORS, UNREADABLE, shell_tokens, unquote};
 pub(in crate::inputs) use strict::literal_words;
+pub(in crate::inputs) use strict::script_arguments;
 pub(super) use strict::{
     Carried, EarlierStep, Left, Made, Placed, UNSECURE_COMMANDS, after_earlier_step, climbs_out,
     download_outside, mentions_env_file, restored_prefix, strict_moves_after, wrapper_safe,

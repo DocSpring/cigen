@@ -374,6 +374,11 @@ On top of the job's `inputs`, a job's hash covers:
   `$HOME/` or `/home/circleci/`. A path inside a submodule (`sh tools/check.sh`, with `tools` a submodule) counts the
   submodule's pin, whether it's checked out or not, and so does a local action that is a submodule (`uses: ./tools`) or
   sits inside one.
+- **Folders a step gives a script** (unreleased, on main). A project script the step runs may read or run any file in
+  a folder it's given (`tools/check.sh tools`, `sh tools/check.sh tools`), so every tracked file in that folder is an
+  input: adding `tools/x.sh` reruns the job. Only a plain word given to a project file the step runs counts, either as
+  the program or as the script a shell or interpreter runs. A folder given to `ls` or `echo` doesn't. `cigen explain`
+  lists it as `tools/** (a folder a step gives a script: …)`.
 - **Docker builds.** A build reads every file in its context and its Dockerfile, so both are in
   the hash. cigen reads `docker build`, `docker buildx build`, `docker image build` and `docker builder build` (or
   `podman`) wherever `docker` stands in a script's command (`sudo docker build`, `timeout 600 docker build`), and the
