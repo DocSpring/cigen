@@ -636,8 +636,7 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   the `$` and glob characters in such a program are its own text, not values cigen can't see
   (`awk 'NR == 1 { print $1 }'`). `sed -i` and an `awk` program with a `>` may write a file, so a command after one
   makes cigen refuse the step. An `awk` program that writes a file from its own text (`print > "/usr/local/bin/x"`,
-  `printf "%s\n", $1 >> "out"`) makes the job run every time, even with `strict_inputs: false` (unreleased, on
-  main): cigen doesn't read where it writes. Print to the program's output and redirect that in the shell
+  `printf "%s\n", $1 >> "out"`) makes the job run every time, even with `strict_inputs: false`: cigen doesn't read where it writes. Print to the program's output and redirect that in the shell
   (`awk '{ print $1 }' list.txt > out.log`). A `>` that compares, in a pattern (`NR > 1`) or in parentheses
   (`if ($1 > 2)`), is read as before. Any other (`python -c 'import os; …'`, `perl -e`, `php8.3 -r`, `sed 's/a/b/e'`,
   `node -p 1 -r ./tools`, `osascript -e`, `pwsh -c`) may run a script cigen never sees, so cigen refuses the step: move
@@ -1002,7 +1001,7 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   own paths name the roots too (`/home/runner/work/_temp`, `/Users/runner/work/_temp`,
   `/home/runner/work/<repo>/<repo>`). After a cache or an artifact restored into the temporary directory, a read of it
   in any hosted runner's spelling makes the job run every time: `/home/runner/work/_temp`, `/Users/runner/work/_temp`,
-  a container job's `/__w/_temp` and Windows' `D:\a\_temp` on any drive (unreleased, on main). In a local composite action, any expression that mentions the temporary
+  a container job's `/__w/_temp` and Windows' `D:\a\_temp` on any drive. In a local composite action, any expression that mentions the temporary
   directory or the workspace (`${{ format('{0}/dl', runner.temp) }}`, `${{ runner['temp'] }}`) counts as naming
   either, and so does a `with:` value that names a written folder or file, since its `run:` may use it through
   `inputs`.
@@ -1465,7 +1464,7 @@ What holds for a trusted step:
   doesn't read that text. It may `cd` elsewhere, export a variable a later command reads, or define a function that
   replaces a command (`docker() { ...; }`), so the step's own words no longer say what it reads. Only a `.` in
   command position sources a script: a `.` given to another command (`docker build -t "app:${TAG}" .`) is an
-  argument (unreleased, on main).
+  argument.
 - On CircleCI, a step whose first command is `source $BASH_ENV` (or `source "$BASH_ENV"`, `. $BASH_ENV`,
   `. "$BASH_ENV"`), alone on its line, reads as if that line weren't there. Bash reads
   `$BASH_ENV` before the step's first command, so sourcing it again there changes nothing. This holds only in a step

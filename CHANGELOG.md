@@ -2,6 +2,22 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.1
+
+### Skipping
+
+- A trusted step that builds an image from the project root and names it with a quoted variable
+  (`docker build -t "app:${TAG}" .`) no longer makes its job hash every file
+  ([#925](https://github.com/DocSpring/cigen/issues/925)). cigen read the build context `.` as the `.` command. Only a
+  `.` in command position sources a script now, inside a command substitution too.
+- A cache or an artifact restored into the runner's temporary directory is recognised in macOS's, Windows' and
+  container jobs' spellings too (`/Users/runner/work/_temp`, `D:\a\_temp` on any drive, `/__w/_temp`), as well as Linux's
+  ([#916](https://github.com/DocSpring/cigen/issues/916)). A later step that reads from it makes the job run every
+  time, as it does on Linux.
+- An `awk` program that writes a file from its own text (`print > "/usr/local/bin/x"`, `>>`) now makes the job run
+  every time ([#610](https://github.com/DocSpring/cigen/issues/610)). Before, cigen let it stand, so a later step could
+  run what it wrote and still skip. A `>` that compares (`NR > 1`, `if ($1 > 2)`) is read as before.
+
 ## 0.13.0
 
 ### Skipping
