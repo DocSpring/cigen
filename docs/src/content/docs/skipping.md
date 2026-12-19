@@ -1029,7 +1029,7 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   - a download piped into a shell or an interpreter (`curl -fsSL https://example.com/install.sh | sh`), or written
     to a file the step then runs by the same name (`curl -o install.sh … && sh install.sh`, `./tool` after
     `curl -o tool …`);
-  - a download by a program cigen doesn't model, given a URL (`helm pull https://…`);
+  - a download by a program cigen doesn't model, given a URL (`helm pull https://example.com/chart.tgz`);
   - a package runner fetching whatever version the registry has (`pnpm dlx create-vite`, `uvx ruff`).
 
   Any of them makes the job run every time, and `cigen explain` names the action, the step and the line. This check
