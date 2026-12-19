@@ -174,7 +174,9 @@ fn programs_whose_arguments_never_name_a_script_take_a_value() {
         "curl \"$URL\"",
         "docker login -p \"$P\" ghcr.io",
         "echo x | docker login -p \"$P\" --password-stdin ghcr.io",
-        "docker run \"$IMAGE\"",
+        // `docker run "$IMAGE"`: its image is read by the docker walk, which refuses one it can't
+        // see (#933, `tests/docker_run_after_build.rs`).
+        "docker run \"$CONTEXT\" \"$IMAGE\"",
         "docker build \"$CONTEXT\"",
         "docker build -f \"$DOCKERFILE\" .",
         "docker build --build-context base=\"$D\" .",
