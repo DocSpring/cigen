@@ -39,8 +39,9 @@ pub(super) struct Named<'a> {
     /// Images steps run by `uses: docker://…`, which resolve to the digest their tag points to
     pub images: BTreeSet<String>,
     /// Actions from other repositories as written (`owner/repo[/path]@ref`), whose files at
-    /// their commit may name an image to look up (#851)
-    pub remote: BTreeSet<String>,
+    /// their commit may name an image to look up (#851), each with the inputs its step gives
+    /// (`FloatingPin::given`, #937 review)
+    pub remote: BTreeSet<(String, crate::hashing::floating::ActionInputs)>,
     /// Action directories already read, so actions that use each other end
     visited: BTreeSet<PathBuf>,
     /// Where the job's checkout puts the project (`checkout: { path: src }`), so `./src/x` is
@@ -194,7 +195,7 @@ impl<'a> Named<'a> {
                     // A full commit is exact, and its text is hashed with the step.
                     self.actions
                         .extend(crate::hashing::floating::action_key(uses));
-                    self.remote.insert(uses.to_string());
+                    self.remote.insert((uses.to_string(), given(step)));
                     return Ok(());
                 }
                 None => {
@@ -247,4 +248,20 @@ fn is_remote(uses: &str) -> bool {
         && name
             .split('/')
             .all(|part| !part.is_empty() && part != "." && part != ".." && part != "$")
+}
+
+/// The inputs `step` gives its action in `with:`, by lower-cased name (inputs aren't case
+/// sensitive): a literal's text, or `None` for an expression, whose value cigen can't see.
+fn given(step: &Map<String, Value>) -> crate::hashing::floating::ActionInputs {
+    let with = step.get("with").and_then(Value::as_object);
+    (with.into_iter().flatten())
+        .map(|(name, value)| {
+            let literal = match value {
+                Value::String(text) if !text.contains("${{") => Some(text.clone()),
+                Value::Bool(_) | Value::Number(_) => Some(value.to_string()),
+                _ => None,
+            };
+            (name.to_ascii_lowercase(), literal)
+        })
+        .collect()
 }

@@ -15,6 +15,11 @@
 //! job-start check (`actions_moved`) asks again for them too. A nested `./path` runs from the
 //! caller's workspace, so cigen can't tie it to the action's commit: the job is unhashable, as
 //! it is for a cycle, nesting deeper than 10, or anything it can't fetch, read or resolve.
+//!
+//! A composite action's `run:` steps are checked for what they download at run time (#926): a
+//! download piped into a shell, a download by a program cigen doesn't model, or a package runner
+//! fetching the registry's current version makes the job unhashable too. Nothing else in those
+//! steps is read: the action is trusted to do the same at the same commit.
 
 use super::action::{commit_of, files, in_parallel, is_commit};
 use super::{Resolution, Source, fixed, image, unresolved};
@@ -100,7 +105,11 @@ fn parse(uses: &str) -> Option<(String, String, &str)> {
 /// What the action `uses` (`owner/repo[/path]@ref`) runs beyond its own commit, from `source`:
 /// its images' digests, and each action it uses in turn with that action's commit and what it
 /// runs in turn (#859).
-pub(super) fn resolve(uses: &str, source: &Source) -> Resolution {
+pub(super) fn resolve(
+    uses: &str,
+    given: Option<&super::ActionInputs>,
+    source: &Source,
+) -> Resolution {
     let name = format!("what action `{uses}` runs");
     let Some((repository, directory, reference)) = parse(uses) else {
         return unresolved(&name, "it isn't `owner/repo@ref`");
@@ -117,7 +126,15 @@ pub(super) fn resolve(uses: &str, source: &Source) -> Resolution {
         (_, false) => return fixed(&name),
     };
     let lookup = Lookup::new(source);
-    match walk(&lookup, &repository, &commit, &directory, &mut Vec::new()) {
+    let given = given.cloned().unwrap_or_default();
+    match walk(
+        &lookup,
+        &repository,
+        &commit,
+        &directory,
+        &given,
+        &mut Vec::new(),
+    ) {
         Ok(parts) if parts.is_empty() => Resolution {
             value: "nothing to look up".to_string(),
             described: format!(
@@ -192,19 +209,29 @@ pub(super) fn prefetch(uses: &[&str]) {
     let targets: Vec<_> = targets.into_iter().collect();
     let lookup = Lookup::new(&Source::Live);
     in_parallel(&targets, |(repository, commit, directory)| {
-        let _ = walk(&lookup, repository, commit, directory, &mut Vec::new());
+        let given = super::ActionInputs::new();
+        let _ = walk(
+            &lookup,
+            repository,
+            commit,
+            directory,
+            &given,
+            &mut Vec::new(),
+        );
     });
 }
 
 /// What the action in `directory` of `repository` runs at `commit` beyond its own files, in the
 /// order its steps run: a Docker action's images, and for a composite action each action from
 /// another repository it uses, followed by what that one runs, and each `docker://` image.
-/// `within` holds the actions being read, for a cycle.
+/// `given` holds the inputs the step that uses it gives in `with:`. `within` holds the actions
+/// being read, for a cycle.
 fn walk(
     lookup: &Lookup,
     repository: &str,
     commit: &str,
     directory: &str,
+    given: &super::ActionInputs,
     within: &mut Vec<String>,
 ) -> Result<Vec<Part>, String> {
     let at = |file: &str| -> String {
@@ -246,7 +273,8 @@ fn walk(
                 Some("docker") => {}
                 Some("composite") => {
                     within.push(this);
-                    let steps = composite(lookup, repository, &file, runs, within);
+                    let inputs = inputs(&metadata, given);
+                    let steps = composite(lookup, repository, &file, runs, &inputs, within);
                     within.pop();
                     return steps;
                 }
@@ -275,6 +303,84 @@ fn walk(
     Ok(images(references))
 }
 
+/// What a composite action's step runs from a server with no pin of its own, for a `run:` in
+/// `sh` or `bash` (#926): the strict reader's refusal, when it's a download
+/// ([`crate::inputs::download_run`]). Only downloads count; the rest of the step stands.
+fn downloads(step: &serde_yaml::Value, inputs: &super::ActionInputs) -> Option<String> {
+    let run = filled(step["run"].as_str()?, inputs);
+    let shell = step["shell"].as_str().unwrap_or("bash").trim();
+    let program = shell.split_whitespace().next().unwrap_or_default();
+    let program = program.rsplit('/').next().unwrap_or(program);
+    if !matches!(program, "bash" | "sh") {
+        return None;
+    }
+    crate::inputs::download_run(&run)
+}
+
+/// `${{ inputs.<name> }}`, spaced any way.
+static INPUT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"\$\{\{\s*inputs\.([A-Za-z0-9_-]+)\s*\}\}").expect("a valid regex")
+});
+
+/// Versions that name no release of their own: the registry's newest, or none given.
+const UNPINNED: [&str; 4] = ["latest", "*", "stable", ""];
+
+/// The action's inputs, by lower-cased name: the step's literal in `with:`, or else the input's
+/// literal `default`, when that's a version that names a release. Any other value (`latest`,
+/// `*`, `stable`, empty, no default, or an expression) is `None`, a version that may move
+/// (#937 review).
+fn inputs(metadata: &serde_yaml::Value, given: &super::ActionInputs) -> super::ActionInputs {
+    let declared = metadata["inputs"].as_mapping().into_iter().flatten();
+    declared
+        .filter_map(|(name, input)| {
+            let name = name.as_str()?.to_ascii_lowercase();
+            let value = match given.get(&name) {
+                Some(value) => value.clone(),
+                None => match &input["default"] {
+                    serde_yaml::Value::String(text) if !text.contains("${{") => Some(text.clone()),
+                    serde_yaml::Value::Number(number) => Some(number.to_string()),
+                    serde_yaml::Value::Bool(flag) => Some(flag.to_string()),
+                    _ => None,
+                },
+            };
+            let pinned = value
+                .filter(|value| !UNPINNED.contains(&value.trim().to_ascii_lowercase().as_str()));
+            Some((name, pinned))
+        })
+        .collect()
+}
+
+/// `text` with each `${{ inputs.<name> }}` filled in: its value, or `latest` for one that may
+/// move, so a package runner given it reads as fetching the registry's newest.
+fn filled(text: &str, inputs: &super::ActionInputs) -> String {
+    (INPUT.replace_all(text, |found: &regex::Captures| {
+        let name = found[1].to_ascii_lowercase();
+        inputs
+            .get(&name)
+            .cloned()
+            .flatten()
+            .unwrap_or_else(|| "latest".to_string())
+    }))
+    .into_owned()
+}
+
+/// The inputs a composite action's step gives the action it uses: each `with:` value, with the
+/// outer action's inputs filled in. One still holding an expression is `None`.
+fn nested_given(step: &serde_yaml::Value, inputs: &super::ActionInputs) -> super::ActionInputs {
+    let with = step["with"].as_mapping().into_iter().flatten();
+    with.filter_map(|(name, value)| {
+        let name = name.as_str()?.to_ascii_lowercase();
+        let text = match value {
+            serde_yaml::Value::String(text) => filled(text, inputs),
+            serde_yaml::Value::Number(number) => number.to_string(),
+            serde_yaml::Value::Bool(flag) => flag.to_string(),
+            _ => return Some((name, None)),
+        };
+        Some((name, (!text.contains("${{")).then_some(text)))
+    })
+    .collect()
+}
+
 /// What the steps of the composite action whose metadata is `file` in `repository` use: each
 /// action from another repository, with its commit and what it runs, and each `docker://` image.
 fn composite(
@@ -282,6 +388,7 @@ fn composite(
     repository: &str,
     file: &str,
     runs: &serde_yaml::Value,
+    inputs: &super::ActionInputs,
     within: &mut Vec<String>,
 ) -> Result<Vec<Part>, String> {
     let Some(steps) = runs["steps"].as_sequence() else {
@@ -290,7 +397,14 @@ fn composite(
         ));
     };
     let mut parts = Vec::new();
-    for step in steps {
+    for (index, step) in steps.iter().enumerate() {
+        if let Some(entry) = downloads(step, inputs) {
+            let name = (step["name"].as_str()).map_or(String::new(), |name| format!(" (`{name}`)"));
+            return Err(format!(
+                "`{repository}/{file}` step {}{name} runs {entry}: a remote action is hashed by its commit, which doesn't pin what it downloads",
+                index + 1
+            ));
+        }
         let Some(uses) = step["uses"].as_str() else {
             continue;
         };
@@ -324,7 +438,8 @@ fn composite(
             commit: commit.clone(),
         });
         if let Some(commit) = commit {
-            parts.extend(walk(lookup, &nested, &commit, &directory, within)?);
+            let given = nested_given(step, inputs);
+            parts.extend(walk(lookup, &nested, &commit, &directory, &given, within)?);
         }
     }
     Ok(parts)

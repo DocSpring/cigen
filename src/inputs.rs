@@ -58,7 +58,7 @@ pub(crate) use commands::commands_used;
 pub use packages::PACKAGE_FILES;
 use packages::package_manager;
 use paths::words;
-pub(crate) use paths::{leaves_outside, project_path, refusal_hint};
+pub(crate) use paths::{download_run, leaves_outside, project_path, refusal_hint};
 use std::path::Path;
 pub use steps::{UNLISTED_RELEASE_CODE, unlisted_releases};
 pub(crate) use steps::{dockerfile_references, github_matrix_values};
@@ -239,9 +239,9 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     derived
         .floating
         .extend(named.images.into_iter().map(FloatingPin::image));
-    derived
-        .floating
-        .extend(named.remote.into_iter().map(FloatingPin::action_images));
+    derived.floating.extend(
+        (named.remote.into_iter()).map(|(uses, given)| FloatingPin::action_images(uses, given)),
+    );
     // The images the steps start containers from, as the job's own image is (#807).
     derived
         .floating

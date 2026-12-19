@@ -144,7 +144,9 @@ fn a_pipe_only_feeds_commands_that_dont_run_what_they_read() {
         "echo x | sed -f tools/x.sed",
     ] {
         let why = refused(text).unwrap_or_else(|| panic!("{text} was read: {:?}", moves(text)));
-        let piped = why.contains("a command after a pipe") || why.contains("`xargs` running");
+        let piped = why.contains("a command after a pipe")
+            || why.contains("`xargs` running")
+            || why.contains("a download piped into a command");
         assert!(piped, "{text}: {why}");
     }
     for text in [

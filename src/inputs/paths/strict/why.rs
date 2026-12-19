@@ -9,12 +9,31 @@
 pub(in crate::inputs) const THROUGH_LINK: &str = "a path through a symbolic link the job made";
 
 /// The reasons that say a step runs a file cigen never saw.
-pub(super) const RUNS: [Why; 4] = [
+pub(super) const RUNS: [Why; 5] = [
     Why::RunsWritten,
     Why::RunsTemporary,
     Why::NamesRestored,
     Why::PipeRuns,
+    Why::DownloadRuns,
 ];
+
+/// The reasons that say a step runs or installs what a server hands it at run time, which no pin
+/// in the step fixes: the ones a remote action's steps are checked for (#926).
+pub(super) const DOWNLOADS: [Why; 3] = [
+    Why::DownloadRuns,
+    Why::UnlistedDownload,
+    Why::PackageDownload,
+];
+
+/// Whether `why` should be the reason a step gives in place of `before`, an earlier refusal of
+/// the same step: the first that `strict_inputs: false` never sets aside, unless a later one is a
+/// download ([`DOWNLOADS`]), which a remote action's check looks for (#926).
+pub(super) fn rather(why: Why, before: Option<Why>) -> bool {
+    match before {
+        None => never_aside(why),
+        Some(before) => DOWNLOADS.contains(&why) && !DOWNLOADS.contains(&before),
+    }
+}
 
 /// The reasons that say a step leaves outside the project, or where cigen can't tell, what can
 /// differ between runs with the same hash (#564, #667): a download or an in-place edit, or an
@@ -119,6 +138,7 @@ reasons! {
     AfterHooksInstalled => "a git command after a command that may install git hooks (`pre-commit install`, `npm ci`)",
     AfterScriptEnv => "a command after an earlier step ran a file that writes `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV`",
     PipeRuns => "a command after a pipe that may run what it reads",
+    DownloadRuns => "a download piped into a command that may run it",
     ChecksumFiles => "a checksum check of a checklist's files, which cigen doesn't hash",
     SignatureData => "a signature check that finds its data file from the signature's name, which cigen doesn't hash",
     AfterUnnamedStep => "a command after an earlier step wrote a file cigen can't name (a clone, a download by URL, an extraction or a directory copy)",

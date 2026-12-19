@@ -26,7 +26,7 @@ pub(super) use strict::{
     Node, THROUGH_LINK, after_hooks, installs_packages, package_download, package_name,
     runs_unseen, text_installs_hooks, text_runs_git,
 };
-pub(crate) use strict::{leaves_outside, refusal_hint, variable_changes_commands};
+pub(crate) use strict::{download_run, leaves_outside, refusal_hint, variable_changes_commands};
 
 /// Stands for the project root at the start of a path: the workspace written as an expression
 /// or a variable becomes this, so the path resolves from the root wherever the step is.

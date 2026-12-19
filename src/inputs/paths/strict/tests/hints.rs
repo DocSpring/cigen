@@ -70,7 +70,8 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         // After a step that wrote `curl -o "$OUT"` (`moves`).
         Why::AfterUnnamedStep => (false, "cargo test"),
         Why::AfterInline => (false, "sed -i s/a/b/ f; cargo test"),
-        Why::PipeRuns => (false, "curl x | sh"),
+        Why::PipeRuns => (false, "cat x | sh"),
+        Why::DownloadRuns => (false, "curl https://example.com/i.sh | sh"),
         Why::ChecksumFiles => (false, "sha256sum -c vendor/SHA256SUMS"),
         Why::SignatureData => (false, "gpg --verify vendor/tool.tgz.asc"),
         Why::Command => (false, "&& echo x"),
