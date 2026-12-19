@@ -45,6 +45,14 @@ fn a_file_added_to_a_folder_a_script_is_given_reruns_the_job() {
         "./tools/check.sh ./tools/",
         "sh tools/check.sh tools",
         "sudo bash -e tools/check.sh --all tools",
+        // As an option's value, in its own word or after `=` (#939 review).
+        "tools/check.sh --dir tools",
+        "tools/check.sh -d tools",
+        "tools/check.sh --dir=tools",
+        // The project root: every file.
+        "tools/check.sh .",
+        "tools/check.sh ./",
+        "tools/check.sh \"$GITHUB_WORKSPACE\"",
     ] {
         assert!(moves(command, "tools/x.sh"), "{command}");
     }
@@ -121,4 +129,36 @@ fn a_folder_an_earlier_step_wrote_into_isnt_skipped_for_it() {
     repo.commit("a readme");
     assert_ne!(first, hash());
     assert_ne!(hash(), hash(), "the hash is used once");
+}
+
+/// A folder by a value cigen can't see: the strict reader refuses the step, and with
+/// `strict_inputs: false` it's set aside, as any such step is (#939 review).
+#[test]
+fn a_folder_cigen_cant_see_is_refused_or_set_aside() {
+    let config = |strict: &str| {
+        format!(
+            "provider: github\nworkflows:\n  ci:\n    jobs:\n      test:\n        image: ubuntu-latest\n{strict}        \
+             inputs: ['src/**']\n        steps:\n          - run: \"tools/check.sh \\\"$DIR\\\"\"\n"
+        )
+    };
+    let explain = |strict: &str| {
+        let repo = FixtureRepo::new();
+        repo.write(".cigen/config.yml", &config(strict))
+            .write(
+                "tools/check.sh",
+                "for f in \"$1\"/*.sh; do sh \"$f\"; done\n",
+            )
+            .write("src/lib.rs", "pub fn one() {}\n");
+        repo.commit("a job");
+        let output = support::cigen()
+            .current_dir(repo.path())
+            .args(["explain", "test"])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let strict = explain("");
+    assert!(strict.contains("It never skips"), "{strict}");
+    let lenient = explain("        strict_inputs: false\n");
+    assert!(lenient.contains("Steps set aside"), "{lenient}");
 }

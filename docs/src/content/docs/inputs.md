@@ -376,8 +376,10 @@ On top of the job's `inputs`, a job's hash covers:
   sits inside one.
 - **Folders a step gives a script** (unreleased, on main). A project script the step runs may read or run any file in
   a folder it's given (`tools/check.sh tools`, `sh tools/check.sh tools`), so every tracked file in that folder is an
-  input: adding `tools/x.sh` reruns the job. Only a plain word given to a project file the step runs counts, either as
-  the program or as the script a shell or interpreter runs. A folder given to `ls` or `echo` doesn't. `cigen explain`
+  input: adding `tools/x.sh` reruns the job. An option's value counts too (`--dir tools`, `--dir=tools`), and the
+  project root (`.`, `./`, `"$GITHUB_WORKSPACE"`) makes every file an input. Only a plain word given to a project file
+  the step runs counts, either as the program or as the script a shell or interpreter runs. A folder by a variable
+  cigen can't see is refused, or set aside under `strict_inputs: false`. A folder given to `ls` or `echo` doesn't. `cigen explain`
   lists it as `tools/** (a folder a step gives a script: …)`.
 - **Docker builds.** A build reads every file in its context and its Dockerfile, so both are in
   the hash. cigen reads `docker build`, `docker buildx build`, `docker image build` and `docker builder build` (or

@@ -103,7 +103,9 @@ impl Walk<'_> {
                 continue;
             }
             for word in &words {
-                for relative in dirs.iter().flat_map(|dir| resolve_each(dir, word)) {
+                // `""` for the root (`.`, `./`, the workspace): every file.
+                let each = |dir: &String| crate::inputs::paths::resolve_dir_each(dir, word);
+                for relative in dirs.iter().flat_map(each) {
                     let folder = relative.is_empty()
                         || crate::tree::is_dir(root, Path::new(&relative)).unwrap_or(false);
                     if folder {

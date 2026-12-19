@@ -10,6 +10,9 @@ const RUNNERS: [&str; 10] = [
     "sh", "bash", "dash", "zsh", "ksh", "python", "python3", "node", "ruby", "perl",
 ];
 
+/// The workspace, as a word names it: the project root.
+const WORKSPACE: [&str; 2] = ["$GITHUB_WORKSPACE", "${GITHUB_WORKSPACE}"];
+
 /// Each command of `text` that runs a script by a path: the script as written, and the plain
 /// words after it that aren't options.
 pub(in crate::inputs) fn script_arguments(text: &str) -> Vec<(String, Vec<String>)> {
@@ -42,8 +45,22 @@ fn script(words: &[&Word]) -> Option<(String, Vec<String>)> {
     }
     let plain = |words: &[&Word]| -> Vec<String> {
         (words.iter())
-            .filter(|word| word.literal && !word.text.starts_with('-'))
-            .map(|word| word.text.clone())
+            .filter_map(|word| {
+                // The workspace by name is the project root (`"$GITHUB_WORKSPACE"`).
+                if WORKSPACE.contains(&word.text.as_str()) {
+                    return Some(".".to_string());
+                }
+                if !word.literal {
+                    return None;
+                }
+                match word.text.strip_prefix("--") {
+                    // An option's value (`--dir=tools`); one in its own word (`--dir tools`) is
+                    // a word of its own already (#939 review).
+                    Some(option) => option.split_once('=').map(|(_, value)| value.to_string()),
+                    None => (!word.text.starts_with('-')).then(|| word.text.clone()),
+                }
+            })
+            .filter(|word| !word.is_empty())
             .collect()
     };
     let name = program.text.rsplit('/').next().unwrap_or_default();
