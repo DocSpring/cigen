@@ -16,15 +16,31 @@ const ROOTS: &[&str] = &[
     "$TMPDIR",
 ];
 
+/// Where each GitHub-hosted runner keeps `$RUNNER_TEMP` (#916): Linux, macOS, a job's container
+/// (where the runner mounts its work directory) and Windows, its drive letter read as `D`.
+const RUNNER_TEMPS: [&str; 4] = [
+    "/home/runner/work/_temp",
+    "/Users/runner/work/_temp",
+    "/__w/_temp",
+    "D:/a/_temp",
+];
+
 /// `text` as a path with its spellings evened out: quotes dropped, `${{ runner.temp }}`, `${RUNNER_TEMP}` and
-/// the runner's `/home/runner/work/_temp` read as `$RUNNER_TEMP`, `${TMPDIR}` as `$TMPDIR`,
-/// and empty, `.` and `..` components resolved.
+/// each runner's temp directory ([`RUNNER_TEMPS`]) read as `$RUNNER_TEMP`, `${TMPDIR}` as `$TMPDIR`,
+/// a Windows path's backslashes as slashes, and empty, `.` and `..` components resolved.
 pub(super) fn normalized(text: &str) -> String {
-    let mut text = text
-        .trim()
-        .replace(['"', '\''], "")
-        .replace("${RUNNER_TEMP}", "$RUNNER_TEMP")
-        .replace("${TMPDIR}", "$TMPDIR");
+    let text = text.trim().replace(['"', '\''], "");
+    let mut text = match drive(&text) {
+        // `d:\a\_temp` is `D:/a/_temp`.
+        Some(letter) => format!(
+            "{}{}",
+            letter.to_ascii_uppercase(),
+            text[1..].replace('\\', "/")
+        ),
+        None => text,
+    }
+    .replace("${RUNNER_TEMP}", "$RUNNER_TEMP")
+    .replace("${TMPDIR}", "$TMPDIR");
     if let Some(start) = text.find("${{")
         && let Some(end) = text[start..].find("}}")
     {
@@ -53,10 +69,21 @@ pub(super) fn normalized(text: &str) -> String {
     } else {
         joined
     };
-    match path.strip_prefix("/home/runner/work/_temp") {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("$RUNNER_TEMP{rest}"),
-        _ => path,
+    for temp in RUNNER_TEMPS {
+        if let Some(rest) = path.strip_prefix(temp)
+            && (rest.is_empty() || rest.starts_with('/'))
+        {
+            return format!("$RUNNER_TEMP{rest}");
+        }
     }
+    path
+}
+
+/// The drive letter of a Windows path that starts with one (`D:\a`, `D:/a`).
+fn drive(text: &str) -> Option<char> {
+    let mut chars = text.chars();
+    let letter = chars.next().filter(char::is_ascii_alphabetic)?;
+    (chars.next() == Some(':') && matches!(chars.next(), Some('/' | '\\'))).then_some(letter)
 }
 
 /// The directory a line of a restore's `path:` fills, if it's in a temporary directory: the
@@ -98,7 +125,7 @@ fn from_workspace(line: &str) -> String {
             return format!("{WORKSPACE}{}", &unquoted[end + 2..]);
         }
     }
-    if unquoted.starts_with(['/', '$', '~']) {
+    if unquoted.starts_with(['/', '$', '~']) || drive(unquoted).is_some() {
         return line.to_string();
     }
     format!("{WORKSPACE}/{unquoted}")
@@ -113,7 +140,7 @@ fn climbs(text: &str) -> bool {
     let value = text
         .rsplit_once('=')
         .map_or(text.as_str(), |(_, value)| value);
-    let relative = !value.starts_with(['/', '~']);
+    let relative = !value.starts_with(['/', '~']) && drive(value).is_none();
     let mut parts: Vec<&str> = Vec::new();
     for part in value.split('/') {
         match part {
