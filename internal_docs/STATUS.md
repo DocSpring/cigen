@@ -3317,7 +3317,12 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    step starts, never from the root a step's own `working-directory` replaced (#692;
    `tests/trust_inputs_working_directory.rs`), unless the step's text may move its shell (`trusted::may_move`: a word
    `cd`, `pushd`, `popd`, `eval` or `source`, or a `.` command): `lenient_moves` never follows an unread step's moves,
-   so `.` is then every directory it may be in, as for its other words. A refusal that appears only when the
+   so `.` is then every directory it may be in, as for its other words. A step that sources a script or runs `eval`
+   adds `**` (`trusted::sources`): only a command's own word counts, read from its text cut into commands with its
+   quoting read (`trusted/sources/split.rs`, #925), so a `.` another command is given (`docker build -t "a:${H}" .`)
+   is an argument, and each `$( )` or backtick substitution, inside double quotes or `${A:-…}` too, is read as
+   commands of its own; text whose quoting doesn't balance is cut at every separator and any word of a piece that
+   leaves a quote open counts (`tests/trusted_dot_argument.rs`). A refusal that appears only when the
    job hashes (a symbolic link, a local action cigen can't place, both read from the project's files: `inputs::refusals`
    with a root) makes the hash a value used once under `strict_inputs`. A refusal no step or key can hold (in a parallel
    group, a command parameter's default) has `Fix::Nothing`: only `strict_inputs: false` or a rewrite. Steps are read in

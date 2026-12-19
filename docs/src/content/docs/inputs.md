@@ -1461,7 +1461,9 @@ What holds for a trusted step:
   (`cd`, `pushd`, `popd`, `eval`, `source` or `.` anywhere in it) hashes `.` from every directory it may be in.
 - A step that sources a script (`source env.sh`, `. ./env.sh`) or runs `eval` hashes every file in the project. cigen
   doesn't read that text. It may `cd` elsewhere, export a variable a later command reads, or define a function that
-  replaces a command (`docker() { ...; }`), so the step's own words no longer say what it reads.
+  replaces a command (`docker() { ...; }`), so the step's own words no longer say what it reads. Only a `.` in
+  command position sources a script: a `.` given to another command (`docker build -t "app:${TAG}" .`) is an
+  argument (unreleased, on main).
 - On CircleCI, a step whose first command is `source $BASH_ENV` (or `source "$BASH_ENV"`, `. $BASH_ENV`,
   `. "$BASH_ENV"`), alone on its line, reads as if that line weren't there. Bash reads
   `$BASH_ENV` before the step's first command, so sourcing it again there changes nothing. This holds only in a step
