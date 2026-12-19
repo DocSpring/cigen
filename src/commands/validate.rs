@@ -130,6 +130,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         }),
                 )
                 .chain(
+                    cigen::hashing::every_file::warnings(config, root)
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::hashing::every_file::CODE.to_string(),
+                            message,
+                        }),
+                )
+                .chain(
                     cigen::hashing::never_skips::warnings(config, root)
                         .into_iter()
                         .map(|message| cigen::report::Warning {

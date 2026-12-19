@@ -4,6 +4,7 @@
 pub mod command;
 pub mod definition;
 mod derived_config;
+pub mod every_file;
 pub mod excludes;
 mod files;
 pub mod floating;

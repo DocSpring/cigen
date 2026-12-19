@@ -53,6 +53,14 @@ impl WorkflowOrchestrator {
             crate::skip_flow::warn_circleci_windows(&config);
         }
         crate::config::warn_case_collisions(&config, project_root);
+        // Once per config id: a matrix job's instances share their steps.
+        for message in crate::hashing::every_file::warnings(&config, project_root) {
+            crate::report::warn(
+                crate::hashing::every_file::CODE,
+                message.clone(),
+                format!("warning: {message}"),
+            );
+        }
         for message in crate::hashing::excludes::warnings(&config, project_root)? {
             crate::report::warn(
                 crate::hashing::excludes::CODE,
