@@ -229,6 +229,10 @@ impl Why {
             Why::Inline => {
                 "Move the program into a script file the step names, as in `python3 ci/step.py`."
             }
+            Why::AwkWrite => {
+                "Print to the program's output and redirect that in the shell, where cigen reads the path, as in \
+                 `awk '{ print $1 }' tools/list.txt > out.log`."
+            }
             Why::DirectoryOption => "`cd` there first, as in `cd tools && make`.",
             Why::BackgroundWrite => {
                 "Add `wait` before the write, so the background command can't run what the step writes, as in \

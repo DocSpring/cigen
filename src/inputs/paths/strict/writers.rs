@@ -103,6 +103,7 @@ impl Parser<'_> {
                     return Err((Why::Inline, at));
                 }
                 Some(Inline::Writes) => Some(INLINE),
+                Some(Inline::WritesUnread) => return Err((Why::AwkWrite, at)),
                 Some(Inline::Filter) | None => None,
             },
         };

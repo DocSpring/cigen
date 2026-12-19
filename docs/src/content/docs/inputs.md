@@ -635,7 +635,11 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   (`"YJIT: #{RubyVM::YJIT.enabled?}"`) and come after `--disable=…` or `--disable-…` options, and
   the `$` and glob characters in such a program are its own text, not values cigen can't see
   (`awk 'NR == 1 { print $1 }'`). `sed -i` and an `awk` program with a `>` may write a file, so a command after one
-  makes cigen refuse the step. Any other (`python -c 'import os; …'`, `perl -e`, `php8.3 -r`, `sed 's/a/b/e'`,
+  makes cigen refuse the step. An `awk` program that writes a file from its own text (`print > "/usr/local/bin/x"`,
+  `printf "%s\n", $1 >> "out"`) makes the job run every time, even with `strict_inputs: false` (unreleased, on
+  main): cigen doesn't read where it writes. Print to the program's output and redirect that in the shell
+  (`awk '{ print $1 }' list.txt > out.log`). A `>` that compares, in a pattern (`NR > 1`) or in parentheses
+  (`if ($1 > 2)`), is read as before. Any other (`python -c 'import os; …'`, `perl -e`, `php8.3 -r`, `sed 's/a/b/e'`,
   `node -p 1 -r ./tools`, `osascript -e`, `pwsh -c`) may run a script cigen never sees, so cigen refuses the step: move
   the program into a script file the step names.
 - A checksum check reads the files its checklist names, which cigen doesn't hash, so one from a file
