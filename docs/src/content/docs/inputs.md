@@ -748,7 +748,11 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   files hold many tasks a step doesn't run, so a file reached through them (a task file, and what it names) counts as a
   write only by its text: `$GITHUB_ENV`, `$GITHUB_PATH`, `$BASH_ENV`, `::add-path::` or `::set-env::`. A script there
   run by a computed path (`sh ${dir}x.sh`) doesn't count there. It still counts in a script the step names, and the
-  scripts the task file names literally beside it are still read. A
+  scripts the task file names literally beside it are still read. make's `$(CURDIR)` is the directory make runs in, in
+  the makefile and every makefile it includes (`sh $(CURDIR)/scripts/env.sh`). Ruby's `__dir__` in a Rakefile or a
+  `.rake` file is the file's own directory
+  (`"#{__dir__}/scripts/env.sh"`, `File.join(__dir__, "scripts", "env.sh")`, `File.expand_path("scripts/env.sh",
+__dir__)`). cigen follows the script either one names (unreleased, on main). A
   local action's steps are read in order, nested local actions included: one that writes such a line, or prints
   `::add-path::`, changes the job's later steps, and a step of the action after it makes cigen refuse the action's step. A nested script's names and task runners are looked up where the step runs it too
   (`cd sub && sh ../tools/a.sh`, where `a.sh` runs `make` or `./b.sh`, reads `sub/Makefile` and `sub/b.sh`), and so are

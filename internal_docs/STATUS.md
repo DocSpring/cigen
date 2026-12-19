@@ -2898,7 +2898,11 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    link, counts as a write (`tests/env_file_chains.rs`); a file reached through a task runner's files (a `Makefile`, a
    `Rakefile`, `lib/tasks/*.rake`, a `justfile`, a `Taskfile.yml`, a `package.json`, and what they name) counts only by
    its text, never for a computed path or move, and what it names literally beside one is still read (`links` and
-   `moves` list it with a flag)
+   `moves` list it with a flag); a task file's directories are literal (`own_dirs.rs`, #705): make's `$(CURDIR)` is
+   the directory make runs in (`runners.rs` marks each makefile it finds with it, and an included makefile carries the
+   mark; a makefile reached any other way leaves `$(CURDIR)` computed), and Ruby's `__dir__` in a Rakefile, `.rake` or
+   `.rb` file is that file's directory, in a string and as the base of `File.join` or `File.expand_path` with literal
+   parts (`tests/task_runner_dir_paths.rs`); any other computed form stays a computed path
    (Discourse's `lib/tasks/autospec.rake` ran a dev script that `cd`s to a computed directory, and every `bin/rake`
    step was refused; `env_files/scan.rs` caches that reading apart from the strict one,
    `tests/env_file_task_runner.rs`); an interpreter's own move (`os.chdir`, `process.chdir`) isn't
