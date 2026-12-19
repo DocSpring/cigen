@@ -141,6 +141,7 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::Expression => (false, "echo ${{ github.ref }}"),
         Why::ExpressionNeverCloses => (false, "echo ${{ github.sha"),
         Why::Inline => (false, "perl -e 'x'"),
+        Why::AwkWrite => (false, "awk 'BEGIN { print \"x\" > \"f\" }'"),
         Why::Integer => (false, "declare -i N=1"),
         Why::DirectoryOption => (false, "make -C tools"),
         Why::ShellText => (false, "sh -c 'echo \"a\"'"),

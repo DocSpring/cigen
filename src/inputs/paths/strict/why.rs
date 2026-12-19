@@ -17,8 +17,9 @@ pub(super) const RUNS: [Why; 4] = [
 ];
 
 /// The reasons that say a step leaves outside the project, or where cigen can't tell, what can
-/// differ between runs with the same hash (#564, #667): a download or an in-place edit.
-pub(super) const LEAVES_OUTSIDE: [Why; 7] = [
+/// differ between runs with the same hash (#564, #667): a download or an in-place edit, or an
+/// `awk` program's write to a path cigen doesn't read (#610).
+pub(super) const LEAVES_OUTSIDE: [Why; 8] = [
     Why::DownloadOutside,
     Why::PackageDownload,
     Why::SubmoduleRemote,
@@ -26,6 +27,7 @@ pub(super) const LEAVES_OUTSIDE: [Why; 7] = [
     Why::UnseenTarget,
     Why::UnseenContent,
     Why::UnlistedDownload,
+    Why::AwkWrite,
 ];
 
 /// Whether `why` is one `strict_inputs: false` never sets aside ([`RUNS`], [`LEAVES_OUTSIDE`]):
@@ -196,6 +198,7 @@ reasons! {
     Expression => "an expression other than `github.workspace` or `runner.workspace`",
     ExpressionNeverCloses => "an expression that never closes",
     Inline => "an inline program, which may run a script cigen can't see (move it into a script file the step names)",
+    AwkWrite => "an `awk` program that writes a file (`print > \"f\"`), whose path cigen doesn't read",
     Integer => "an integer variable, whose assignments are arithmetic",
     DirectoryOption => "another command's directory option",
     ArithmeticUnseen => "arithmetic on a value cigen can't see",

@@ -27,7 +27,11 @@ fn a_write_is_read_behind_any_spelling() {
         ("sh -c 'cp a .cargo/config.toml'", CONFIG),
         ("sed -Ei s/a/b/ Makefile\nmake", INLINE),
         ("sed -n 'w gen.sh' in.txt\nmake", RUNS),
-        ("awk 'BEGIN { print 1 > \"gen.sh\" }'\nmake", INLINE),
+        // Refused where it writes, before the command after it (#610).
+        (
+            "awk 'BEGIN { print 1 > \"gen.sh\" }'\nmake",
+            "an `awk` program that writes a file",
+        ),
         ("perl -lne 'print' in.txt\nmake", RUNS),
         ("perl -Ilib -pi -e s/a/b/ Makefile\nmake", RUNS),
         ("ruby -e 'File.write(\"gen.sh\", 1)'\nmake", RUNS),
