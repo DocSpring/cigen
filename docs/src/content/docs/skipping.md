@@ -882,7 +882,7 @@ CircleCI `when:`. A build anywhere else may not run, so the run pulls the tag an
 build in another job, a build inside `$( )` or a shell's `-c` text, and a build after the run.
 
 The tag may hold a variable cigen can't see the value of, as in `docker build -t "app:${SHA}" .` then
-`docker run "app:${SHA}"` (unreleased, on main). The run counts as the build's when its image is written in the same
+`docker run "app:${SHA}"`. The run counts as the build's when its image is written in the same
 words, in the same script, as the tag the build gave. The build surely runs first, by the rule above, and the run
 stands at the script's top level too, or straight after the build's `&&`, not in a subshell, a `$( )` or a pipeline.
 Nothing between the two may give the variable another value
