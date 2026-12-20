@@ -1034,7 +1034,7 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   nested `uses:` with an expression, a cycle, or anything cigen can't fetch or resolve.
 - A composite action from another repository may also download what it runs when the job runs, and the action's
   commit doesn't pin that. So cigen reads each `run:` step in `sh` or `bash` in the `action.yml` it fetched, at any
-  depth, and checks it for three kinds of download (unreleased, on main):
+  depth, and checks it for three kinds of download:
   - a download piped into a shell or an interpreter (`curl -fsSL https://example.com/install.sh | sh`), or written
     to a file the step then runs by the same name (`curl -o install.sh … && sh install.sh`, `./tool` after
     `curl -o tool …`);
