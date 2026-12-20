@@ -1080,7 +1080,7 @@ __dir__)`). cigen follows the script either one names (unreleased, on main). A
   text or an environment file, in code, comments or strings alike: `require`, `import`, `process`, `global`, `module`,
   `constructor`, `Reflect`, `eval`, `Function`, `setTimeout`, `setInterval`, `WebAssembly`, `__`, `fs`, `exec`,
   `spawn`, `glob`, `io.`, `exportVariable`, `addPath` or `exportSecret`. It also refuses a computed member access
-  (`payload['head']`; `commits[0]` and `labels: ['bug']` are read) and an expression outside a string literal, since
+  (`payload['head']`, `names[i]`; `commits[0]` and `labels: ['bug']` are read) and an expression outside a string literal, since
   its value may add code. A
   `shell:` other than bash or sh with their usual options, or pwsh, powershell or cmd alone, makes cigen refuse the
   step, and so do `BASH_ENV`, `ENV`, `CDPATH`, `HOME`, `OLDPWD` or `PWD` set in an `env:` block or in a script. So does

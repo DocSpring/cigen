@@ -96,8 +96,8 @@ fn refused(script: &str) -> Option<String> {
     }
 }
 
-/// The first computed member access in `script` (`a['b']`, `f()[x + 1]`) whose key isn't
-/// digits or a plain name: what it reaches cigen can't name. A `[` after a name, `)` or `]`
+/// The first computed member access in `script` (`a['b']`, `names[i]`, `f()[x + 1]`) whose
+/// key isn't digits: what it reaches cigen can't name. A `[` after a name, `)` or `]`
 /// is an access; after anything else (`labels: ['bug']`) it starts an array.
 fn computed_access(script: &str) -> Option<&str> {
     let bytes = script.as_bytes();
@@ -131,9 +131,9 @@ fn computed_access(script: &str) -> Option<&str> {
             return Some(&script[open..]);
         };
         let key = script[open + 1..close].trim();
-        let plain = key.bytes().all(|c| c.is_ascii_digit())
-            || (key.bytes().all(name_char) && !key.starts_with(|c: char| c.is_ascii_digit()));
-        if key.is_empty() || !plain {
+        // Only a digit key: a name's value may be built from text (`'constr' + 'uctor'`), which
+        // the check for unsafe text can't see (#948's review).
+        if key.is_empty() || !key.bytes().all(|c| c.is_ascii_digit()) {
             let start = word_start.min(open);
             return Some(&script[start..=close]);
         }
@@ -250,7 +250,6 @@ mod tests {
             "await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body: 'hi' })",
             "await github.rest.issues.addLabels({ ...context.repo, labels: ['bug', 'ci'] })",
             "core.info(context.payload.commits[0].message)",
-            "const names = ['a']; core.info(names[i])",
             "return ['a', 'b']",
         ] {
             assert_eq!(refused(script), None, "{script}");
@@ -292,6 +291,10 @@ mod tests {
             "f()['x']",
             "a[0]['b']",
             "a [`x`]",
+            "const names = ['a']; core.info(names[i])",
+            // Names built from text, which no listed word matches whole.
+            "const a = 'fil' + 'ter', b = 'constr' + 'uctor'; [][a][b]('return pro' + 'cess.mainModule.req' + 'uire(\"fs\")')()",
+            "const a = 'fil' + 'ter', b = 'constr' + 'uctor'; [][a][b]('return 1')()",
             // An expression in code: its value may be code that reads a file.
             "${{ inputs.code }}",
             "core.info(1); ${{ vars.MORE }}",
