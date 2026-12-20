@@ -42,6 +42,15 @@ fn editing_a_script_in_a_mounted_project_folder_makes_the_job_run() {
             "docker container create -v ./app:/w alpine sh /w/run.sh",
             "app/run.sh",
         ),
+        // `source=` is a mount option, not a command: the strict reader reads it (#941).
+        (
+            "docker run --rm --mount type=bind,source=./app,target=/w alpine sh /w/run.sh",
+            "app/run.sh",
+        ),
+        (
+            "docker run --rm --mount=type=bind,src=./app,dst=/w alpine sh /w/run.sh",
+            "app/run.sh",
+        ),
         (
             "sudo docker run --rm -v ./ci/test.sh:/t.sh alpine sh /t.sh",
             "ci/test.sh",
@@ -71,7 +80,6 @@ fn a_spelling_the_strict_reader_refuses_always_runs() {
     for command in [
         r#"docker run --rm -v "$PWD:/w" -w /w alpine sh ci/test.sh"#,
         r#"docker run --rm --volume="$(pwd)/app:/w" alpine sh /w/run.sh"#,
-        "docker run --rm --mount type=bind,source=./app,target=/w alpine sh /w/run.sh",
     ] {
         assert_eq!(
             outcome(command, "ci/test.sh"),

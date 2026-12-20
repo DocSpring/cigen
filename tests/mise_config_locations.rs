@@ -125,6 +125,9 @@ fn mise_sent_to_a_directory_reads_its_configs() {
         "mise -C server install",
         "mise -C ./server/ run test",
         "mise -Cserver install",
+        // `--cd` is mise's long option for the same: an option, not a `cd` (#941).
+        "mise --cd server run test",
+        "mise --cd=./server install",
     ] {
         for edited in [
             "server/mise.toml",
@@ -133,16 +136,6 @@ fn mise_sent_to_a_directory_reads_its_configs() {
         ] {
             editing_moves_the_hash(command, "", &files, edited);
         }
-    }
-    // `--cd` holds the word `cd`, which the strict grammar reads as a move it can't follow: the
-    // job runs every time, whatever changes.
-    for command in ["mise --cd server run test", "mise --cd=./server install"] {
-        let one = hash(command, "", &files, "server/mise.toml", "one = 1\n");
-        assert_ne!(
-            one,
-            hash(command, "", &files, "server/mise.toml", "one = 1\n"),
-            "{command}"
-        );
     }
 }
 

@@ -13,9 +13,15 @@ pub const SHA_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 pub const TESTS: &str = "Run tests";
 pub const UNCHECKED: &str = "cigen check-toolchains::Rust `stable`";
 
-/// A dist server whose `stable` checksum is `sha`.
+/// A dist server whose `stable` checksum is `sha`. A test may write its path into a step, so it
+/// lives under a neutral root (`/tmp` where there is one), not the checkout's own temporary
+/// directory, whose name may hold a word cigen reads as a command (#941).
 pub fn dist(sha: &str) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
+    let neutral = Path::new("/tmp");
+    let builder = tempfile::Builder::new()
+        .prefix("rust-dist")
+        .tempdir_in(neutral);
+    let dir = builder.unwrap_or_else(|_| tempfile::tempdir().unwrap());
     publish(dir.path(), sha);
     dir
 }
