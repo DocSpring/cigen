@@ -1074,7 +1074,10 @@ __dir__)`). cigen follows the script either one names (unreleased, on main). A
   top of the grammar, a raw-text check for anything that could change directory (`cd` split by quotes, `$'…'`,
   `/dev/stdin`, `env -C`, `make -C`, `git -C`, `pnpm -C`, `docker run -w`) can only refuse a step the grammar would
   place, never place one it refuses. A PowerShell or cmd script is placed only when it is one plain command with literal
-  words, and single quotes holding `$`, `\` or a backtick, or a backslash in double quotes, are refused there. A
+  words, and single quotes holding `$`, `\` or a backtick, or a backslash in double quotes, are refused there.
+  `actions/github-script`'s `script` is JavaScript, so it isn't read as shell (unreleased, on main). cigen refuses a
+  script that may read or run a project file (`require`, `import`, `fs`, `exec`, `glob`, `io.`, `eval`). It also
+  refuses an expression outside a string literal, since its value may add code. A
   `shell:` other than bash or sh with their usual options, or pwsh, powershell or cmd alone, makes cigen refuse the
   step, and so do `BASH_ENV`, `ENV`, `CDPATH`, `HOME`, `OLDPWD` or `PWD` set in an `env:` block or in a script. So does
   a directory cigen can't place: a variable or an expression (`${{ inputs.dir }}`, `cd "$APP_DIR"`,

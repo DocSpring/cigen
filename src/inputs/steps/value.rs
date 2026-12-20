@@ -159,6 +159,10 @@ impl Walk<'_> {
                     self.text(script, starts, true);
                     self.notes_runner_env_file(&starts.start, &starts.dirs, script);
                 }
+                // `actions/github-script`'s `script` is JavaScript, not shell (#666).
+                ("with", Value::Object(with)) if super::github_script::is_github_script(map) => {
+                    self.github_script(with, starts)?;
+                }
                 _ => self.value(item, starts)?,
             }
         }
