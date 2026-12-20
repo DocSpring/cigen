@@ -16,7 +16,8 @@ fn validate(steps: &str, action: &str) -> std::process::Output {
         )
         .write("src/lib.rs", "pub fn one() {}\n")
         .write("tools/a.sh", "echo a\n")
-        .write("tools/b.sh", "sh \"$SCRIPT\"\n");
+        .write("tools/b.sh", "sh \"$SCRIPT\"\n")
+        .write("deploy.sh", "echo deploying\n");
     if !action.is_empty() {
         repo.write(".github/actions/x/action.yml", action);
     }
@@ -33,6 +34,9 @@ fn a_job_steps_env_path_with_an_unseen_extension_is_refused() {
         "tools/a.${{ vars.EXT }}",
         "tools/a.$EXT",
         "./tools/a.${EXT}",
+        // A root script (#945's review).
+        "deploy.${{ vars.EXT }}",
+        "deploy.$EXT",
     ] {
         let steps = format!("  - run: sh tools/b.sh\n    env:\n      SCRIPT: \"{value}\"\n");
         let output = validate(&steps, "");

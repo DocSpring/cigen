@@ -97,9 +97,9 @@ fn an_exported_value_may_not_name_a_file_in_the_checkout() {
         // An unseen value that isn't a path's extension (#661).
         "1.0.${{ github.run_number }}",
         "dist/1.0.${{ github.run_number }}",
-        "v1.$BUILD",
         "dist/${{ matrix.os }}",
         "${{ vars.NAME }}.${{ vars.EXT }}",
+        "%NAME%.${{ vars.EXT }}",
     ] {
         assert!(!names_the_checkout(value, &rooted), "{value}");
         assert!(exported_safe("ANY", value, &rooted), "{value}");
@@ -122,6 +122,10 @@ fn an_exported_value_may_not_name_a_file_in_the_checkout() {
         "tools/a.${EXT}",
         "./a.${{ inputs.name }}",
         "$GITHUB_WORKSPACE/tools/a.$EXT",
+        // At the root too (#945's review); a version-like name with a letter fails closed.
+        "deploy.${{ vars.EXT }}",
+        "deploy.$EXT",
+        "v1.$BUILD",
     ] {
         assert!(names_the_checkout(value, &rooted), "{value}");
         assert!(!exported_safe("ANY", value, &rooted), "{value}");

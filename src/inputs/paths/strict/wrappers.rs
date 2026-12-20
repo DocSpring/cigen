@@ -81,13 +81,12 @@ pub(super) fn names_the_checkout(value: &str, rooted: &dyn Fn(&str) -> String) -
     })
 }
 
-/// Whether `piece` is a path whose extension is a value cigen can't see (`tools/a.${{ vars.EXT }}`,
-/// `$W/a.$EXT`): it may be a script's (#661). Only a path counts (a `/` in it), and only a name
-/// with a letter before the dot, so a version (`1.0.${{ github.run_number }}`) doesn't.
+/// Whether `piece` names a file whose extension is a value cigen can't see
+/// (`tools/a.${{ vars.EXT }}`, `deploy.$EXT`): it may be a script's (#661). The name before the
+/// dot must be a plain file name (letters, digits, `_`, `-`, `.`) with a letter in it, so a
+/// version (`1.0.${{ github.run_number }}`) and `${{ x }}.${{ y }}` don't count.
 fn unseen_extension(piece: &str) -> bool {
-    let Some((directory, file)) = piece.rsplit_once('/') else {
-        return false;
-    };
+    let (directory, file) = piece.rsplit_once('/').unwrap_or(("", piece));
     // The first dot an unseen value follows: an expression holds dots of its own
     // (`a.${{vars.EXT}}`).
     let at = [".$", ".`"].iter().filter_map(|dot| file.find(dot)).min();
@@ -95,7 +94,8 @@ fn unseen_extension(piece: &str) -> bool {
         return false;
     };
     let name = &file[..at];
-    let named = name.chars().any(|c| c.is_ascii_alphabetic()) && !name.contains(['$', '`']);
+    let plain = (name.chars()).all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c));
+    let named = plain && name.chars().any(|c| c.is_ascii_alphabetic());
     named && !directory.ends_with(['$', '{'])
 }
 
