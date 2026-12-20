@@ -1,23 +1,44 @@
 //! `actions/github-script`'s `script` is JavaScript the action's Node runtime runs, never shell
-//! (#666), so it isn't read for moves or the paths it names. A script that may read or run a
-//! project file (`require`, `import`, `fs`, `exec`, `glob`) is refused, and so is one an
-//! expression may add code to: an expression outside a string literal, whose value cigen can't
-//! see.
+//! (#666), so it isn't read for moves or the paths it names. cigen doesn't parse JavaScript: a
+//! script is read only when it holds none of the text that could reach a file, a module, a
+//! global, code built from text or an environment file ([`UNSAFE`]), no computed member access,
+//! and no expression in code, whose value cigen can't see.
 
 use super::{Starts, Walk};
 use anyhow::Result;
-use once_cell::sync::Lazy;
-use regex::Regex;
 use serde_json::{Map, Value};
 
-/// What lets a script read or run a file: a module loaded, Node's file system, a process
-/// started, a glob walked, a file copied or moved, or code built from text.
-static READS_FILES: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
-        r"\brequire\s*\(|\bimport\b|\bfs\b|\breadFile|\bexec|\bspawn|\bchild_process\b|\bglob\b|\bio\s*\.|\beval\s*\(|\bFunction\s*\(",
-    )
-    .expect("a valid regex")
-});
+/// Text that may let a script read or run a file, reach one through Node's module system or
+/// globals, run text as code, or write an environment file for later steps. Matched anywhere,
+/// comments and strings included, never word by word: JavaScript has more ways in than cigen
+/// could list, so a script is read only when none of these is in it (#948's review).
+const UNSAFE: &[&str] = &[
+    "require",
+    "import",
+    "process",
+    "global",
+    "module",
+    "Reflect",
+    "eval",
+    "Function",
+    // `x.constructor.constructor('code')` is `Function` without the name.
+    "constructor",
+    "setTimeout",
+    "setInterval",
+    "WebAssembly",
+    "__",
+    "fs",
+    "exec",
+    "spawn",
+    "glob",
+    "io.",
+    "exportVariable",
+    "addPath",
+    "exportSecret",
+];
+
+/// Words after which a `[` starts an array, not a member access.
+const BEFORE_AN_ARRAY: &[&str] = &["return", "of", "in", "await", "yield", "case", "typeof"];
 
 impl Walk<'_> {
     /// Reads `with`, the inputs of a step that uses `actions/github-script`: every input but
@@ -54,10 +75,15 @@ pub(super) fn is_github_script(map: &Map<String, Value>) -> bool {
 
 /// Why cigen can't tell what `script` reads, if it can't.
 fn refused(script: &str) -> Option<String> {
-    if let Some(found) = READS_FILES.find(script) {
+    if let Some(found) = UNSAFE.iter().find(|text| script.contains(*text)) {
         return Some(format!(
-            "an `actions/github-script` script that may read a project file (`{}`)",
-            found.as_str().trim_end_matches(['(', ' ', '.'])
+            "an `actions/github-script` script with `{found}`, which may read or run a file \
+             cigen can't see"
+        ));
+    }
+    if let Some(access) = computed_access(script) {
+        return Some(format!(
+            "an `actions/github-script` script with `{access}`, a member cigen can't name"
         ));
     }
     match code_expression(script) {
@@ -68,6 +94,51 @@ fn refused(script: &str) -> Option<String> {
         )),
         Err(why) => Some(format!("an `actions/github-script` script with {why}")),
     }
+}
+
+/// The first computed member access in `script` (`a['b']`, `f()[x + 1]`) whose key isn't
+/// digits or a plain name: what it reaches cigen can't name. A `[` after a name, `)` or `]`
+/// is an access; after anything else (`labels: ['bug']`) it starts an array.
+fn computed_access(script: &str) -> Option<&str> {
+    let bytes = script.as_bytes();
+    for (open, _) in script.match_indices('[') {
+        let before = script[..open].trim_end();
+        let Some(&last) = before.as_bytes().last() else {
+            continue;
+        };
+        let name_char = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'$';
+        if !(name_char(last) || last == b')' || last == b']') {
+            continue;
+        }
+        let word_start = before
+            .bytes()
+            .rposition(|c| !name_char(c))
+            .map_or(0, |at| at + 1);
+        if BEFORE_AN_ARRAY.contains(&&before[word_start..]) {
+            continue;
+        }
+        // The `]` that closes it, nested brackets included.
+        let mut depth = 0usize;
+        let close = (open..bytes.len()).find(|&at| {
+            match bytes[at] {
+                b'[' => depth += 1,
+                b']' => depth -= 1,
+                _ => {}
+            }
+            depth == 0
+        });
+        let Some(close) = close else {
+            return Some(&script[open..]);
+        };
+        let key = script[open + 1..close].trim();
+        let plain = key.bytes().all(|c| c.is_ascii_digit())
+            || (key.bytes().all(name_char) && !key.starts_with(|c: char| c.is_ascii_digit()));
+        if key.is_empty() || !plain {
+            let start = word_start.min(open);
+            return Some(&script[start..=close]);
+        }
+    }
+    None
 }
 
 /// The first `${{ … }}` in `script` that stands in code, not in a string literal or a comment,
@@ -176,6 +247,11 @@ mod tests {
             "core.setOutput('n', `${context.runNumber}`)",
             "core.info(`${a ? 'x' : `y${b}`} and ${{ github.sha }}`)",
             "core.info({ a: '}' })",
+            "await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body: 'hi' })",
+            "await github.rest.issues.addLabels({ ...context.repo, labels: ['bug', 'ci'] })",
+            "core.info(context.payload.commits[0].message)",
+            "const names = ['a']; core.info(names[i])",
+            "return ['a', 'b']",
         ] {
             assert_eq!(refused(script), None, "{script}");
         }
@@ -194,6 +270,28 @@ mod tests {
             "require('child_process').execSync('make')",
             "eval(core.getInput('code'))",
             "new Function('return 1')()",
+            // #948's review: more ways into a module, code from text, environment files.
+            "__original_require__('child_process')",
+            "core.info(context.__proto__)",
+            "core.info.constructor.constructor('return 1')()",
+            "this['req' + 'uire']('child')",
+            "globalThis.require('x')",
+            "process.mainModule.require('x')",
+            "module.constructor._load('x')",
+            "process.binding('x')",
+            "setTimeout('code', 0)",
+            "setInterval('code', 10)",
+            "Reflect.get(core, 'x')",
+            "await WebAssembly.instantiate(bytes)",
+            "core.exportVariable('A', '1')",
+            "core.addPath('bin')",
+            "core.exportSecret('x')",
+            // A member cigen can't name.
+            "context.payload.pull_request['head']",
+            "core[name + 'x']('a')",
+            "f()['x']",
+            "a[0]['b']",
+            "a [`x`]",
             // An expression in code: its value may be code that reads a file.
             "${{ inputs.code }}",
             "core.info(1); ${{ vars.MORE }}",

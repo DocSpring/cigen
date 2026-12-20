@@ -3077,8 +3077,9 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    `tee`, `dd`, `sort`, `uniq` (checked by `written`), shells (their text is read) and programs that only read or
    look at a file pass. The `Placed::Text` note has its own advice (`convert/always_runs.rs`).
    `actions/github-script`'s `script` is JavaScript, read by `steps/github_script.rs` in place of the shell tokens every
-   other `with:` value gets (#666). A script naming `require`, `import`, `fs`, `exec`, `spawn`, `glob`, `io.`, `eval`
-   or `Function(` is refused. A small scanner walks its strings, comments and template literals; an expression in code
+   other `with:` value gets (#666). JavaScript isn't parsed: a script holding any `UNSAFE` text, as a substring anywhere
+   (`require`, `process`, `global`, `module`, `constructor`, `__`, `fs`, `exec`, `exportVariable`, `addPath` and the
+   rest), is refused, and so is a computed member access whose key isn't digits or a plain name (#948's review). A small scanner walks its strings, comments and template literals; an expression in code
    (`${{ inputs.code }}` on its own, or inside a template's `${ … }`) is refused, and so is a string, comment or
    template that never closes.
    A script a command runs is checked too (`strict/scripts.rs`, #622): a shell's script operand, through a wrapper or

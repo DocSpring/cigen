@@ -1075,9 +1075,13 @@ __dir__)`). cigen follows the script either one names (unreleased, on main). A
   `/dev/stdin`, `env -C`, `make -C`, `git -C`, `pnpm -C`, `docker run -w`) can only refuse a step the grammar would
   place, never place one it refuses. A PowerShell or cmd script is placed only when it is one plain command with literal
   words, and single quotes holding `$`, `\` or a backtick, or a backslash in double quotes, are refused there.
-  `actions/github-script`'s `script` is JavaScript, so it isn't read as shell (unreleased, on main). cigen refuses a
-  script that may read or run a project file (`require`, `import`, `fs`, `exec`, `glob`, `io.`, `eval`). It also
-  refuses an expression outside a string literal, since its value may add code. A
+  `actions/github-script`'s `script` is JavaScript, so it isn't read as shell (unreleased, on main). cigen doesn't parse
+  JavaScript, so it refuses a script that holds any text that could reach a file, a module, a global, code built from
+  text or an environment file, in code, comments or strings alike: `require`, `import`, `process`, `global`, `module`,
+  `constructor`, `Reflect`, `eval`, `Function`, `setTimeout`, `setInterval`, `WebAssembly`, `__`, `fs`, `exec`,
+  `spawn`, `glob`, `io.`, `exportVariable`, `addPath` or `exportSecret`. It also refuses a computed member access
+  (`payload['head']`; `commits[0]` and `labels: ['bug']` are read) and an expression outside a string literal, since
+  its value may add code. A
   `shell:` other than bash or sh with their usual options, or pwsh, powershell or cmd alone, makes cigen refuse the
   step, and so do `BASH_ENV`, `ENV`, `CDPATH`, `HOME`, `OLDPWD` or `PWD` set in an `env:` block or in a script. So does
   a directory cigen can't place: a variable or an expression (`${{ inputs.dir }}`, `cd "$APP_DIR"`,
