@@ -105,7 +105,13 @@ impl Lexer<'_> {
                             Some('$') if self.rest().starts_with("${{") => {
                                 return Err((Why::ExpressionInSingleQuotes, here));
                             }
-                            Some(c) => text.push(c),
+                            Some(c) => {
+                                // A backslash in quotes: how many bash removes depends on the
+                                // quotes and what follows, so the word isn't taken as a path
+                                // (#946's review).
+                                not_only_quotes |= c == '\\';
+                                text.push(c);
+                            }
                         }
                         self.index += 1;
                     }
@@ -122,19 +128,24 @@ impl Lexer<'_> {
                             // character after them. Before any other character but a newline (a
                             // line continuation, which joins lines) the backslash is itself, as in
                             // bash (`"a\tb"` is `a`, `\`, `t`, `b`).
-                            Some('\\') if !self.windows => match self.peek(1) {
-                                Some(c @ ('"' | '\\' | '$' | '`')) => {
-                                    text.push(c);
-                                    self.index += 2;
+                            Some('\\') if !self.windows => {
+                                // How many backslashes bash removes here depends on what
+                                // follows: the word isn't taken as a path (#946's review).
+                                not_only_quotes = true;
+                                match self.peek(1) {
+                                    Some(c @ ('"' | '\\' | '$' | '`')) => {
+                                        text.push(c);
+                                        self.index += 2;
+                                    }
+                                    Some('\n') | None => {
+                                        return Err((Why::BackslashInDoubleQuotes, here));
+                                    }
+                                    Some(_) => {
+                                        text.push('\\');
+                                        self.index += 1;
+                                    }
                                 }
-                                Some('\n') | None => {
-                                    return Err((Why::BackslashInDoubleQuotes, here));
-                                }
-                                Some(_) => {
-                                    text.push('\\');
-                                    self.index += 1;
-                                }
-                            },
+                            }
                             Some('\\') => return Err((Why::BackslashInDoubleQuotes, here)),
                             Some('$' | '`') => {
                                 not_only_quotes = true;

@@ -3075,8 +3075,9 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    A script a command runs is checked too (`strict/scripts.rs`, #622): a shell's script operand, through a wrapper or
    not, notes `Placed::Script`, and a relative path run as the command word notes `Placed::Ran`. A quoted command
    word is read when quotes are all that kept it from being literal and it holds a `/` (`Word::only_quoted`,
-   `"./tools/x.sh"`, a composite action's `"$GITHUB_ACTION_PATH/x.sh"`, #665); a quoted keyword, builtin or move
-   (`"fi"`, `"cd"`) is still refused. The step walk places
+   `"./tools/x.sh"`, `"./tools/"x.sh`, a composite action's `"$GITHUB_ACTION_PATH/x.sh"`, #665); a quoted keyword,
+   builtin or move (`"fi"`, `"cd"`), a backslash inside quotes (how many bash removes depends on the quotes) and
+   `$'…'` or `$"…"` are still refused. The step walk places
    either, from every directory the command runs in, only when git's listing says the hash reads it
    (`steps/scripts.rs`): a tracked file, an untracked one git doesn't ignore (known problem 72), or a path through a
    tracked link or a submodule, which the walk follows. What the local disk holds never decides. A path under a

@@ -108,6 +108,9 @@ fn a_quoted_path_names_a_program() {
         "\"./tools/x.sh\"",
         "'./tools/x.sh' --flag",
         "\"tools/x.sh\" a",
+        // Quoted and unquoted parts joined: the same path (#946's review).
+        "\"./tools/\"x.sh",
+        "./\"tools\"/x.sh",
     ] {
         assert_eq!(refused(text), None, "{text}");
     }
@@ -119,6 +122,12 @@ fn a_quoted_path_names_a_program() {
         // A glob outside the quotes: bash matches it against file names.
         "\"./tools/\"*.sh",
         "\"./tools/x\"?.sh",
+        // A backslash in quotes, and ANSI-C and locale quoting (#946's review).
+        "\"./tools/x\\\\.sh\"",
+        "\"./tools/x\\.sh\"",
+        "'./tools/x\\.sh'",
+        "$'./tools/x\\x2esh'",
+        "$\"./tools/x.sh\"",
     ] {
         assert!(refused(text).is_some(), "{text}");
     }
