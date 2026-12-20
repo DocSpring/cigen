@@ -1,8 +1,11 @@
 //! `actions/github-script`'s `script` is JavaScript the action's Node runtime runs, never shell
 //! (#666), so it isn't read for moves or the paths it names. cigen doesn't parse JavaScript: a
 //! script is read only when it holds none of the text that could reach a file, a module, a
-//! global, code built from text or an environment file ([`UNSAFE`]), no computed member access,
-//! and no expression in code, whose value cigen can't see.
+//! global, code built from text or an environment file ([`UNSAFE`]), only names it may reach,
+//! and no expression in code, whose value cigen can't see. What it names is an allowlist
+//! ([`names`]): the text check is a second guard.
+
+mod names;
 
 use super::{Starts, Walk};
 use anyhow::Result;
@@ -36,9 +39,6 @@ const UNSAFE: &[&str] = &[
     "addPath",
     "exportSecret",
 ];
-
-/// Words after which a `[` starts an array, not a member access.
-const BEFORE_AN_ARRAY: &[&str] = &["return", "of", "in", "await", "yield", "case", "typeof"];
 
 impl Walk<'_> {
     /// Reads `with`, the inputs of a step that uses `actions/github-script`: every input but
@@ -81,10 +81,8 @@ fn refused(script: &str) -> Option<String> {
              cigen can't see"
         ));
     }
-    if let Some(access) = computed_access(script) {
-        return Some(format!(
-            "an `actions/github-script` script with `{access}`, a member cigen can't name"
-        ));
+    if let Some(why) = names::refused(script) {
+        return Some(format!("an `actions/github-script` script with {why}"));
     }
     match code_expression(script) {
         Ok(None) => None,
@@ -94,51 +92,6 @@ fn refused(script: &str) -> Option<String> {
         )),
         Err(why) => Some(format!("an `actions/github-script` script with {why}")),
     }
-}
-
-/// The first computed member access in `script` (`a['b']`, `names[i]`, `f()[x + 1]`) whose
-/// key isn't digits: what it reaches cigen can't name. A `[` after a name, `)` or `]`
-/// is an access; after anything else (`labels: ['bug']`) it starts an array.
-fn computed_access(script: &str) -> Option<&str> {
-    let bytes = script.as_bytes();
-    for (open, _) in script.match_indices('[') {
-        let before = script[..open].trim_end();
-        let Some(&last) = before.as_bytes().last() else {
-            continue;
-        };
-        let name_char = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'$';
-        if !(name_char(last) || last == b')' || last == b']') {
-            continue;
-        }
-        let word_start = before
-            .bytes()
-            .rposition(|c| !name_char(c))
-            .map_or(0, |at| at + 1);
-        if BEFORE_AN_ARRAY.contains(&&before[word_start..]) {
-            continue;
-        }
-        // The `]` that closes it, nested brackets included.
-        let mut depth = 0usize;
-        let close = (open..bytes.len()).find(|&at| {
-            match bytes[at] {
-                b'[' => depth += 1,
-                b']' => depth -= 1,
-                _ => {}
-            }
-            depth == 0
-        });
-        let Some(close) = close else {
-            return Some(&script[open..]);
-        };
-        let key = script[open + 1..close].trim();
-        // Only a digit key: a name's value may be built from text (`'constr' + 'uctor'`), which
-        // the check for unsafe text can't see (#948's review).
-        if key.is_empty() || !key.bytes().all(|c| c.is_ascii_digit()) {
-            let start = word_start.min(open);
-            return Some(&script[start..=close]);
-        }
-    }
-    None
 }
 
 /// The first `${{ … }}` in `script` that stands in code, not in a string literal or a comment,
@@ -245,7 +198,7 @@ mod tests {
             "/* it's */ core.info(\"${{ inputs.name }}\")",
             "core.info(`a\nb`)",
             "core.setOutput('n', `${context.runNumber}`)",
-            "core.info(`${a ? 'x' : `y${b}`} and ${{ github.sha }}`)",
+            "const a = 1, b = 2;\ncore.info(`${a ? 'x' : `y${b}`} and ${{ github.sha }}`)",
             "core.info({ a: '}' })",
             "await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body: 'hi' })",
             "await github.rest.issues.addLabels({ ...context.repo, labels: ['bug', 'ci'] })",

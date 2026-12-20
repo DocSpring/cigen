@@ -1075,13 +1075,15 @@ __dir__)`). cigen follows the script either one names (unreleased, on main). A
   `/dev/stdin`, `env -C`, `make -C`, `git -C`, `pnpm -C`, `docker run -w`) can only refuse a step the grammar would
   place, never place one it refuses. A PowerShell or cmd script is placed only when it is one plain command with literal
   words, and single quotes holding `$`, `\` or a backtick, or a backslash in double quotes, are refused there.
-  `actions/github-script`'s `script` is JavaScript, so it isn't read as shell (unreleased, on main). cigen doesn't parse
-  JavaScript, so it refuses a script that holds any text that could reach a file, a module, a global, code built from
-  text or an environment file, in code, comments or strings alike: `require`, `import`, `process`, `global`, `module`,
-  `constructor`, `Reflect`, `eval`, `Function`, `setTimeout`, `setInterval`, `WebAssembly`, `__`, `fs`, `exec`,
-  `spawn`, `glob`, `io.`, `exportVariable`, `addPath` or `exportSecret`. It also refuses a computed member access
-  (`payload['head']`, `names[i]`; `commits[0]` and `labels: ['bug']` are read) and an expression outside a string literal, since
-  its value may add code. A
+  `actions/github-script`'s `script` is JavaScript, so it isn't read as shell (unreleased, on main). Every name a
+  script uses, other than a member (`a.b`) or a key (`{ body: 'hi' }`), must be a keyword, a name the script declares,
+  or one of `github`, `context`, `core`, `JSON`, `Math`, `String`, `Number`, `Boolean`, `Array`, `Date`, `console`,
+  `Promise`, `Set`, `Map`, `parseInt`, `parseFloat`, `encodeURIComponent`, `decodeURIComponent` and `isNaN`.
+  `Object`, `Reflect`, `Proxy`, `Symbol`, `this`, `globalThis` and `fetch` are refused on purpose, and so is a script
+  that declares one of Node's globals. A computed member or key must be a digit (`commits[0]`; `payload['head']`,
+  `names[i]` and `{ [key]: 1 }` are refused). As a second guard, a script is refused when it holds text such as
+  `require`, `import`, `process`, `constructor`, `__`, `fs`, `exec`, `exportVariable` or `addPath` anywhere, comments
+  and strings included. An expression outside a string literal is refused too, since its value may add code. A
   `shell:` other than bash or sh with their usual options, or pwsh, powershell or cmd alone, makes cigen refuse the
   step, and so do `BASH_ENV`, `ENV`, `CDPATH`, `HOME`, `OLDPWD` or `PWD` set in an `env:` block or in a script. So does
   a directory cigen can't place: a variable or an expression (`${{ inputs.dir }}`, `cd "$APP_DIR"`,
