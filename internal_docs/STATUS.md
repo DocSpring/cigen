@@ -2926,7 +2926,10 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    `LD_PRELOAD`, `APT_CONFIG`, flags such as `RUSTFLAGS` (no `@argfile`), `CFLAGS` (no `-B`),
    `NODE_OPTIONS` and `MAKEFLAGS`, and `GIT_CONFIG_*`), any variable a program can read (`env:`, `$GITHUB_ENV`,
    `export`, `env`, one set for a command: `strict/exports.rs`) set to a script, module or library that may be in the
-   checkout, any command but one that runs nothing or a filter, and any command substitution, after a write to
+   checkout (by its extension, or a file whose extension is a value cigen can't see: `tools/a.${{ vars.EXT }}`,
+   `deploy.$EXT`, `wrappers::unseen_extension`, #661; the name before that dot must be a plain file name with a
+   letter, so a version isn't one, while `release.${{ github.run_number }}` is refused, failing closed; one with no
+   dot, such as `tools/a${{ vars.SUFFIX }}`, isn't seen), any command but one that runs nothing or a filter, and any command substitution, after a write to
    anything but GitHub's runner files, a device or a log or report in the project outside the config directories
    (`strict/written.rs`: an allow-list by extension, so `$RUNNER_TEMP`, `/tmp`, home, scripts and every config file
    count; loops and functions are read again with their writes known, and a function defined before a write isn't
