@@ -2,6 +2,32 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.3
+
+### Skipping
+
+- A step refused because an earlier step ran a file that writes `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV` now names
+  that file and how the earlier step reached it (`tools/setup.sh` → `tools/env.sh`, which names one), or where cigen
+  lost the trail (a script run by a path it can't see).
+- A download after a `cd` that leaves the project makes the job run under `strict_inputs: false` in three more forms: a
+  later `cd` out of a temporary directory (`cd /tmp && cd ..`), `..` inside an absolute path (`cd /tmp/../etc`), and a
+  `cd` to a variable cigen can't see (`cd "$RUNNER_TOOL_CACHE"`).
+- An `env:` value that names a file whose extension cigen can't see (`SCRIPT: tools/a.${{ vars.EXT }}`, `deploy.$EXT`)
+  counts as naming a script, so the step is refused, in a job and in a local composite action. Before, an edit to
+  `tools/a.sh` left the hash as it was.
+- A project folder a step gives a project script (`tools/check.sh tools`) is an input of the job: adding a file to it
+  reruns the job, since the script may read or run any file there.
+- A step whose URL or path holds a move word as part of a longer word (`https://example.com/my-cd-tool`,
+  `ls build/my-cd-tool`, `/opt/source-files`) is read instead of refused.
+- A composite action from another repository whose `run:` steps download what they run makes the job run every time:
+  a download piped into a shell (`curl … | sh`) or run from the file it was written to, a download by a program cigen
+  doesn't model, or a package runner at the registry's current version (`pnpm dlx`, `uvx`). An action's version input
+  counts as pinned only when the caller's `with:` or the input's default gives a version other than `latest`. `cigen explain` names the action and the step. A job's own
+  `curl … | sh` is now refused as "a download piped into a command that may run it".
+- A script a task file names from its own directory is followed: make's `$(CURDIR)/scripts/env.sh` in a makefile, and
+  Ruby's `"#{__dir__}/scripts/env.sh"`, `File.join(__dir__, …)` or `File.expand_path(…, __dir__)` in a Rakefile or a
+  `.rake` file. Before, an environment-file write in such a script went unseen.
+
 ## 0.13.2
 
 ### Skipping

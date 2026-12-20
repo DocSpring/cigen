@@ -374,7 +374,7 @@ On top of the job's `inputs`, a job's hash covers:
   `$HOME/` or `/home/circleci/`. A path inside a submodule (`sh tools/check.sh`, with `tools` a submodule) counts the
   submodule's pin, whether it's checked out or not, and so does a local action that is a submodule (`uses: ./tools`) or
   sits inside one.
-- **Folders a step gives a script** (unreleased, on main). A project script the step runs may read or run any file in
+- **Folders a step gives a script**. A project script the step runs may read or run any file in
   a folder it's given (`tools/check.sh tools`, `sh tools/check.sh tools`), so every tracked file in that folder is an
   input: adding `tools/x.sh` reruns the job. An option's value counts too (`--dir tools`, `--dir=tools`), and the
   project root (`.`, `./`, `"$GITHUB_WORKSPACE"`) makes every file an input. Only a plain word given to a project file
@@ -752,7 +752,7 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   the makefile and every makefile it includes (`sh $(CURDIR)/scripts/env.sh`). Ruby's `__dir__` in a Rakefile or a
   `.rake` file is the file's own directory
   (`"#{__dir__}/scripts/env.sh"`, `File.join(__dir__, "scripts", "env.sh")`, `File.expand_path("scripts/env.sh",
-__dir__)`). cigen follows the script either one names (unreleased, on main). A
+__dir__)`). cigen follows the script either one names. A
   local action's steps are read in order, nested local actions included: one that writes such a line, or prints
   `::add-path::`, changes the job's later steps, and a step of the action after it makes cigen refuse the action's step. A nested script's names and task runners are looked up where the step runs it too
   (`cd sub && sh ../tools/a.sh`, where `a.sh` runs `make` or `./b.sh`, reads `sub/Makefile` and `sub/b.sh`), and so are
@@ -820,7 +820,7 @@ __dir__)`). cigen follows the script either one names (unreleased, on main). A
   `RUSTFLAGS=@args` aren't. Any other variable a program can read (in `env:`, `$GITHUB_ENV`, `export`, `env`, or set for
   one command) may not name a script, module or library that may be in the checkout (`SCRIPT=tools/check.sh`,
   `X=$W/x.js`); a directory there (`BUNDLE_PATH=$PWD/vendor/bundle`) is fine. A file whose extension is a value cigen
-  can't see (`SCRIPT=tools/a.${{ vars.EXT }}`, `deploy.$EXT`) counts as one (unreleased, on main). A version
+  can't see (`SCRIPT=tools/a.${{ vars.EXT }}`, `deploy.$EXT`) counts as one. A version
   (`1.0.${{ github.run_number }}`) or a directory (`dist/${{ matrix.os }}`) doesn't. A step that sets `$GITHUB_WORKSPACE`,
   `$RUNNER_TEMP` or GitHub's output files is refused. Writes are an allow-list too: a write may be to `$GITHUB_OUTPUT`
   and its kin (quoted or not), a device (`/dev/null`, `/dev/stdout`, `/dev/stderr`, `/dev/tty`, `/dev/fd/N`), or a log
@@ -933,7 +933,7 @@ __dir__)`). cigen follows the script either one names (unreleased, on main). A
   `cd $HOME` or a bare `cd`) or to an absolute path that isn't a temporary directory (`cd /etc`, `cd /tmp/../etc`), or in a
   `working-directory` or `defaults.run.working-directory` outside the project (`..`, `${{ runner.workspace }}`). A
   `cd` to a variable cigen can't see (`cd "$RUNNER_TOOL_CACHE"`) counts as leaving the project, and so does a later
-  `cd` out of a temporary directory (`cd /tmp && cd .. && curl -o x URL`) (unreleased, on main). A
+  `cd` out of a temporary directory (`cd /tmp && cd .. && curl -o x URL`). A
   package runner that fetches a package at whatever version the registry has makes the job always run too: `pnpm dlx`, `pnpx`, `yarn dlx`, `uvx`, `uv tool run` and `pipx run` of a package without
   an exact version (`create-vite@5.5.2`, `ruff==0.6.9` and `ruff@0.6.9` are exact; `@latest`, `^1` and a bare name
   aren't), a `uv run --with` of one, and `npx`, `npm exec`, `npm x`, `bunx` and `bun x` of one that
