@@ -99,3 +99,27 @@ fn a_quoted_keyword_isnt_a_keyword() {
     let got = refused("if true; then cd a; 'fi'; fi").expect("refused");
     assert!(got.contains("a command word cigen can't read"), "{got}");
 }
+
+/// A quoted path is the program the same path names unquoted (#665). A quoted name without a
+/// `/` (a keyword, a builtin, a move) and a quoted word that expands stay refused.
+#[test]
+fn a_quoted_path_names_a_program() {
+    for text in [
+        "\"./tools/x.sh\"",
+        "'./tools/x.sh' --flag",
+        "\"tools/x.sh\" a",
+    ] {
+        assert_eq!(refused(text), None, "{text}");
+    }
+    for text in [
+        "\"cd\" tools",
+        "'eval' x",
+        "\"$D/x.sh\"",
+        "\"./tools/$X.sh\"",
+        // A glob outside the quotes: bash matches it against file names.
+        "\"./tools/\"*.sh",
+        "\"./tools/x\"?.sh",
+    ] {
+        assert!(refused(text).is_some(), "{text}");
+    }
+}

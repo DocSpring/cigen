@@ -39,6 +39,8 @@ impl Lexer<'_> {
     pub(super) fn word(&mut self, at: usize) -> Result<Token, (Why, usize)> {
         let mut text = String::new();
         let mut literal = true;
+        // Something but quotes keeps it from being literal: an expansion, a glob, braces.
+        let mut not_only_quotes = false;
         let mut expands = false;
         let mut expansions = Vec::new();
         let mut quoted = Vec::new();
@@ -69,6 +71,7 @@ impl Lexer<'_> {
                 }
                 '*' | '?' | '[' | ']' => {
                     literal = false;
+                    not_only_quotes = true;
                     glob |= c != ']';
                     text.push(c);
                     self.index += 1;
@@ -134,6 +137,7 @@ impl Lexer<'_> {
                             },
                             Some('\\') => return Err((Why::BackslashInDoubleQuotes, here)),
                             Some('$' | '`') => {
+                                not_only_quotes = true;
                                 let start = text.len();
                                 if self.expansion(&mut text)? {
                                     expands = true;
@@ -151,6 +155,7 @@ impl Lexer<'_> {
                 }
                 '$' | '`' => {
                     literal = false;
+                    not_only_quotes = true;
                     let start = text.len();
                     if self.expansion(&mut text)? {
                         expands = true;
@@ -174,6 +179,7 @@ impl Lexer<'_> {
                 }
                 '{' if braces.is_none() && !self.windows => {
                     literal = false;
+                    not_only_quotes = true;
                     braces = Some((text.len(), self.brace()?));
                 }
                 '{' | '}' => return Err((Why::Brace, here)),
@@ -198,6 +204,7 @@ impl Lexer<'_> {
                     braced: false,
                     expansions,
                     quoted,
+                    only_quoted: !literal && !not_only_quotes,
                 }),
                 at,
             });
@@ -218,6 +225,7 @@ impl Lexer<'_> {
                 braced: true,
                 expansions: Vec::new(),
                 quoted: Vec::new(),
+                only_quoted: false,
             }),
             at,
         });

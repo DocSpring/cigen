@@ -1068,9 +1068,11 @@ __dir__)`). cigen follows the script either one names (unreleased, on main). A
   holding one, wherever it stands, a template whose value cigen doesn't know (on CircleCI it's pasted in as text, so
   even `echo << pipeline.parameters.x >>` could hold `; cd tools`), an expression in single quotes (GitHub puts it in
   before the shell runs, quotes or not), `~+`, `~-` or `~name`, a move in a pipeline, a command word that expands
-  (`$GO tools`, `${{ matrix.cmd }}`, a glob), any other expression, a backslash escape outside quotes, any other write
+  (`$GO tools`, `${{ matrix.cmd }}`, a glob) or a quoted one without a `/` (`"cd"`), any other expression, a backslash escape outside quotes, any other write
   to either file, and the commands that change how later ones run or run other code (`eval`, `source`, `.`, `alias`,
-  `trap`, `shopt`, `mapfile`, `readarray`, `exec`, `command`, `builtin`, `kill`, `let`, `fc`, `history`, `enable`). On
+  `trap`, `shopt`, `mapfile`, `readarray`, `exec`, `command`, `builtin`, `kill`, `let`, `fc`, `history`, `enable`). A
+  quoted path as the program (`"./tools/x.sh"`, `"${{ github.action_path }}/x.sh"`) is read as the same path unquoted
+  (unreleased, on main). On
   top of the grammar, a raw-text check for anything that could change directory (`cd` split by quotes, `$'…'`,
   `/dev/stdin`, `env -C`, `make -C`, `git -C`, `pnpm -C`, `docker run -w`) can only refuse a step the grammar would
   place, never place one it refuses. A PowerShell or cmd script is placed only when it is one plain command with literal
