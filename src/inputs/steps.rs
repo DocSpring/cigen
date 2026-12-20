@@ -41,6 +41,7 @@ mod conditional;
 mod docker;
 mod env_files;
 mod follow;
+mod github_script;
 mod hook_runners;
 mod job_env;
 mod lines;

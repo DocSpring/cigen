@@ -3079,6 +3079,16 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    `install` of literal project files under the `cat` terms (`Parser::project_files`), which note `Placed::Text`;
    `tee`, `dd`, `sort`, `uniq` (checked by `written`), shells (their text is read) and programs that only read or
    look at a file pass. The `Placed::Text` note has its own advice (`convert/always_runs.rs`).
+   `actions/github-script`'s `script` is JavaScript, read by `steps/github_script.rs` in place of the shell tokens every
+   other `with:` value gets (#666). Its names are an allowlist (`github_script/names.rs`,
+   #948's review): a small tokenizer reads past strings, comments, template text and regular expressions, and every
+   identifier that isn't a member or a key must be a keyword, a name the script declares or one of `GLOBALS`
+   (`Object`, `Reflect`, `Proxy`, `Symbol`, `this`, `globalThis` and `fetch` left out). Scopes aren't tracked, so a
+   script may not declare one of Node's or the action's globals (`RUNTIME_NAMES`). A computed member or key must be a
+   digit. The `UNSAFE` substrings (`require`, `process`, `constructor`, `__`, `fs`, `exec`, `exportVariable`,
+   `addPath` and the rest) are a second guard. A small scanner walks its strings, comments and template literals; an expression in code
+   (`${{ inputs.code }}` on its own, or inside a template's `${ … }`) is refused, and so is a string, comment or
+   template that never closes.
    A script a command runs is checked too (`strict/scripts.rs`, #622): a shell's script operand, through a wrapper or
    not, notes `Placed::Script`, and a relative path run as the command word notes `Placed::Ran`. A quoted command
    word is read when quotes are all that kept it from being literal and it holds a `/` (`Word::only_quoted`,
