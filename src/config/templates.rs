@@ -231,6 +231,10 @@ fn check_values(
     let mut errors = Vec::new();
     for (key, value) in mapping {
         let Some(key) = key.as_str() else { continue };
+        // A job reads it before the rest (`skip_false::take`), as here.
+        if key == "skip" && value == &Value::Bool(false) {
+            continue;
+        }
         let mut path = at.to_vec();
         path.push(key);
         let one = Mapping::from_iter([(Value::from(key), value.clone())]);

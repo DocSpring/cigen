@@ -1,4 +1,6 @@
 image: mirror.gcr.io/library/rust:latest
+# It checks the generated workflows against everything that makes them, so it runs on every commit.
+skip: false
 
 steps:
   - run:

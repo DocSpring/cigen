@@ -16,6 +16,7 @@ mod inputs;
 mod install;
 mod job;
 mod job_placements;
+mod job_skip;
 pub mod json;
 mod local_clone;
 mod module_use;
