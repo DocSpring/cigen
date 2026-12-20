@@ -77,8 +77,26 @@ pub(super) fn names_the_checkout(value: &str, rooted: &dyn Fn(&str) -> String) -
         let loadable = piece.rsplit_once('.').is_some_and(|(_, extension)| {
             LOADABLE.contains(&extension.to_ascii_lowercase().as_str())
         });
-        loadable && !outside(piece, rooted)
+        (loadable || unseen_extension(piece)) && !outside(piece, rooted)
     })
+}
+
+/// Whether `piece` is a path whose extension is a value cigen can't see (`tools/a.${{ vars.EXT }}`,
+/// `$W/a.$EXT`): it may be a script's (#661). Only a path counts (a `/` in it), and only a name
+/// with a letter before the dot, so a version (`1.0.${{ github.run_number }}`) doesn't.
+fn unseen_extension(piece: &str) -> bool {
+    let Some((directory, file)) = piece.rsplit_once('/') else {
+        return false;
+    };
+    // The first dot an unseen value follows: an expression holds dots of its own
+    // (`a.${{vars.EXT}}`).
+    let at = [".$", ".`"].iter().filter_map(|dot| file.find(dot)).min();
+    let Some(at) = at else {
+        return false;
+    };
+    let name = &file[..at];
+    let named = name.chars().any(|c| c.is_ascii_alphabetic()) && !name.contains(['$', '`']);
+    named && !directory.ends_with(['$', '{'])
 }
 
 fn unquoted(value: &str) -> &str {

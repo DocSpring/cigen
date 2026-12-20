@@ -819,7 +819,9 @@ __dir__)`). cigen follows the script either one names (unreleased, on main). A
   `$GITHUB_ENV`, in `env:`): `RUSTC_WRAPPER=sccache` is read, `RUSTC_WRAPPER=$W/check.sh`, `CARGO_HOME=ch` and
   `RUSTFLAGS=@args` aren't. Any other variable a program can read (in `env:`, `$GITHUB_ENV`, `export`, `env`, or set for
   one command) may not name a script, module or library that may be in the checkout (`SCRIPT=tools/check.sh`,
-  `X=$W/x.js`); a directory there (`BUNDLE_PATH=$PWD/vendor/bundle`) is fine. A step that sets `$GITHUB_WORKSPACE`,
+  `X=$W/x.js`); a directory there (`BUNDLE_PATH=$PWD/vendor/bundle`) is fine. A path whose extension is a value cigen
+  can't see (`SCRIPT=tools/a.${{ vars.EXT }}`, `tools/a.$EXT`) counts as one (unreleased, on main). A version
+  (`1.0.${{ github.run_number }}`) or a directory (`dist/${{ matrix.os }}`) doesn't. A step that sets `$GITHUB_WORKSPACE`,
   `$RUNNER_TEMP` or GitHub's output files is refused. Writes are an allow-list too: a write may be to `$GITHUB_OUTPUT`
   and its kin (quoted or not), a device (`/dev/null`, `/dev/stdout`, `/dev/stderr`, `/dev/tty`, `/dev/fd/N`), or a log
   or report in the project (`.log`, `.out`, `.txt`, `.csv`, `.tsv`, `.html`, `.md`, `.sarif`, `.lcov`), outside `.git`,
