@@ -260,3 +260,23 @@ fn a_digest_alone_is_exact_and_never_looked_up() {
     assert!(skipped, "{log}");
     assert_eq!(registry.heads(), 0, "{log}");
 }
+
+#[test]
+fn a_login_never_goes_to_a_token_service_over_plain_http() {
+    let registry = FakeRegistry::start(&digest('a'));
+    registry.require_login("bot", PASSWORD);
+    let Some(seen) = registry.realm_over_the_network() else {
+        eprintln!("skipped: this machine has no non-loopback address");
+        return;
+    };
+    let repo = project("circleci", &with_login(&registry, "app:1"));
+    let (skipped, log) = skips(&repo, &[("REG_PASSWORD", PASSWORD)]);
+    assert!(!skipped, "a login cigen won't send runs the job: {log}");
+    assert!(log.contains("only over https"), "{log}");
+    for request in seen.lock().unwrap().iter() {
+        assert!(
+            !request.to_ascii_lowercase().contains("authorization"),
+            "{request}"
+        );
+    }
+}

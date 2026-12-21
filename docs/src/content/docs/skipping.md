@@ -946,9 +946,9 @@ run first leaves the container running either image, so both are looked up.
   (CircleCI's `auth`), read from the environment the hash step runs in. `$NAME` and `${NAME}` are read there, and so
   is GitHub's `${{ env.NAME }}`. `${{ secrets.NAME }}` isn't: the hash step can't see a secret the job doesn't give
   its `env`. An image with no login of its own takes Docker's, as `docker pull` would: the registry's entry in
-  `config.json` (in `$DOCKER_CONFIG`, else `~/.docker`), or its credential helper. A login is never printed. A
-  registry that refuses the login, or a login the hash step can't read, runs the job every time, and the warning says
-  why.
+  `config.json` (in `$DOCKER_CONFIG`, else `~/.docker`), or its credential helper. A login is never printed, and it
+  goes only over https (or plain http to the machine itself), never to a redirect. A registry that refuses the login,
+  or a login the hash step can't read, runs the job every time, and the warning says why.
 - An image pinned by digest alone (`rust@sha256:<64 hex digits>`) is exact and isn't looked up. Any other `@` is an
   error, and the job runs every time.
 - An image pinned by tag and digest (`rust:1.91@sha256:<64 hex digits>`) runs the digest, so the hash holds the

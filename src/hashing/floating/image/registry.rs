@@ -97,6 +97,8 @@ fn lookup_over(
         .timeout_global(Some(TIMEOUT))
         .http_status_as_error(false)
         .ip_family(family)
+        // A redirect never carries the login on, to that host or any other.
+        .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
         .build()
         .into();
     let url = format!(
@@ -136,6 +138,7 @@ fn lookup_over(
                 }
             }
             if let Some(basic) = &basic {
+                cleartext_refused(&challenge["realm"])?;
                 request = request.header("Authorization", basic);
             }
             let mut answer = request
@@ -158,6 +161,7 @@ fn lookup_over(
             let token = token_from(&answer.body_mut().read_to_string()?)?;
             response = head(Some(&format!("Bearer {token}")))?;
         } else if let (Some(basic), true) = (&basic, is_basic(&header)) {
+            cleartext_refused(&url)?;
             response = head(Some(basic))?;
         } else if login.is_none() {
             bail!("the registry wants a login, and cigen has none for it");
@@ -192,4 +196,58 @@ fn is_basic(header: &str) -> bool {
         .split_once(' ')
         .map_or(header.trim(), |(scheme, _)| scheme)
         .eq_ignore_ascii_case("basic")
+}
+
+/// Refuses to send a login to `url` unless it's `https`, or plain `http` to this machine (a
+/// registry on loopback, as Docker allows): over any other `http` the password would cross the
+/// network in cleartext. The lookup fails, so the job runs.
+fn cleartext_refused(url: &str) -> Result<()> {
+    let Some(rest) = url.strip_prefix("http://") else {
+        if url.starts_with("https://") {
+            return Ok(());
+        }
+        bail!("cigen sends a login only over https, and the registry's token service is `{url}`");
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = match authority.strip_prefix('[') {
+        Some(bracketed) => bracketed.split(']').next().unwrap_or_default(),
+        None => authority.split(':').next().unwrap_or_default(),
+    };
+    if ["127.0.0.1", "::1", "localhost"].contains(&host.to_ascii_lowercase().as_str()) {
+        return Ok(());
+    }
+    bail!(
+        "cigen sends a login only over https, and the registry asks for it over plain http at \
+         `{host}`"
+    )
+}
+
+#[cfg(test)]
+mod cleartext_tests {
+    use super::cleartext_refused;
+
+    #[test]
+    fn a_login_goes_only_over_https_or_to_this_machine() {
+        for url in [
+            "https://ghcr.io/token",
+            "http://127.0.0.1:5000/token",
+            "http://localhost/token",
+            "http://[::1]:5000/token",
+        ] {
+            assert!(cleartext_refused(url).is_ok(), "{url}");
+        }
+        for url in [
+            "http://registry.example.com/token",
+            "http://127.0.0.1.example.com/token",
+            "http://10.0.0.5:5000/token",
+            "ftp://registry.example.com/token",
+        ] {
+            let error = cleartext_refused(url).unwrap_err().to_string();
+            assert!(error.contains("only over https"), "{url}: {error}");
+        }
+        let error = cleartext_refused("http://registry.example.com:8080/token")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("`registry.example.com`"), "{error}");
+    }
 }
