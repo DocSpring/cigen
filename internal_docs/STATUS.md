@@ -577,8 +577,8 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
     `repo_glob`, `yaml_decode`), answered by cigen, and `done` or `failed`. The evaluator has no filesystem access
     (its `.clippy.toml` disallows `std::fs` and friends). Starlark 0.14.3, Standard dialect plus top-level
     statements, f-strings and keyword-only arguments; `json` and `print`, which goes to stderr. Registrations join
-    the same `Document` after the YAML files (`layout::insert_registration`, `insert_from_code`): a job, command or
-    template must not exist yet (`defined_twice`, never merged), a workflow's keys merge with its YAML's under the
+    the same `Document` after the YAML files (`layout::insert_registration`, `insert_from_code`): a job, command,
+    template or service (`cigen.service`, `services.<name>`, #951) must not exist yet (`defined_twice`, never merged), a workflow's keys merge with its YAML's under the
     usual one-place rule, and each registered key records its `.star` line, which `error_at`, `lower::locate` and
     `cigen explain` (`config::built_by`) report. Only an entry's evaluation registers; a loaded file's top level
     can't. Nothing reads back what's registered. `load()`: `//` from `.cigen/` or relative, inside `.cigen/`, no
@@ -592,7 +592,8 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
     Evaluation runs on a 1 GiB stack, so a value nested as deep as the ticks allow prints without overflowing, and a
     panic answers `failed` too (#656). A run costs about 5 ms for one job and 17 ms for a thousand, spawn included.
     Errors: `starlark_error` at the file and line, with the Starlark call stack (`tests/starlark_evaluator.rs`,
-    `tests/starlark_config.rs`, `tests/starlark_hash.rs`, and `circleci_sparse_setup.rs` for a sparse setup job).
+    `tests/starlark_config.rs`, `tests/starlark_hash.rs`, `tests/starlark_services.rs` (a service whose image a
+    version file gives reaches both providers, and a change to the file moves only the jobs naming it), and `circleci_sparse_setup.rs` for a sparse setup job).
     `explain` names the `.star` line that built a job and lists the files and patterns the `.star` files read.
   - Job templates (`templates:`, `src/config/templates.rs`): a job's `extends` (one name or a list) merges them, in
     order, and then the job's own settings, before the job is read (`templates/merge.rs`), so it's checked, hashed and

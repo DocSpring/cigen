@@ -137,6 +137,17 @@ fn cigen_functions(builder: &mut GlobalsBuilder) {
         register(eval, "template", path, fields)
     }
 
+    /// A service container: `services.<name>`, which a job names in its `services`. Its image
+    /// can come from a file the project reads (`repo.read(".db-version")`).
+    fn service<'v>(
+        #[starlark(require = pos)] name: &str,
+        #[starlark(kwargs)] fields: SmallMap<String, Value<'v>>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<NoneType> {
+        let path = vec!["services".to_string(), self::name("a service name", name)?];
+        register(eval, "service", path, fields)
+    }
+
     /// Workflow-level keys of `workflows.<name>`: its jobs come from `cigen.job`.
     fn workflow<'v>(
         #[starlark(require = pos)] name: &str,
