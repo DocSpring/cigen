@@ -8,6 +8,7 @@ mod hash_step;
 mod install;
 mod job;
 mod left_out;
+mod logins;
 mod params;
 mod pin_comments;
 mod planner;

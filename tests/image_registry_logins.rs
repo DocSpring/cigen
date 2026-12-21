@@ -280,3 +280,19 @@ fn a_login_never_goes_to_a_token_service_over_plain_http() {
         );
     }
 }
+
+#[test]
+fn a_github_secret_the_hash_step_was_given_resolves() {
+    let registry = FakeRegistry::start(&digest('a'));
+    registry.require_login("bot", PASSWORD);
+    let secret = "${{ secrets.REG_PASSWORD }}";
+    let image = format!(
+        "{{ name: '{}/app:1', credentials: {{ username: bot, password: '{secret}' }} }}",
+        registry.host
+    );
+    let repo = project("github", &image);
+    let name = cigen::hashing::floating::login_variable(secret).unwrap();
+    let (skipped, log) = skips(&repo, &[(name.as_str(), PASSWORD)]);
+    assert!(skipped, "{log}");
+    assert!(!log.contains("couldn't be resolved"), "{log}");
+}
