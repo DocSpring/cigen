@@ -27,7 +27,7 @@ jobs:
       with:
         job: release
         digest: 2e2153be0698186ec95801669683291a086cd5f56c4c6fd72af329ccb02e13b3
-        hash-args: --job release --base-dir . --modules-digest 34dae86a8ad6b8b8 --definition-digest 059ead91e829122f --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job release --base-dir . --modules-digest 070a6b51b5061cce --definition-digest 059ead91e829122f --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.13.3
     - name: Install Rust toolchain
       run: |
@@ -65,7 +65,7 @@ jobs:
         echo "KACHE_ADAPTIVE_INCREMENTAL=0" >> "$GITHUB_ENV"
       if: steps.cigen.outputs.run != 'false'
     - name: Set up kache
-      uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+      uses: kunobi-ninja/kache-action@66f8e9fa2c4dc1d4e3e1b2018a2cd8161ae41288 # v1
       with:
         cache-key-prefix: kache-release
         github-cache: 'true'
@@ -111,7 +111,7 @@ jobs:
       with:
         job: shared
         digest: 2e2153be0698186ec95801669683291a086cd5f56c4c6fd72af329ccb02e13b3
-        hash-args: --job shared --base-dir . --modules-digest 21b51e6bfcf50c3b --definition-digest a92ddda62f9d87a0 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job shared --base-dir . --modules-digest 53594c77beafb90d --definition-digest a92ddda62f9d87a0 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.13.3
     - name: Install Rust toolchain
       run: |
@@ -149,7 +149,7 @@ jobs:
         echo "KACHE_ADAPTIVE_INCREMENTAL=0" >> "$GITHUB_ENV"
       if: steps.cigen.outputs.run != 'false'
     - name: Set up kache
-      uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+      uses: kunobi-ninja/kache-action@66f8e9fa2c4dc1d4e3e1b2018a2cd8161ae41288 # v1
       with:
         github-cache: 'false'
         pr-comment: 'false'
@@ -197,7 +197,7 @@ jobs:
       with:
         job: test
         digest: 2e2153be0698186ec95801669683291a086cd5f56c4c6fd72af329ccb02e13b3
-        hash-args: --job test --base-dir . --modules-digest e473ca0ef546f566 --definition-digest fdd05991a29c5828 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
+        hash-args: --job test --base-dir . --modules-digest 8de1d760f806b1dd --definition-digest fdd05991a29c5828 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
         cigen-version: 0.13.3
     - name: Install Rust toolchain
       run: |
@@ -235,7 +235,7 @@ jobs:
         echo "KACHE_ADAPTIVE_INCREMENTAL=0" >> "$GITHUB_ENV"
       if: steps.cigen.outputs.run != 'false'
     - name: Set up kache
-      uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029 # v1
+      uses: kunobi-ninja/kache-action@66f8e9fa2c4dc1d4e3e1b2018a2cd8161ae41288 # v1
       with:
         cache-key-prefix: kache-test
         github-cache: 'true'

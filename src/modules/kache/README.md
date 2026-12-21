@@ -173,4 +173,4 @@ run; the next run of the job on `main` refreshes it.
 
 | Action                      | Release | Commit                                     |
 | --------------------------- | ------- | ------------------------------------------ |
-| `kunobi-ninja/kache-action` | v1      | `061011817fd04b0e460f79d6bb3c115b1fc8f029` |
+| `kunobi-ninja/kache-action` | v1      | `66f8e9fa2c4dc1d4e3e1b2018a2cd8161ae41288` |
