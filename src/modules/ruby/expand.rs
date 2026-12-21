@@ -29,7 +29,7 @@ use anyhow::{Result, bail};
 use serde_yaml::Value;
 use std::collections::BTreeMap;
 
-/// `ruby/setup-ruby` v1.348.0.
+/// `ruby/setup-ruby`, pinned in `src/actions/action.yml`.
 pub const SETUP_RUBY: &str = crate::actions::SETUP_RUBY;
 
 /// Prints the Ruby that runs, as the cache key names it.
