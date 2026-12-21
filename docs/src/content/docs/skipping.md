@@ -1443,7 +1443,7 @@ each (`CIRCLECI_ARTIFACTS_HANDED_TO_NO_JOB`), and `build` runs whenever such a j
 ## Jobs without inputs
 
 A job without `inputs` has nothing to hash, so it runs on every commit. That suits a deploy or a notification, and
-it's easy to miss for a job added to a workflow whose other jobs skip. `cigen validate` (unreleased, on main) warns about a job
+it's easy to miss for a job added to a workflow whose other jobs skip. `cigen validate` warns about a job
 without `inputs` when other jobs in its workflow have them and don't set `always_run` (code `job_without_inputs` in
 `--format json`):
 
@@ -1451,7 +1451,7 @@ without `inputs` when other jobs in its workflow have them and don't set `always
 warning: job `notify` has no `inputs`, so it runs on every commit, while the other 2 jobs in workflow `ci` skip when their inputs haven't changed. To let it skip, give it `inputs`: the files its steps read. If it should run every time (a deploy, a notification), set `skip: false` on it to say so.
 ```
 
-`skip: false` (unreleased, on main) says the job runs every time on purpose, and changes nothing that's generated. A
+`skip: false` says the job runs every time on purpose, and changes nothing that's generated. A
 template can set it too. On a job with `inputs` it's refused: use [`always_run: true`](/docs/jobs/#always_run) to run such a job on every
 push. The `cigen_install` job, a CircleCI approval job, a GitHub job that calls a reusable workflow, and a job that
 waits for others whatever their result (`after_all: finished`) never get the warning.

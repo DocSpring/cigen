@@ -1073,13 +1073,12 @@ __dir__)`). cigen follows the script either one names. A
   (`$GO tools`, `${{ matrix.cmd }}`, a glob) or a quoted one without a `/` (`"cd"`), any other expression, a backslash escape outside quotes, any other write
   to either file, and the commands that change how later ones run or run other code (`eval`, `source`, `.`, `alias`,
   `trap`, `shopt`, `mapfile`, `readarray`, `exec`, `command`, `builtin`, `kill`, `let`, `fc`, `history`, `enable`). A
-  quoted path as the program (`"./tools/x.sh"`, `"${{ github.action_path }}/x.sh"`) is read as the same path unquoted
-  (unreleased, on main). On
+  quoted path as the program (`"./tools/x.sh"`, `"${{ github.action_path }}/x.sh"`) is read as the same path unquoted. On
   top of the grammar, a raw-text check for anything that could change directory (`cd` split by quotes, `$'…'`,
   `/dev/stdin`, `env -C`, `make -C`, `git -C`, `pnpm -C`, `docker run -w`) can only refuse a step the grammar would
   place, never place one it refuses. A PowerShell or cmd script is placed only when it is one plain command with literal
   words, and single quotes holding `$`, `\` or a backtick, or a backslash in double quotes, are refused there.
-  `actions/github-script`'s `script` is JavaScript, so it isn't read as shell (unreleased, on main). Every name a
+  `actions/github-script`'s `script` is JavaScript, so it isn't read as shell. Every name a
   script uses, other than a member (`a.b`) or a key (`{ body: 'hi' }`), must be a keyword, a name the script declares,
   or one of `github`, `context`, `core`, `JSON`, `Math`, `String`, `Number`, `Boolean`, `Array`, `Date`, `console`,
   `Promise`, `Set`, `Map`, `parseInt`, `parseFloat`, `encodeURIComponent`, `decodeURIComponent` and `isNaN`.

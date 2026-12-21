@@ -46,7 +46,7 @@ job a `.star` built is an ordinary job: the same strict keys, modules, checks, `
 | `cigen.command(name, **keys)`            | `commands.<name>`                                                                                                                |
 | `cigen.template(name, **keys)`           | `templates.<name>`                                                                                                               |
 | `cigen.workflow(name, **keys)`           | `workflows.<name>`'s settings (its jobs come from `cigen.job`)                                                                   |
-| `cigen.service(name, **keys)`            | `services.<name>`, a service container jobs name in their `services` (unreleased, on main)                                       |
+| `cigen.service(name, **keys)`            | `services.<name>`, a service container jobs name in their `services`                                                             |
 | `repo.read(path)`                        | The text of a file git tracks, by its path from the project                                                                      |
 | `repo.exists(path)`                      | Whether git tracks a file there                                                                                                  |
 | `repo.glob(pattern)`                     | The tracked files a pattern matches (the syntax `inputs` uses), sorted                                                           |
@@ -108,7 +108,7 @@ or a pre-commit hook catches it before the commit lands. `cigen hash` evaluates 
 being tested in every job, sparse checkouts included, so the hash follows the job the generator would build from that
 commit, never an older committed one.
 
-A service's image can come from a file the project's other tools read too (unreleased, on main), so a version is
+A service's image can come from a file the project's other tools read too, so a version is
 written once:
 
 ```python
