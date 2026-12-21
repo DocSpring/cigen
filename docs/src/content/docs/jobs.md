@@ -843,6 +843,9 @@ secret, `${{ secrets.NAME }}` on GitHub Actions or `$NAME` on CircleCI, never th
 A service a job names is part of that job's [hash](/docs/inputs/#derived-inputs), so changing its image, `command` or
 `entrypoint` reruns the job.
 
+A `.star` file can register a service with `cigen.service(name, **keys)` (unreleased, on main), so its image can come
+from a version file the project's other tools read: see [Starlark](/docs/starlark/#hashing).
+
 On GitHub, a step that restarts Docker stops a job's service containers for the rest of the job, since GitHub starts
 them before the first step and never restarts them. `cigen validate` warns about the runner-speedup action that does
 this (`docker_restart_stops_services`): see the [`services` module](/docs/modules/#the-services-module).
