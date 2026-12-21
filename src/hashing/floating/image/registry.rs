@@ -1,7 +1,10 @@
-//! The registry lookup (OCI distribution spec 1.1): a manifest `HEAD`, and on a `401` an
-//! anonymous token from the Bearer challenge's realm and a second `HEAD`.
+//! The registry lookup (OCI distribution spec 1.1): a manifest `HEAD`, and on a `401` a token
+//! from the Bearer challenge's realm and a second `HEAD`. With a login (#952) the token request
+//! sends it as HTTP Basic, and a registry that asks for Basic itself gets it on the `HEAD`;
+//! without one the token is anonymous.
 
 use super::super::TIMEOUT;
+use super::login::Login;
 use super::reference::ImageRef;
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
@@ -66,9 +69,9 @@ pub(super) fn token_from(json: &str) -> Result<String> {
 /// have an IPv6 route that drops traffic, and a connection over it would use up the whole
 /// timeout before an IPv4 address got a turn. Only if IPv4 can't connect is it tried again
 /// over any address.
-pub(super) fn lookup(image: &ImageRef) -> Result<String> {
-    match lookup_over(image, ureq::config::IpFamily::Ipv4Only) {
-        Err(error) if unreachable(&error) => lookup_over(image, ureq::config::IpFamily::Any)
+pub(super) fn lookup(image: &ImageRef, login: Option<&Login>) -> Result<String> {
+    match lookup_over(image, login, ureq::config::IpFamily::Ipv4Only) {
+        Err(error) if unreachable(&error) => lookup_over(image, login, ureq::config::IpFamily::Any)
             .with_context(|| format!("over IPv4 too: {error:#}")),
         result => result,
     }
@@ -85,7 +88,11 @@ fn unreachable(error: &anyhow::Error) -> bool {
     })
 }
 
-fn lookup_over(image: &ImageRef, family: ureq::config::IpFamily) -> Result<String> {
+fn lookup_over(
+    image: &ImageRef,
+    login: Option<&Login>,
+    family: ureq::config::IpFamily,
+) -> Result<String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(TIMEOUT))
         .http_status_as_error(false)
@@ -98,38 +105,65 @@ fn lookup_over(image: &ImageRef, family: ureq::config::IpFamily) -> Result<Strin
         image.name,
         image.tag
     );
-    let head = |token: Option<&str>| {
+    let basic = login.map(|login| {
+        use base64::Engine;
+        let pair = format!("{}:{}", login.username, login.password);
+        format!(
+            "Basic {}",
+            base64::engine::general_purpose::STANDARD.encode(pair)
+        )
+    });
+    let head = |authorization: Option<&str>| {
         let mut request = agent.head(&url).header("Accept", ACCEPT);
-        if let Some(token) = token {
-            request = request.header("Authorization", format!("Bearer {token}"));
+        if let Some(authorization) = authorization {
+            request = request.header("Authorization", authorization);
         }
         request.call().with_context(|| format!("asking {url}"))
     };
     let mut response = head(None)?;
     if response.status() == 401 {
-        let challenge = response
+        let header = response
             .headers()
             .get("www-authenticate")
             .and_then(|value| value.to_str().ok())
-            .and_then(bearer_challenge)
-            .context("the registry wants credentials, which cigen doesn't send")?;
-        let mut request = agent.get(&challenge["realm"]);
-        for key in ["service", "scope"] {
-            if let Some(value) = challenge.get(key) {
-                request = request.query(key, value);
+            .unwrap_or_default()
+            .to_string();
+        if let Some(challenge) = bearer_challenge(&header) {
+            let mut request = agent.get(&challenge["realm"]);
+            for key in ["service", "scope"] {
+                if let Some(value) = challenge.get(key) {
+                    request = request.query(key, value);
+                }
             }
+            if let Some(basic) = &basic {
+                request = request.header("Authorization", basic);
+            }
+            let mut answer = request
+                .call()
+                .with_context(|| format!("asking {} for a token", challenge["realm"]))?;
+            if answer.status() != 200 {
+                match login {
+                    Some(login) => bail!(
+                        "the registry refused the login from {} ({})",
+                        login.from,
+                        answer.status()
+                    ),
+                    None => bail!(
+                        "the registry gives no anonymous token ({}): the image may be private, \
+                         and cigen has no login for it",
+                        answer.status()
+                    ),
+                }
+            }
+            let token = token_from(&answer.body_mut().read_to_string()?)?;
+            response = head(Some(&format!("Bearer {token}")))?;
+        } else if let (Some(basic), true) = (&basic, is_basic(&header)) {
+            response = head(Some(basic))?;
+        } else if login.is_none() {
+            bail!("the registry wants a login, and cigen has none for it");
+        } else {
+            bail!("the registry wants a login in a way cigen can't send");
         }
-        let mut answer = request
-            .call()
-            .with_context(|| format!("asking {} for a token", challenge["realm"]))?;
-        if answer.status() != 200 {
-            bail!(
-                "the registry gives no anonymous token ({}): the image may be private",
-                answer.status()
-            );
-        }
-        let token = token_from(&answer.body_mut().read_to_string()?)?;
-        response = head(Some(&token))?;
     }
     match response.status().as_u16() {
         200 => response
@@ -139,8 +173,23 @@ fn lookup_over(image: &ImageRef, family: ureq::config::IpFamily) -> Result<Strin
             .filter(|digest| digest.contains(':'))
             .map(str::to_string)
             .context("the registry's answer has no Docker-Content-Digest"),
-        401 | 403 => bail!("the registry refused an anonymous lookup: the image may be private"),
+        401 | 403 => match login {
+            Some(login) => bail!("the registry refused the login from {}", login.from),
+            None => bail!(
+                "the registry refused an anonymous lookup: the image may be private, and cigen has \
+                 no login for it"
+            ),
+        },
         404 => bail!("the registry has no such image or tag"),
         status => bail!("the registry answered {status}"),
     }
+}
+
+/// The challenge is HTTP Basic (`WWW-Authenticate: Basic realm="…"`).
+fn is_basic(header: &str) -> bool {
+    header
+        .trim()
+        .split_once(' ')
+        .map_or(header.trim(), |(scheme, _)| scheme)
+        .eq_ignore_ascii_case("basic")
 }

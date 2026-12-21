@@ -1,6 +1,8 @@
 //! A fake container registry on `127.0.0.1`, as the OCI distribution spec has one answer a
 //! manifest HEAD: a `401` with a Bearer challenge, an anonymous token, then the tag's digest in
 //! `Docker-Content-Digest`. A test moves the tag by setting a new digest, or stops the registry.
+//! A private registry ([`FakeRegistry::require_login`]) gives a token only for its login, or
+//! asks for the login itself with a Basic challenge ([`FakeRegistry::basic_only`]).
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -20,6 +22,11 @@ struct State {
     answer: Answer,
     /// The `Accept` header of each manifest HEAD.
     accepts: Vec<String>,
+    /// The `Authorization: Basic` value it takes, when it's private.
+    login: Option<String>,
+    /// It asks for the login on the manifest HEAD (`WWW-Authenticate: Basic`), with no token
+    /// service.
+    basic: bool,
 }
 
 /// How the registry answers an authorized manifest HEAD.
@@ -64,6 +71,8 @@ impl FakeRegistry {
             heads: 0,
             answer: Answer::Digest,
             accepts: Vec::new(),
+            login: None,
+            basic: false,
         }));
         let shared = state.clone();
         let realm = format!("http://{host}/token");
@@ -76,6 +85,7 @@ impl FakeRegistry {
                     continue;
                 }
                 let mut authorized = false;
+                let mut basic = None;
                 let mut accept = String::new();
                 loop {
                     let mut line = String::new();
@@ -89,12 +99,20 @@ impl FakeRegistry {
                     if let Some(value) = lower.strip_prefix("accept:") {
                         accept = value.trim().to_string();
                     }
+                    if lower.starts_with("authorization: basic ") {
+                        basic = Some(line["authorization: basic ".len()..].trim().to_string());
+                    }
                 }
                 let mut state = shared.lock().unwrap();
+                let logged_in = state.login.is_some() && basic == state.login;
+                if state.basic && logged_in {
+                    authorized = true;
+                }
                 let response = if !state.up {
                     "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                         .to_string()
-                } else if request_line.starts_with("GET /token") && state.answer == Answer::NoToken
+                } else if request_line.starts_with("GET /token")
+                    && (state.answer == Answer::NoToken || (state.login.is_some() && !logged_in))
                 {
                     "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                         .to_string()
@@ -104,6 +122,8 @@ impl FakeRegistry {
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                         body.len()
                     )
+                } else if request_line.starts_with("HEAD /v2/") && !authorized && state.basic {
+                    "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"fake\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
                 } else if request_line.starts_with("HEAD /v2/") && !authorized {
                     let scope = request_line
                         .split_whitespace()
@@ -154,6 +174,21 @@ impl FakeRegistry {
     /// The `Accept` header of each manifest HEAD so far.
     pub fn accepts(&self) -> Vec<String> {
         self.state.lock().unwrap().accepts.clone()
+    }
+
+    /// Makes the registry private: its token service gives a token only to `username` and
+    /// `password`, sent as HTTP Basic.
+    pub fn require_login(&self, username: &str, password: &str) {
+        use base64::Engine;
+        let login =
+            base64::engine::general_purpose::STANDARD.encode(format!("{username}:{password}"));
+        self.state.lock().unwrap().login = Some(login);
+    }
+
+    /// Makes the registry ask for its login on the manifest HEAD itself (`WWW-Authenticate:
+    /// Basic`), as some private registries do, instead of through a token service.
+    pub fn basic_only(&self) {
+        self.state.lock().unwrap().basic = true;
     }
 
     /// Makes every request fail (`503`), as a registry that's down.

@@ -44,7 +44,7 @@ pub use channel::from_text as rust_channel_from_text;
 pub use context::{ImageContext, image_context, with_image_context};
 pub(super) use fetch::fetch;
 pub use go::{GO, check as check_go_version, parse as go_spec};
-pub use image::{ImageRef, docker_hub_last_pushed};
+pub use image::{ImageRef, docker_hub_last_pushed, take_stale_pins};
 pub use index::{ManifestIndex, utc_date};
 pub use java::TEMURIN;
 pub use msrv::{RUST_MSRV, rust_msrv_output};
@@ -92,6 +92,20 @@ pub struct FloatingPin {
     /// text already is.
     #[serde(skip)]
     pub given: Option<ActionInputs>,
+    /// For an image, the login the job pulls it with, as the config writes it, which the
+    /// digest lookup reads from the environment (#952). Not hashed: a login doesn't change
+    /// what the job runs.
+    #[serde(skip)]
+    pub login: Option<WrittenLogin>,
+}
+
+/// A registry login as the config writes it: a username, and a password that names a secret
+/// (`$REGISTRY_PASSWORD`, `${{ env.REGISTRY_PASSWORD }}`) and never holds one. Either may be
+/// an environment variable's name, which only `cigen hash` reads, from the step it runs in.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct WrittenLogin {
+    pub username: String,
+    pub password: String,
 }
 
 /// The inputs a step gives an action in `with:` ([`FloatingPin::given`]).
@@ -114,6 +128,7 @@ impl FloatingPin {
             channel,
             output: None,
             given: None,
+            login: None,
         })
     }
 
@@ -135,6 +150,7 @@ impl FloatingPin {
             output: None,
             host: None,
             given: None,
+            login: None,
         }
     }
 
@@ -147,7 +163,16 @@ impl FloatingPin {
             output: None,
             host: None,
             given: None,
+            login: None,
         }
+    }
+
+    /// The image pin with the login the job pulls it with.
+    pub fn with_login(mut self, login: Option<WrittenLogin>) -> Self {
+        if self.toolchain == IMAGE {
+            self.login = login;
+        }
+        self
     }
 
     /// An action from another repository by tag or branch, as `owner/repo@ref` (`action_key`),
@@ -159,6 +184,7 @@ impl FloatingPin {
             output: None,
             host: None,
             given: None,
+            login: None,
         }
     }
 
@@ -171,6 +197,7 @@ impl FloatingPin {
             output: None,
             host: None,
             given: Some(given),
+            login: None,
         }
     }
 
@@ -182,6 +209,7 @@ impl FloatingPin {
             output: Some(node_release_output(path)),
             host: None,
             given: None,
+            login: None,
         }
     }
 
@@ -193,6 +221,7 @@ impl FloatingPin {
             output: Some(release_output("go_release", path)),
             host: None,
             given: None,
+            login: None,
         }
     }
 
@@ -204,6 +233,7 @@ impl FloatingPin {
             output: Some(release_output("java_release", path)),
             host: None,
             given: None,
+            login: None,
         }
     }
 
@@ -216,6 +246,7 @@ impl FloatingPin {
             output: Some(release_output(&format!("{toolchain}_release"), path)),
             host: None,
             given: None,
+            login: None,
         }
     }
 }
@@ -371,7 +402,7 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
         return cargo_tool::resolve(channel, &source);
     }
     if toolchain == IMAGE {
-        return image::resolve(channel, &source);
+        return image::resolve(channel, pin.login.as_ref(), &source);
     }
     if toolchain == ACTION {
         return action::resolve(channel, &source);

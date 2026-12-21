@@ -127,7 +127,7 @@ fn a_digest_pinned_image_resolves_to_itself_from_every_source() {
         },
     ] {
         let reference = format!("redis@sha256:{}", "a".repeat(64));
-        let resolution = resolve(&reference, &source);
+        let resolution = resolve(&reference, None, &source);
         assert_eq!(resolution.value, reference);
     }
 }
@@ -138,12 +138,32 @@ fn replay_uses_an_image_tag_once_unless_it_assumes_tags_are_fixed() {
         date: "2026-01-01".to_string(),
         channels: std::rc::Rc::new(channels),
     };
-    let once = resolve("rust:latest", &as_of(Default::default()));
-    let again = resolve("rust:latest", &as_of(Default::default()));
+    let once = resolve("rust:latest", None, &as_of(Default::default()));
+    let again = resolve("rust:latest", None, &as_of(Default::default()));
     assert_ne!(once.value, again.value, "a value used once");
     let fixed = resolve(
         "rust:latest",
+        None,
         &as_of(super::super::ReplayChannels::assuming_fixed_images()),
     );
     assert_eq!(fixed.value, "not resolved");
+}
+
+#[test]
+fn only_a_tag_and_a_digest_together_are_a_pin_to_check() {
+    let digest = format!("sha256:{}", "a".repeat(64));
+    let (tagged, image, pin) =
+        ImageRef::tag_and_digest(&format!("ghcr.io/example/ci:1.4@{digest}"))
+            .expect("a tag and a digest");
+    assert_eq!(tagged, "ghcr.io/example/ci:1.4");
+    assert_eq!(
+        (image.registry.as_str(), image.tag.as_str()),
+        ("ghcr.io", "1.4")
+    );
+    assert_eq!(pin, digest);
+    // A digest alone, or behind a registry's port, names no tag.
+    assert!(ImageRef::tag_and_digest(&format!("ghcr.io/example/ci@{digest}")).is_none());
+    assert!(ImageRef::tag_and_digest(&format!("127.0.0.1:5000/app@{digest}")).is_none());
+    assert!(ImageRef::tag_and_digest("rust:1.91").is_none());
+    assert!(ImageRef::tag_and_digest("rust:1.91@sha256:short").is_none());
 }

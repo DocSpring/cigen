@@ -75,7 +75,7 @@ fn a_registry_cigen_cant_reach_runs_the_job_every_time() {
 #[test]
 fn a_digest_pinned_image_never_asks_the_registry() {
     let registry = FakeRegistry::start(&digest('a'));
-    let repo = fixture(&format!("{}/app:latest@{}", registry.host, digest('c')));
+    let repo = fixture(&format!("{}/app@{}", registry.host, digest('c')));
     let mut sim = registry_simulator(&repo);
     let sha = repo.commit("initial");
     assert!(tests_ran(&sim.run(WORKFLOW, &push(&sha)).unwrap()));

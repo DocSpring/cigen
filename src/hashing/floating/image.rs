@@ -4,12 +4,19 @@
 //! 1. `HEAD /v2/<name>/manifests/<tag>`, accepting an image index, a manifest list or a single
 //!    manifest; the digest is the `Docker-Content-Digest` header.
 //! 2. A `401` names a token service (`WWW-Authenticate: Bearer realm=…,service=…,scope=…`);
-//!    cigen asks it for an anonymous token and repeats the HEAD. Docker Hub and GHCR give a
-//!    public image one without credentials, and Docker Hub doesn't count a HEAD as a pull.
+//!    cigen asks it for a token and repeats the HEAD. Docker Hub and GHCR give a public image
+//!    one without credentials, and Docker Hub doesn't count a HEAD as a pull. A private image's
+//!    token takes the login the job pulls it with, or Docker's own (`login.rs`, #952).
 //!
-//! A tag that can't be resolved (no network, a private image, a missing tag) hashes a value used
-//! once, so the job runs. Each reference is looked up once per process.
+//! A tag that can't be resolved (no network, a private image without a login, a missing tag)
+//! hashes a value used once, so the job runs. Each reference is looked up once per process.
+//!
+//! A reference pinned by tag and digest (`app:1.4@sha256:…`) runs the digest, but the tag says
+//! which image was meant. Its tag is looked up too: a tag that moved off the pin fails the hash
+//! (the pin is stale), and a tag cigen can't look up runs the job, since the pin can't be
+//! checked. A digest alone (`app@sha256:…`) is exact and isn't looked up.
 
+mod login;
 mod reference;
 mod registry;
 
@@ -19,10 +26,21 @@ use registry::lookup;
 #[cfg(test)]
 use registry::{bearer_challenge, token_from};
 
-use super::{Resolution, Source, TIMEOUT, fetch, fixed, unresolved};
+use super::{Resolution, Source, TIMEOUT, WrittenLogin, fetch, fixed, unresolved};
 use anyhow::{Context, Result};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
+
+/// Each pin whose tag moved off its digest, said in full, for `cigen hash` to fail on.
+static STALE_PINS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// The pins found stale (a tag that moved off its pinned digest) since the last call, which
+/// fail the hash: the job would run an image other than the one its tag names.
+pub fn take_stale_pins() -> Vec<String> {
+    std::mem::take(&mut *STALE_PINS.lock().unwrap())
+        .into_iter()
+        .collect()
+}
 
 /// Each reference's lookup, once per process: a plan hashes many jobs, and a job's services can
 /// share an image.
@@ -47,43 +65,121 @@ fn from_digests_file(url: &str, reference: &str) -> Result<String> {
         .with_context(|| format!("{path} has no digest for `{reference}`"))
 }
 
-fn cached(reference: &str, image: &ImageRef) -> std::result::Result<String, String> {
-    if let Some(url) = std::env::var(DIGESTS_VAR)
+/// The `CIGEN_IMAGE_DIGESTS` file's URL, when one stands in for every registry.
+fn digests_file() -> Option<String> {
+    std::env::var(DIGESTS_VAR)
         .ok()
         .filter(|url| !url.is_empty())
-    {
+}
+
+fn cached(
+    reference: &str,
+    image: &ImageRef,
+    written: Option<&WrittenLogin>,
+) -> std::result::Result<String, String> {
+    if let Some(url) = digests_file() {
         return from_digests_file(&url, reference).map_err(|error| format!("{error:#}"));
     }
-    if let Some(known) = LOOKUPS.lock().unwrap().get(reference) {
+    // A login can make a lookup that failed without one succeed.
+    let key = format!("{reference}\0{}", written.is_some());
+    if let Some(known) = LOOKUPS.lock().unwrap().get(&key) {
         return known.clone();
     }
-    let looked_up = lookup(image).map_err(|error| format!("{error:#}"));
-    LOOKUPS
-        .lock()
-        .unwrap()
-        .insert(reference.to_string(), looked_up.clone());
+    let (login, unread) = login::find(&image.registry, written);
+    let looked_up = lookup(image, login.as_ref()).map_err(|error| match unread {
+        Some(why) => format!("{error:#} ({why})"),
+        None => format!("{error:#}"),
+    });
+    LOOKUPS.lock().unwrap().insert(key, looked_up.clone());
     looked_up
+}
+
+/// A reference pinned by digest: exact, and checked against its tag when it names one and the
+/// hash is live.
+fn pinned(
+    reference: &str,
+    written: Option<&WrittenLogin>,
+    source: &Source,
+    name: &str,
+) -> Resolution {
+    let exact = |described: &str| Resolution {
+        value: reference.to_string(),
+        described: format!("{name}, {described}"),
+        release: None,
+    };
+    let Some((tagged, image, pin)) = ImageRef::tag_and_digest(reference) else {
+        return exact("pinned by digest");
+    };
+    if !matches!(source, Source::Live) {
+        return exact("pinned by digest");
+    }
+    let digest = match digests_file() {
+        // A stand-in checks a pin only against a digest it lists for the tag itself, not `*`.
+        Some(url) => match from_digests_file(&url, &tagged) {
+            Ok(digest) if !listed_as_any(&url, &tagged) => Ok(digest),
+            _ => return exact("pinned by digest"),
+        },
+        None => cached(&tagged, &image, written),
+    };
+    match digest {
+        Ok(digest) if digest == pin => exact("pinned by digest, which its tag still points to"),
+        Ok(digest) => {
+            STALE_PINS.lock().unwrap().insert(format!(
+                "image `{reference}`: its tag `{tagged}` now points to {digest}, not the pinned \
+                 {pin}. Update the digest (or the tag) so the two name the same image."
+            ));
+            unresolved(
+                name,
+                &format!("its tag now points to {digest}, not the pinned {pin}"),
+            )
+        }
+        Err(error) => {
+            let resolution = unresolved(
+                name,
+                &format!(
+                    "cigen can't check that its tag `{tagged}` still points to the pinned digest: \
+                     {error}; give the image a login, or pin the digest alone \
+                     (`{}@{pin}`)",
+                    tagged
+                        .rsplit_once(':')
+                        .map_or(tagged.as_str(), |(path, _)| path)
+                ),
+            );
+            eprintln!("warning: {}", resolution.described);
+            resolution
+        }
+    }
+}
+
+/// The stand-in file gives `reference` only through its `"*"` entry.
+fn listed_as_any(url: &str, reference: &str) -> bool {
+    let Some(path) = url.strip_prefix("file://") else {
+        return true;
+    };
+    let digests: BTreeMap<String, String> = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    !digests.contains_key(reference)
 }
 
 /// The digest `reference`'s tag points to, from `source`. Replay can't resolve one as of a date
 /// (no registry keeps a tag's history), so under `AsOf` it's used once unless the replay assumes
 /// image tags never change.
-pub(super) fn resolve(reference: &str, source: &Source) -> Resolution {
+pub(super) fn resolve(
+    reference: &str,
+    written: Option<&WrittenLogin>,
+    source: &Source,
+) -> Resolution {
     let name = format!("image `{reference}`");
     let image = match ImageRef::parse(reference) {
         Ok(Some(image)) => image,
-        // A digest is exact: hashing the reference is enough.
-        Ok(None) => {
-            return Resolution {
-                value: reference.to_string(),
-                described: format!("{name}, pinned by digest"),
-                release: None,
-            };
-        }
+        // A digest is exact: hashing the reference is enough, once its tag (if any) agrees.
+        Ok(None) => return pinned(reference, written, source, &name),
         Err(error) => return unresolved(&name, &format!("{error:#}")),
     };
     match source {
-        Source::Live => match cached(reference, &image) {
+        Source::Live => match cached(reference, &image, written) {
             Ok(digest) => Resolution {
                 value: digest.clone(),
                 described: format!("{name} ({digest}, the digest its registry gives now)"),
