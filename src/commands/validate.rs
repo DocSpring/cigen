@@ -138,6 +138,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         }),
                 )
                 .chain(
+                    cigen::skip_flow::without_inputs::warnings(config)
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::skip_flow::without_inputs::CODE.to_string(),
+                            message,
+                        }),
+                )
+                .chain(
                     cigen::hashing::never_skips::warnings(config, root)
                         .into_iter()
                         .map(|message| cigen::report::Warning {

@@ -59,9 +59,10 @@ pub struct JobTemplate {
     #[serde(default)]
     #[schemars(transform = no_default)]
     always_run: bool,
-    /// `in_job` takes the job out of its workflow's planner
+    /// `in_job` takes the job out of its workflow's planner; `false` says a job without `inputs`
+    /// runs on every commit on purpose
     #[serde(default)]
-    #[schemars(with = "super::workflow::SkipMode", transform = no_default)]
+    #[schemars(with = "super::job_skip::JobSkip", transform = no_default)]
     skip: Option<super::workflow::SkipMode>,
 }
 

@@ -110,8 +110,8 @@
       }
     },
     "skip": {
-      "description": "`in_job` takes the job out of its workflow's planner",
-      "$ref": "#/$defs/SkipMode"
+      "description": "`in_job` takes the job out of its workflow's planner; `false` says a job without `inputs`\nruns on every commit on purpose",
+      "$ref": "#/$defs/JobSkip"
     },
     "toolchains": {
       "description": "The toolchains whose root lockfiles and pins the job hashes, which the job's own\nreplaces. `cigen validate` refuses a job whose steps run a toolchain the list leaves out",
@@ -179,6 +179,17 @@
         },
         {
           "type": "boolean"
+        }
+      ]
+    },
+    "JobSkip": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SkipMode"
+        },
+        {
+          "description": "`false`: the job has no `inputs` and runs on every commit on purpose",
+          "const": false
         }
       ]
     },

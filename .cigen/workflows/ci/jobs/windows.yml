@@ -5,6 +5,7 @@
 # need it; `cigen generate` refuses them). Every step says `shell: bash`: without it GitHub runs
 # a step with PowerShell on Windows.
 image: windows-latest
+skip: false
 
 steps:
   - run:

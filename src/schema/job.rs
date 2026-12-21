@@ -194,9 +194,15 @@ pub struct Job {
     pub label_env: BTreeMap<String, serde_yaml::Value>,
 
     /// `in_job` takes the job out of its workflow's planner (`skip: planner`), so it checks its
-    /// own pass after it starts, as without a planner
+    /// own pass after it starts, as without a planner. `false` says a job without `inputs` runs
+    /// on every commit on purpose: `cigen validate` then doesn't warn about it
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<super::job_skip::JobSkip>")]
     pub skip: Option<super::workflow::SkipMode>,
+
+    /// Whether the job says `skip: false` (set by the loader, `config::skip_false`).
+    #[serde(skip)]
+    pub skip_false: bool,
 
     /// Steps that run in the job's place when it skips (GitHub Actions): `{ checkout, steps }`.
     /// They aren't in the job's hash, and never record a pass

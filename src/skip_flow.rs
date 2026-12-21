@@ -10,6 +10,7 @@ use std::fmt;
 
 mod circleci_windows;
 mod no_inputs;
+pub mod without_inputs;
 pub use circleci_windows::{circleci_windows_jobs, on_circleci_windows, warn_circleci_windows};
 pub use no_inputs::{no_inputs_needs, warn_no_inputs_needs};
 
