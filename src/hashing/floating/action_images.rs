@@ -145,7 +145,7 @@ pub(super) fn resolve(
         Ok(parts) => {
             let resolved: Vec<Resolution> = (parts.iter())
                 .map(|part| match part {
-                    Part::Image(reference) => image::resolve(reference, source),
+                    Part::Image(reference) => image::resolve(reference, None, source),
                     Part::Action { uses, commit } => {
                         if let (Some(commit), Some((repository, _, reference))) =
                             (commit, parse(uses))

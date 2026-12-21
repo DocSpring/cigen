@@ -3442,7 +3442,11 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    the digest their registry gives when the job hashes (`src/hashing/floating/image.rs`), with these limits: the job
    pulls its image before its hash step asks, so a tag that moves in between records a pass for the old image under the
    new digest (pinning by digest closes it; the planner pinning the job's image to the digest it planned is the fix, in
-   DIRECTION.md); a private image runs its job every time (cigen sends no credentials); an image from an expression
+   DIRECTION.md); a private image is looked up with the job's login read from the hash step's environment, or
+   Docker's own (`image/login.rs`, #952, `tests/image_registry_logins.rs`), but a GitHub `${{ secrets.X }}` login
+   can't be read there, so such an image runs its job every time unless the secret is in the job's `env`; a pin by tag
+   and digest is checked against the tag, failing the hash when they differ and running the job when the tag can't be
+   looked up; an image from an expression
    other than `${{ matrix.<key> }}` or a pipeline value the hash step was given runs every time; hosted runner images
    (`ubuntu-latest`) aren't resolved, nor is the `cimg/base` tag (`SETUP_IMAGE`) a CircleCI job runs in when it leaves
    `image` at its default; replay can't know a tag's past digests, so a job with one counts as running on every commit

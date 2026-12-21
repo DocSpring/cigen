@@ -939,11 +939,22 @@ run first leaves the container running either image, so both are looked up.
   runs the job every time: set `pull_policy: build` on a service whose image only the build makes.
 - Not read: an image that a script the step runs starts. Pin it by digest.
 
-- The lookup is a manifest `HEAD` request with an anonymous token, as the OCI distribution spec describes. Docker Hub,
-  GitHub's container registry and other registries that follow the spec answer it for a public image, and Docker Hub
-  doesn't count it as a pull.
-- An image pinned by digest (`rust:latest@sha256:<64 hex digits>`) is exact and isn't looked up. Any other `@` is an
+- The lookup is a manifest `HEAD` request with a token, as the OCI distribution spec describes. Docker Hub, GitHub's
+  container registry and other registries that follow the spec answer it for a public image without a login, and
+  Docker Hub doesn't count it as a pull.
+- A private image (unreleased, on main) is looked up with the login the job pulls it with: the image's `credentials`
+  (CircleCI's `auth`), read from the environment the hash step runs in. `$NAME` and `${NAME}` are read there, and so
+  is GitHub's `${{ env.NAME }}`. `${{ secrets.NAME }}` isn't: the hash step can't see a secret the job doesn't give
+  its `env`. An image with no login of its own takes Docker's, as `docker pull` would: the registry's entry in
+  `config.json` (in `$DOCKER_CONFIG`, else `~/.docker`), or its credential helper. A login is never printed, and it
+  goes only over https (or plain http to the machine itself), never to a redirect. A registry that refuses the login,
+  or a login the hash step can't read, runs the job every time, and the warning says why.
+- An image pinned by digest alone (`rust@sha256:<64 hex digits>`) is exact and isn't looked up. Any other `@` is an
   error, and the job runs every time.
+- An image pinned by tag and digest (`rust:1.91@sha256:<64 hex digits>`) runs the digest, so the hash holds the
+  digest. Its tag is looked up too (unreleased, on main), since a pin written by hand goes stale when the tag moves.
+  If the tag now points to another digest, the hash step fails and names both. If cigen can't look the tag up (a
+  private image without a login, no network), it can't check the pin, so the job runs every time, with a warning.
 - `docker.io`, `index.docker.io` and `registry.hub.docker.com` are Docker Hub, as Docker reads them
   (`docker.io/rust` is `library/rust`).
 - Runner labels (`ubuntu-latest`) aren't images: a hosted runner's image isn't resolved. On CircleCI, a job that
@@ -954,8 +965,8 @@ run first leaves the container running either image, so both are looked up.
   route drops traffic would otherwise spend the whole timeout on it. If IPv4 can't connect, the lookup tries again over
   any address.
 - Only a `200` answer with a `Docker-Content-Digest` header gives a digest. If the lookup fails (no network, a
-  missing tag, a rate limit, or a private image, which needs credentials cigen doesn't send yet), the hash step warns
-  and the job runs every time, whatever digest a refusal names. Pin a private image by digest to let its job skip.
+  missing tag, a rate limit, or a private image without a login), the hash step warns and the job runs every time,
+  whatever digest a refusal names. Give a private image its login, or pin it by digest alone, to let its job skip.
 - An image from `${{ matrix.<key> }}` is filled in from the job's own matrix entry, never a dependent's. Any other
   expression (`${{ vars.IMAGE }}`, `${{ inputs.image }}`) names a value cigen can't see, so the job runs every time,
   with a warning.
@@ -970,7 +981,8 @@ run first leaves the container running either image, so both are looked up.
 - [`cigen replay`](/docs/replay/) can't know a tag's past digests: by default a job with one runs on every commit (see
   [which number to expect](/docs/replay/#image-tags-which-number-to-expect)).
 - `CIGEN_IMAGE_DIGESTS` points at a `file://` JSON object of reference to digest (`"*"` for any other reference) that
-  stands in for every registry. Tests use it.
+  stands in for every registry. Tests use it. It checks a tag-and-digest pin only against a digest it lists for the
+  tag itself.
 
 ## Actions by tag or branch
 

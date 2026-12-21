@@ -56,6 +56,7 @@ impl super::FloatingPin {
             channel: spec,
             host: None,
             given: None,
+            login: None,
         }
     }
 }
