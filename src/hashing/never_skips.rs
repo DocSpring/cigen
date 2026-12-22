@@ -175,7 +175,7 @@ fn instances_note(config: &CigenConfig, job_id: &str, reason: &AlwaysRuns) -> St
 }
 
 /// A reason the config chose, or that cigen's design gives: nothing to warn about.
-fn by_design(reason: &AlwaysRuns) -> bool {
+pub(crate) fn by_design(reason: &AlwaysRuns) -> bool {
     matches!(
         reason,
         AlwaysRuns::NoInputs

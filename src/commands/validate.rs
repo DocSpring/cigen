@@ -44,6 +44,8 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
     // validate writes nothing, so git's listings and what the steps' files say are read once
     // for every job (as `cigen hash` does), not once per job.
     let _snapshot = cigen::pathspec::Snapshot::begin();
+    // Its warnings list every job that never skips, with why: converting says it no more.
+    cigen::report::list_never_skips();
     // validate predicts generate, so it checks the config against the project generate writes
     // for, and `--base-dir` overrides it the same way (`super::project`).
     let located = locate(args.config.as_deref(), args.base_dir.as_deref());

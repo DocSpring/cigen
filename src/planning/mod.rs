@@ -65,6 +65,10 @@ pub const SELF_DECIDED: &str =
 /// run; [`reason_text`] names that job.
 pub const NEED_ALWAYS_RUNS: &str = "a job it needs always runs";
 
+/// The reason [`no_skip_flow_reason`] gives for a job a step cigen can't read leaves without a
+/// skip flow (`JobDefinition.refused`); [`reason_text`] names the step and why (#614).
+pub const REFUSED_STEP: &str = "it has a step cigen can't read all of";
+
 /// Why a job without a skip flow (`JobDefinition.skip_flow`) always runs: it has no inputs, its
 /// checkout keeps its hash from reading this commit's files, it sets `always_run`, or a job it needs always runs (`cigen::skip_flow`), as a marker [`reason_text`] spells out.
 pub fn no_skip_flow_reason(job: &JobDefinition) -> &'static str {
@@ -75,6 +79,8 @@ pub fn no_skip_flow_reason(job: &JobDefinition) -> &'static str {
     } else if job.always_run {
         // Its own setting first, even when a job it needs always runs as well.
         "it sets `always_run`"
+    } else if !job.refused.is_empty() {
+        REFUSED_STEP
     } else {
         NEED_ALWAYS_RUNS
     }
@@ -89,6 +95,9 @@ pub fn reason_text(
     jobs: &[JobDefinition],
     install_job: Option<&str>,
 ) -> String {
+    if reason == REFUSED_STEP && !job.refused.is_empty() {
+        return format!("{REFUSED_STEP}, {}", job.refused);
+    }
     if reason != NEED_ALWAYS_RUNS {
         return reason.to_string();
     }
