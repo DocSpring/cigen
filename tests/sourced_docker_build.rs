@@ -119,3 +119,49 @@ fn a_sourced_docker_function_reruns_for_what_it_builds() {
     );
     assert!(reruns(&repo, "other/app.txt"));
 }
+
+const VERSIONS: &str = "# pins\nexport NODE_VERSION=22.11.0\nexport APP_RELEASE=\"2026.12\"\n";
+
+/// Whether the job in `repo` ran at a commit that writes `text` to `path`, after a first run
+/// and a skipped one.
+fn reruns_with(repo: &FixtureRepo, path: &str, text: &str) -> bool {
+    let mut sim = sim(repo);
+    let first = repo.commit("initial");
+    assert!(tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+    assert!(!tests_ran(&sim.run(WORKFLOW, &push(&first)).unwrap()));
+    repo.write(path, text);
+    let changed = repo.commit("change a file");
+    tests_ran(&sim.run(WORKFLOW, &push(&changed)).unwrap())
+}
+
+/// A sourced script of literal exports is read (#904): the build narrows as if the step didn't
+/// source it, so neither a file the ignore file leaves out nor one outside the build reruns it.
+#[test]
+fn a_sourced_script_of_literal_exports_narrows_the_build() {
+    let files = [
+        ("scripts/versions.sh", VERSIONS),
+        ("img/Dockerfile.dockerignore", "notes.txt\n"),
+    ];
+    let script = "source scripts/versions.sh\ndocker build -f img/Dockerfile img\n";
+    assert!(!reruns(&fixture(BUILDKIT, script, &files), "img/notes.txt"));
+    assert!(!reruns(&fixture(BUILDKIT, script, &files), "README.md"));
+    assert!(reruns(&fixture(BUILDKIT, script, &files), "img/app.txt"));
+}
+
+/// The sourced script is an input: a new pin in it reruns the job, still read in full.
+#[test]
+fn editing_a_sourced_script_of_literal_exports_reruns_the_job() {
+    let repo = fixture(
+        BUILDKIT,
+        ". ./scripts/versions.sh\ndocker build -f img/Dockerfile img\n",
+        &[
+            ("scripts/versions.sh", VERSIONS),
+            ("img/Dockerfile.dockerignore", "notes.txt\n"),
+        ],
+    );
+    assert!(reruns_with(
+        &repo,
+        "scripts/versions.sh",
+        "export NODE_VERSION=23.0.0\n"
+    ));
+}
