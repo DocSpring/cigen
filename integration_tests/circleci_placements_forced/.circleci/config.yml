@@ -273,7 +273,7 @@ jobs:
           set -eu
           mkdir -p "${MOCKCI_TMP:-/tmp}/cigen"
           if [ "<< pipeline.parameters.force_cloud >>" = "true" ]; then
-            echo "force_cloud is set, so every job runs in its default form"
+            echo "force_cloud is set, so runner_watchdog runs in its forced form and every other job in its default form"
             printf 'runner_watchdog=forced\n' > "${MOCKCI_TMP:-/tmp}/cigen/placed"
           else
             cigen plan --circleci-place "${MOCKCI_TMP:-/tmp}/cigen/placed" --place-command 'scripts/place-jobs' --form test=home: \
