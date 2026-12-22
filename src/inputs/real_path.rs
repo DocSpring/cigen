@@ -64,13 +64,14 @@ pub(crate) fn tracked(root: &Path, target: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::real_path;
-    use std::os::unix::fs::symlink;
-
     /// A snapshot remembers where a path leads only while it lives: the next run, with the link
-    /// changed, sees the new target (#950).
+    /// changed, sees the new target (#950). Symbolic links need unix.
+    #[cfg(unix)]
     #[test]
     fn the_next_run_sees_a_changed_link() {
+        use super::real_path;
+        use std::os::unix::fs::symlink;
+
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         std::fs::create_dir_all(root.join("one")).unwrap();
