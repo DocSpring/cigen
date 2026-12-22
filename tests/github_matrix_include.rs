@@ -67,3 +67,46 @@ fn a_value_that_isnt_plain_is_still_refused() {
     let error = repo.try_generate().unwrap_err();
     assert!(error.contains("an expression other than"), "{error}");
 }
+
+/// Whether `repo`'s step is refused, or its job hashes every file: a change outside the job's
+/// inputs and anything the step names moves its hash.
+fn refused_or_hashes_every_file(repo: &FixtureRepo) -> bool {
+    if repo.try_generate().is_err() {
+        return true;
+    }
+    let before = hash(repo);
+    repo.write("unrelated.txt", "changed\n");
+    repo.commit("an unrelated file");
+    before != hash(repo)
+}
+
+/// An empty value turns `cd ${{ matrix.dir }}` into a bare `cd`, which goes to `$HOME`, and the
+/// quoted form into `cd ""`: the step is never read as if it only went into `sub`.
+#[test]
+fn an_empty_directory_never_narrows_to_the_others() {
+    for run in [
+        "cd ${{ matrix.dir }} && make",
+        "cd \"${{ matrix.dir }}\" && make",
+    ] {
+        let repo = repo(
+            "      include:\n        - { dir: '' }\n        - { dir: sub }\n",
+            run,
+        );
+        repo.write("sub/Makefile", "all:\n\techo sub\n");
+        repo.commit("sub");
+        assert!(refused_or_hashes_every_file(&repo), "{run}");
+    }
+}
+
+/// An empty value turns `${{ matrix.tool }} build` into `build`, a program `PATH` finds, which
+/// cigen reads as it reads `run: build`: the job skips on its inputs, as with that step.
+#[test]
+fn an_empty_program_runs_the_next_word_as_written() {
+    for run in ["${{ matrix.tool }} build", "build"] {
+        let repo = repo(
+            "      include:\n        - { tool: '' }\n        - { tool: cargo }\n",
+            run,
+        );
+        repo.try_generate().unwrap();
+    }
+}
