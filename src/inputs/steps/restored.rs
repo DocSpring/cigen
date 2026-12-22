@@ -38,6 +38,7 @@ impl Walk<'_> {
         let action = action.as_str();
         // Inputs cigen can't read (one set in two cases) may restore anywhere, from anywhere.
         let Ok(with) = crate::action_inputs::json_inputs(map.get("with")) else {
+            self.outside_written.borrow_mut().fetched.clear();
             if action.contains("download-artifact") || RESTORES.contains(&action) {
                 self.unnamed_writer(uses);
             }
@@ -60,6 +61,17 @@ impl Walk<'_> {
             .flatten()
             .and_then(Value::as_str)
             .and_then(|name| self.uploads.uploaded(name));
+        // Any other action may write into a directory a needed job's artifact went to: a script
+        // there is no longer only that job's (#605).
+        let covered = names.is_some()
+            && self.hosted
+            && input("path")
+                .and_then(Value::as_str)
+                .and_then(fetched_dir)
+                .is_some();
+        if !covered {
+            self.outside_written.borrow_mut().fetched.clear();
+        }
         if third_party || (action == "actions/download-artifact" && names.is_none()) {
             self.unnamed_writer(uses);
         }
@@ -72,8 +84,10 @@ impl Walk<'_> {
         let Some(Value::String(paths)) = input("path") else {
             return;
         };
+        // A needed job's artifact in a directory of its own is that job's (`same_run_artifact`):
+        // it restores nothing cigen never saw. A cache before or after it there still does.
         let mut carried = self.outside_written.borrow_mut();
-        for line in paths.lines() {
+        for line in paths.lines().filter(|_| !covered) {
             let Some(prefix) = super::super::paths::restored_prefix(line) else {
                 continue;
             };
@@ -98,7 +112,16 @@ impl Walk<'_> {
             "." | "./" | "" => String::new(),
             _ => match crate::inputs::paths::project_path(path.trim_start_matches("./")) {
                 Some(dir) => format!("{}/", dir.trim_end_matches('/')),
-                None => return,
+                None => {
+                    // A runner that isn't new for each job may hold an earlier job's files there.
+                    if let Some(dir) = fetched_dir(path).filter(|_| self.hosted) {
+                        let mut carried = self.outside_written.borrow_mut();
+                        if !carried.fetched.contains(&dir) {
+                            carried.fetched.push(dir);
+                        }
+                    }
+                    return;
+                }
             },
         };
         (self.artifact_files.borrow_mut())
@@ -114,4 +137,22 @@ impl Walk<'_> {
             }
         }
     }
+}
+
+/// The temporary directory a download's `path` names, as a script reaches it (`/tmp/dist/`): a
+/// literal directory of its own under `/tmp`, never `/tmp` itself, where other tools write too
+/// (#605). The runner's temporary directory is spelled with a variable in a script, which the
+/// grammar refuses as a script's path anyway.
+fn fetched_dir(path: &str) -> Option<String> {
+    let path = path.trim().trim_end_matches('/');
+    let (root, rest) = ("/tmp/", path.strip_prefix("/tmp/")?);
+    let plain = |part: &str| {
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._-+@".contains(c))
+    };
+    (!rest.is_empty() && rest.split('/').all(plain)).then(|| format!("{root}{rest}/"))
 }

@@ -46,6 +46,21 @@ pub fn hosted_linux(
     hosted_only(runs_on, image, container, strategy, hosted_linux_label)
 }
 
+/// Whether every run of a job is on a GitHub-hosted runner, Linux, Windows or macOS: one such
+/// label, filled in from each entry of its `strategy.matrix`, and no container. Each job gets a
+/// new machine, so nothing an earlier job left in `/tmp` is there; a self-hosted or larger
+/// runner, a group or an expression may be a machine that ran other jobs (#605).
+pub fn hosted(
+    runs_on: Option<&Value>,
+    image: &str,
+    container: bool,
+    strategy: Option<&Value>,
+) -> bool {
+    hosted_only(runs_on, image, container, strategy, |label| {
+        hosted_linux_label(label) || hosted_macos_label(label) || hosted_windows_label(label)
+    })
+}
+
 /// Whether every run of a job is on one label `hosted` accepts, and not in a container.
 fn hosted_only(
     runs_on: Option<&Value>,

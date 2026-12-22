@@ -3306,7 +3306,15 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    `-P`), bsdtar's takes a pattern, and plain `tar` stops only at letters that take one in both. Other extractors aren't
    checked (known problem 59). A script run from a temporary directory as the command, or as the first word after a
    shell or interpreter's options (`sh /tmp/d/x`, `python3 $RUNNER_TEMP/x.py`, `bash --rcfile=/tmp/r`), is refused in
-   any step (`RunsTemporary`, `carried::runs_temporary`). After an `actions/cache`, `actions/cache/restore` or
+   any step (`RunsTemporary`, `carried::runs_temporary`), but for one under a literal directory of its own in `/tmp`
+   that `actions/download-artifact` filled with an artifact a needed job uploads (`Carried::fetched`,
+   `restored::fetched_dir`, #605): the needed job's hash is in this one's. Only on a job whose every run is on a
+   GitHub-hosted runner (`schema::hosted`, `Job::github_hosted`): a self-hosted or larger runner, a group or an
+   expression may hold an earlier job's file there that an artifact without one leaves in place. Such a download restores nothing for
+   `NamesRestored`; any other action after it forgets the directory, any other download into it is a write cigen can't
+   name, and a script path with `..`, an expansion or a glob after the directory isn't one under it
+   (`tests/artifact_outside_project.rs`). `$RUNNER_TEMP` isn't one, since a script path built from a variable is
+   refused anyway. After an `actions/cache`, `actions/cache/restore` or
    `actions/download-artifact` step whose `path:` is in a temporary directory, any later word naming a path under it is
    refused, however it's spelled (`nohup /tmp/d/x`, `bash -o pipefail /tmp/d/x`, `sh //tmp/d/x`, `sh /var/../tmp/d/x`,
    `$RUNNER_TEMP`'s real path on each hosted runner, `/home/runner/work/_temp`, `/Users/runner/work/_temp`, a container

@@ -57,6 +57,8 @@ impl Parser<'_> {
             } else {
                 self.artifacts
             },
+            // Absolute: a change of directory doesn't move them.
+            fetched: self.fetched,
             tainted: std::mem::take(&mut self.tainted),
             outside: std::mem::take(&mut self.outside),
             listed: std::mem::take(&mut self.listed),

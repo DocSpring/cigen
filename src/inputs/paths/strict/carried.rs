@@ -32,6 +32,10 @@ pub(in crate::inputs) struct Carried {
     /// Project directories an artifact from this run downloaded into (`./`, `dist`): extracting
     /// an archive there writes what a needed job, whose hash is in this one's, put in it (#512).
     pub artifacts: Vec<String>,
+    /// Temporary directories an artifact a needed job uploads was downloaded into, each ending
+    /// in `/` (`/tmp/dist/`): a script run from one is the needed job's,
+    /// whose hash is in this one's (#605).
+    pub fetched: Vec<String>,
     /// An earlier step wrote a file cigen can't name (`curl -o "$OUT"`): every later step reads
     /// as one after a write it can't follow, as within one step (#500).
     pub unnamed: bool,
@@ -278,10 +282,11 @@ const RUN_SCRIPTS: &[&str] = &[
 /// `sudo python3 $RUNNER_TEMP/x.py`). An earlier step, an `actions/cache` or a downloaded
 /// artifact may have filled it from project files cigen can't name, so their edits must move
 /// the hash, and can't.
-pub(super) fn runs_temporary(name: &str, args: &[Word]) -> bool {
+pub(super) fn runs_temporary(name: &str, args: &[Word], fetched: &[String]) -> bool {
     let temporary = |text: &str| {
         let text = text.trim_matches(['"', '\'']);
-        text == "/tmp" || TEMPORARY.iter().any(|temp| text.starts_with(temp))
+        (text == "/tmp" || TEMPORARY.iter().any(|temp| text.starts_with(temp)))
+            && !in_fetched(text, fetched)
     };
     if temporary(name) {
         return true;
@@ -308,4 +313,19 @@ pub(super) fn runs_temporary(name: &str, args: &[Word]) -> bool {
 /// A path component without the `$` and braces a variable is spelled with (`${RUNNER_TEMP}`).
 fn component(part: &str) -> &str {
     part.trim_matches(['$', '{', '}', '"', '\''])
+}
+
+/// Whether `path` names a file under one of the `fetched` directories (`Carried::fetched`), with
+/// nothing in it that can lead elsewhere: no `..`, expansion, glob or escape after the
+/// directory.
+fn in_fetched(path: &str, fetched: &[String]) -> bool {
+    fetched.iter().any(|dir| {
+        path.strip_prefix(dir.as_str()).is_some_and(|rest| {
+            !rest.is_empty()
+                && !rest.contains(['$', '`', '\\', '*', '?', '[', '{', '~', '\'', '"'])
+                && rest
+                    .split('/')
+                    .all(|part| !part.is_empty() && part != ".." && part != ".")
+        })
+    })
 }
