@@ -24,10 +24,11 @@ pub(super) fn plain(value: &Value) -> Option<String> {
 }
 
 /// The values each key of `strategy.matrix` in the job's `github:` block may take, for the keys
-/// whose every value is a plain word: its list, and the value of each `include` entry that sets
-/// it. A key only an `include` entry sets isn't in the result (which combination it joins
-/// decides whether it's set at all), nor is any key when the matrix is an expression or holds a
-/// shape cigen doesn't read.
+/// whose every value is a plain word or empty: its list, and the value of each `include` entry
+/// that sets it. Where a combination may not set a key (a key only `include` entries set, or an
+/// entry that may make a combination of its own without a listed key), it's empty there too, as
+/// GitHub puts it in (#606): a superset of the values, each read. No key is in the result when
+/// the matrix is an expression or holds a shape cigen doesn't read.
 pub(crate) fn values(github: Option<&Mapping>) -> BTreeMap<String, BTreeSet<String>> {
     let Some(matrix) = github
         .and_then(|block| block.get("strategy"))
@@ -45,7 +46,7 @@ pub(crate) fn values(github: Option<&Mapping>) -> BTreeMap<String, BTreeSet<Stri
             (None, _) => return BTreeMap::new(),
             (Some("exclude" | "include"), _) => {}
             (Some(key), Value::Sequence(values)) => {
-                let values: Option<BTreeSet<String>> = values.iter().map(plain).collect();
+                let values: Option<BTreeSet<String>> = values.iter().map(word).collect();
                 keys.insert(key.to_string(), values);
             }
             (Some(key), _) => {
@@ -53,31 +54,62 @@ pub(crate) fn values(github: Option<&Mapping>) -> BTreeMap<String, BTreeSet<Stri
             }
         }
     }
+    let listed: BTreeSet<String> = keys.keys().cloned().collect();
+    // The keys each include entry sets.
+    let mut entries: Vec<BTreeSet<String>> = Vec::new();
     match matrix.get("include") {
         None => {}
-        Some(Value::Sequence(entries)) => {
-            for entry in entries {
+        Some(Value::Sequence(list)) => {
+            for entry in list {
                 let Some(entry) = entry.as_mapping() else {
                     return BTreeMap::new();
                 };
+                let mut set = BTreeSet::new();
                 for (key, value) in entry {
-                    let Some(own) = key.as_str().and_then(|key| keys.get_mut(key)) else {
-                        continue;
+                    let Some(key) = key.as_str() else {
+                        return BTreeMap::new();
                     };
-                    match (own.as_mut(), plain(value)) {
+                    set.insert(key.to_string());
+                    let own = keys
+                        .entry(key.to_string())
+                        .or_insert_with(|| Some(BTreeSet::new()));
+                    match (own.as_mut(), word(value)) {
                         (Some(values), Some(value)) => {
                             values.insert(value);
                         }
                         _ => *own = None,
                     }
                 }
+                entries.push(set);
             }
         }
         Some(_) => return BTreeMap::new(),
     }
     keys.into_iter()
-        .filter_map(|(key, values)| Some((key, values?)))
+        .filter_map(|(key, values)| {
+            let mut values = values?;
+            // An entry that sets a listed key may not match a combination, and makes one of its
+            // own with only the keys it sets. One that sets no listed key extends every
+            // combination, so a key only entries set is unset only where no entry sets it.
+            let unset = if listed.contains(&key) {
+                (entries.iter()).any(|set| !set.contains(&key) && !set.is_disjoint(&listed))
+            } else {
+                !listed.is_empty() || entries.iter().any(|set| !set.contains(&key))
+            };
+            if unset {
+                values.insert(String::new());
+            }
+            Some((key, values))
+        })
         .collect()
+}
+
+/// A matrix value as [`plain`] reads it, or empty: GitHub puts an empty value in as nothing.
+fn word(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) if text.is_empty() => Some(String::new()),
+        _ => plain(value),
+    }
 }
 
 /// The most combinations of matrix values a step's text is read with.
@@ -193,78 +225,5 @@ impl super::Walk<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{instances, values};
-    use std::collections::{BTreeMap, BTreeSet};
-
-    fn of(yaml: &str) -> BTreeMap<String, BTreeSet<String>> {
-        let block: serde_yaml::Mapping = serde_yaml::from_str(yaml).unwrap();
-        values(Some(&block))
-    }
-
-    fn keys(yaml: &str) -> Vec<String> {
-        of(yaml).into_keys().collect()
-    }
-
-    #[test]
-    fn only_keys_whose_every_value_is_a_known_plain_word_have_values() {
-        assert_eq!(
-            keys("strategy: {matrix: {target: [x86_64, aarch64], n: [1, 2], flag: [true]}}"),
-            ["flag", "n", "target"]
-        );
-        assert!(keys("strategy: {matrix: {target: [x86_64, 'a; cd ..']}}").is_empty());
-        // A quote would close the quotes around `pytest -m "${{ matrix.markers }}"` (#870).
-        assert!(keys("strategy: {matrix: {markers: [slow, 'x\" -p y']}}").is_empty());
-        assert_eq!(
-            keys("strategy: {matrix: {target: [x], other: ['$(x)']}}"),
-            ["target"]
-        );
-        assert!(
-            keys("strategy: {matrix: {target: [x], include: [{target: 'y z'}]}}").is_empty(),
-            "an include entry's value counts"
-        );
-        // A key only an include entry sets may or may not be set: its value isn't known.
-        assert_eq!(
-            keys("strategy: {matrix: {target: [x], include: [{extra: y}]}}"),
-            ["target"]
-        );
-        assert!(keys("strategy: {matrix: '${{ fromJSON(inputs.m) }}'}").is_empty());
-        assert!(keys("strategy: {matrix: {target: '${{ fromJSON(inputs.t) }}'}}").is_empty());
-        assert!(keys("strategy: {matrix: {target: [x], include: '${{ x }}'}}").is_empty());
-        assert!(keys("strategy: {matrix: {target: [['nested']]}}").is_empty());
-    }
-
-    #[test]
-    fn an_include_entry_adds_its_value_to_a_listed_key() {
-        let values = of("strategy: {matrix: {os: [linux], include: [{os: windows}]}}");
-        assert_eq!(
-            values["os"],
-            BTreeSet::from(["linux".into(), "windows".into()])
-        );
-    }
-
-    #[test]
-    fn a_text_is_read_once_per_combination_of_the_keys_it_names() {
-        let values = of("strategy: {matrix: {a: [x, y], b: [1, 2], c: [z]}}");
-        let mut texts = instances("sh t/${{ matrix.a }}/${{matrix.b}}.sh", &values).unwrap();
-        texts.sort();
-        assert_eq!(
-            texts,
-            ["sh t/x/1.sh", "sh t/x/2.sh", "sh t/y/1.sh", "sh t/y/2.sh"]
-        );
-        assert_eq!(instances("sh t/x.sh", &values), None);
-        assert_eq!(instances("sh ${{ matrix.unknown }}", &values), None);
-    }
-
-    #[test]
-    fn too_many_combinations_leave_the_expression() {
-        let list: Vec<String> = (0..9).map(|n| n.to_string()).collect();
-        let yaml = format!(
-            "strategy: {{matrix: {{a: [{0}], b: [{0}]}}}}",
-            list.join(", ")
-        );
-        let values = of(&yaml);
-        assert_eq!(instances("${{ matrix.a }}${{ matrix.b }}", &values), None);
-        assert_eq!(instances("${{ matrix.a }}", &values).unwrap().len(), 9);
-    }
-}
+#[path = "matrix_tests.rs"]
+mod tests;

@@ -35,12 +35,12 @@ jobs:
       run: |
         cd "$GITHUB_WORKSPACE" || exit 1
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        719f0045ba9cf4757738f7ae04f007130dcca46477a0077f4fc5f03f198359c1  .github/cigen/install.sh
+        285a64d8d6cd1d5a433e690f9a8983882551cee956cea27cd73733f7c41eb50d  .github/cigen/install.sh
         E
       shell: bash
-    - name: Install cigen 0.13.6
+    - name: Install cigen 0.13.7
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.13.6
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.13.7
       shell: bash
     - name: Hash the planned jobs
       id: hashes
@@ -104,9 +104,9 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.13.6
+    - name: Install cigen 0.13.7
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.13.6
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.13.7
       shell: bash
     - name: Compute source hash
       id: compute_hash
@@ -152,9 +152,9 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.13.6
+    - name: Install cigen 0.13.7
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.13.6
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.13.7
       shell: bash
     - name: Compute source hash
       id: compute_hash
@@ -201,10 +201,10 @@ jobs:
         echo "## Skipping was off" >> "$GITHUB_STEP_SUMMARY"
         echo "cigen_plan made no plan for this run (it failed, was cancelled, timed out or didn't run), so skipping was off and the plan skipped no job. This check still judges the jobs' own results. Look at the cigen_plan job to get skipping back." >> "$GITHUB_STEP_SUMMARY"
       shell: bash
-    - name: Install cigen 0.13.6
+    - name: Install cigen 0.13.7
       run: |
         set -eu
-        version=0.13.6
+        version=0.13.7
         base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
         system=$(uname -s)
         case "$system" in

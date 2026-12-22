@@ -815,10 +815,10 @@ __dir__)`). cigen follows the script either one names. A
   `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`,
   `GOENV`, `GOWORK` (but a value the `go` module resolved in an `env:`), `MAKEFILES`, `LD_PRELOAD`, `PYTHONPATH` and
   apt's `APT_CONFIG`; where a language loads code from, such as `CLASSPATH`, `JAVA_HOME`, `GEM_PATH`, `GEM_HOME`,
-  `PHPRC`, `LUA_PATH`, `R_LIBS`, `ERL_LIBS`, `DOTNET_STARTUP_HOOKS` and `PKG_CONFIG_PATH` (unreleased, on main); flags
+  `PHPRC`, `LUA_PATH`, `R_LIBS`, `ERL_LIBS`, `DOTNET_STARTUP_HOOKS` and `PKG_CONFIG_PATH`; flags
   such as `RUSTFLAGS`, `CFLAGS`, `GOFLAGS=-toolexec=…`, `NODE_OPTIONS` and `MAKEFLAGS`; a JVM's or BEAM's options
   (`JAVA_OPTS`, `JAVA_TOOL_OPTIONS`, `MAVEN_OPTS`, `GRADLE_OPTS`, `ERL_AFLAGS`), where each separate word must be a
-  flag or a path outside the checkout, so `-cp lib` and `-pa lib` aren't read (unreleased, on main); and
+  flag or a path outside the checkout, so `-cp lib` and `-pa lib` aren't read; and
   `GIT_CONFIG_*`, `LUA_INIT` and `PERL5DB`) may name only a program by name or a path outside the checkout, wherever it's set (in the step, in
   `$GITHUB_ENV`, in `env:`): `RUSTC_WRAPPER=sccache` is read, `RUSTC_WRAPPER=$W/check.sh`, `CARGO_HOME=ch` and
   `RUSTFLAGS=@args` aren't. Any other variable a program can read (in `env:`, `$GITHUB_ENV`, `export`, `env`, or set for
@@ -1107,7 +1107,9 @@ __dir__)`). cigen follows the script either one names. A
   isn't such an expression where cigen knows each value: each instance of a [`matrix:` job](/docs/jobs/#matrix) is read
   with its own values, as it runs (from 0.3.0), so `cd ${{ matrix.dir }}` is followed into each instance's directory,
   `cargo +${{ matrix.toolchain }} test` is a literal argument, and only an instance whose own directory can't be placed
-  is refused; a GitHub `strategy.matrix` is read once per value when every value is a plain word. An expression that
+  is refused; a GitHub `strategy.matrix` is read once per value when every value is a plain word or empty. A key that
+  only `include:` entries set is read with each entry's value, and empty where a combination may not set it (unreleased,
+  on main). An expression that
   picks between string literals, `${{ matrix.project == 'webkit' && '--workers=1' || '' }}` (or a chain,
   `a && 'x' || b && 'y' || 'z'`), is read once with each literal when each is a plain word or empty: GitHub puts the
   expression's value in before the shell runs, so its `&&` and `||` never reach the shell, and
