@@ -1535,9 +1535,16 @@ What holds for a trusted step:
   The step must also source each script in a set form. Each `source PATH` or `. PATH` stands alone on its own line,
   before any command but `set` with options. PATH is a project path with a `/` in it, a file the commit holds rather
   than a link. The step has no `eval`, and no earlier step may have written the script: an
-  action, a module's step, or a write cigen can't name or of that file's name. Any other script, or any other way of
-  sourcing one, hashes every file as above. This holds for a step cigen reads in full too: one that does nothing else
-  cigen refuses needs no `trust_inputs`.
+  action, a module's step, or a write cigen can't name or of that file's name. Any other way of sourcing a script
+  hashes every file as above. This holds for a step cigen reads in full too: one that does nothing else cigen refuses
+  needs no `trust_inputs`.
+
+- A script sourced in that form that holds more than literal exports is read where its `source` line stands, as if the
+  step had its text there (unreleased, on main). cigen reads it the same way it reads the step itself: a `cd` in it
+  moves the commands after it, a script it runs by path is hashed, and anything cigen refuses in a step is refused
+  there. The script is an input too. This needs the step to start in one directory, and the script to hold no
+  `return` (which would stop it partway), no `source` or `.` of its own, and no `eval`. It holds only in a step cigen
+  reads in full. A trusted or set-aside step that sources such a script hashes every file, as above.
 
 - On CircleCI, a step whose first command is `source $BASH_ENV` (or `source "$BASH_ENV"`, `. $BASH_ENV`,
   `. "$BASH_ENV"`), alone on its line, reads as if that line weren't there. Bash reads

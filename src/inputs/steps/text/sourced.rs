@@ -1,5 +1,6 @@
-//! The scripts a trusted or set-aside step sources, when cigen can read each in full (#904):
-//! the step then hashes them in place of every file (#903).
+//! The scripts a step sources first, by a literal path: one that only exports literals is taken
+//! out (#904), and any other is read where `source` stands, its committed text judged by the
+//! strict reader as the step's own (#604). Each is then an input.
 
 use super::super::{Starts, Walk, step_patterns, trusted};
 use super::comments::{sentence_periods, strip};
@@ -17,9 +18,10 @@ struct Earlier {
 }
 
 impl Walk<'_> {
-    /// `text` with the lines that source a script taken out, when each sources one cigen reads
-    /// ([`Walk::sourced_literals`]) on a line of its own, from where the step starts: each
-    /// script is then an input. None for any other text, which is read as it stands.
+    /// `text` with each line that sources a script taken out, when it only exports literals
+    /// ([`Walk::literal_file`]), or replaced by the script's text ([`Walk::inlined`]), when each
+    /// is on a line of its own, from where the step starts: each script is then an input. None
+    /// for any other text, which is read as it stands.
     pub(in crate::inputs::steps) fn without_sourced(
         &mut self,
         text: &str,
@@ -34,14 +36,25 @@ impl Walk<'_> {
         let mut dirs = starts.dirs.clone();
         dirs.insert(starts.start.clone());
         let earlier = self.earlier_writes();
-        let files = self.sourced_literals(root, &read, &dirs, &earlier)?;
         let paths = trusted::sourced_paths(&read)?;
+        let files = self.sourced_files(root, &paths, &dirs, &earlier)?;
+        // The index in `paths` of the script a line sources.
         let source_line = |line: &str| {
             let words: Vec<&str> = line.split_whitespace().collect();
-            matches!(words.as_slice(), [word, path] if matches!(*word, "source" | ".")
-            && paths.iter().any(|sourced| {
-                [sourced.clone(), format!("\"{sourced}\""), format!("'{sourced}'")].contains(&path.to_string())
-            }))
+            let [word, path] = words.as_slice() else {
+                return None;
+            };
+            if !matches!(*word, "source" | ".") {
+                return None;
+            }
+            paths.iter().position(|sourced| {
+                [
+                    sourced.clone(),
+                    format!("\"{sourced}\""),
+                    format!("'{sourced}'"),
+                ]
+                .contains(&path.to_string())
+            })
         };
         // Comments come out up to each line's end, so the lines match.
         let lines: Vec<&str> = text.split('\n').collect();
@@ -52,20 +65,21 @@ impl Walk<'_> {
         let mut taken = 0;
         let rest: Vec<&str> = (lines.iter().zip(&read_lines))
             .map(|(line, read)| match source_line(read) {
-                true => {
+                Some(index) => {
                     taken += 1;
-                    ""
+                    files[index].1.as_deref().unwrap_or("")
                 }
-                false => line,
+                None => line,
             })
             .collect();
         if taken != paths.len() {
             return None;
         }
-        for file in files {
+        let rest = rest.join("\n");
+        for file in files.into_iter().flat_map(|(files, _)| files) {
             self.add_pattern(file, step_patterns::SOURCED);
         }
-        Some(rest.join("\n"))
+        Some(rest)
     }
 
     /// [`Earlier`], as the steps read so far leave it.
@@ -80,37 +94,69 @@ impl Walk<'_> {
         }
     }
 
-    /// The project files the step's `text`, run from each of `here`, sources, when every one is
-    /// a file the commit holds that only exports literals ([`trusted::accepted`]) and
-    /// no earlier step may have changed. None when any isn't: the step then hashes every file.
-    /// The step sources them before it runs anything else ([`trusted::sourced_paths`]).
-    fn sourced_literals(
+    /// The project files each of `paths` names, run from each of `here`, with the text that stands
+    /// for its `source` line: none for one that only exports literals ([`Walk::literal_file`]),
+    /// or its own ([`Walk::inlined`]). None when any is neither, or when an earlier step may have
+    /// changed it: the step is read as it stands. The step sources them before it runs anything
+    /// else ([`trusted::sourced_paths`]).
+    fn sourced_files(
         &self,
         root: &Path,
-        text: &str,
+        paths: &[String],
         here: &BTreeSet<String>,
         earlier: &Earlier,
-    ) -> Option<Vec<String>> {
-        let paths = trusted::sourced_paths(text)?;
+    ) -> Option<Vec<(Vec<String>, Option<String>)>> {
         // A file an earlier step may have written holds what cigen never saw.
         if earlier.unseen {
             return None;
         }
         let mut files = Vec::new();
-        for path in &paths {
+        for path in paths {
             let name = path.rsplit('/').next().unwrap_or(path);
             if earlier.names.iter().any(|written| written == name) {
                 return None;
             }
-            for dir in here {
-                let file = joined(dir, path);
-                if !self.literal_file(root, &file) {
-                    return None;
-                }
-                files.push(file);
+            let all: Vec<String> = here.iter().map(|dir| joined(dir, path)).collect();
+            if all.iter().all(|file| self.literal_file(root, file)) {
+                files.push((all, None));
+                continue;
             }
+            // Read in place only from one directory, where the path names one file, and only in
+            // a step the strict reader judges: a trusted or set-aside step's text is read less
+            // closely than hashing every file, which it does for any other script.
+            let [file] = all.as_slice() else {
+                return None;
+            };
+            if self.lenient() {
+                return None;
+            }
+            let text = self.inlined(root, file)?;
+            files.push((vec![file.clone()], Some(text)));
         }
         Some(files)
+    }
+
+    /// The text of `file` to read where a step sources it (#604): a plain file the commit holds,
+    /// not a link, that sources nothing more, runs no `eval` and never `return`s, which would
+    /// stop it partway where the step's own text would go on.
+    fn inlined(&self, root: &Path, file: &str) -> Option<String> {
+        let rel = Path::new(file);
+        let held = matches!(
+            crate::tree::entry(root, rel),
+            Ok(crate::tree::Entry::File {
+                skip_worktree: false
+            } | crate::tree::Entry::Untracked)
+        );
+        if !held || !matches!(crate::tree::is_link(root, rel), Ok(false)) {
+            return None;
+        }
+        let text = crate::tree::read_to_string(root, rel).ok()??;
+        let read = sentence_periods(&strip(&text)).into_owned();
+        let returns = read
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .any(|word| word == "return");
+        (!returns && !trusted::sources(&read) && !text.contains('\r'))
+            .then(|| text.trim_end().to_string())
     }
 
     /// Whether `file` is a plain file the commit holds, not a link, whose text only exports

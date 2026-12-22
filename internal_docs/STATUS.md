@@ -3419,7 +3419,13 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    its name), and every line of it is a comment or `export NAME=literal` (`trusted/sources/literal.rs`: no `$`,
    backtick, `\`, `/`, `~`, glob or flag in the value, no `.` or `..` piece, no value naming a project file, no name in
    `variable_changes_commands` or starting `LD_`, `DOCKER_`, `BUILDKIT`, `COMPOSE_`, `GIT_` or `BASH`;
-   `tests/sourced_literals.rs`, `tests/sourced_docker_build.rs`). A refusal that appears only when the
+   `tests/sourced_literals.rs`, `tests/sourced_docker_build.rs`). Any other script sourced in that form, from one
+   directory, is read in place: its committed text stands for its line and the strict reader judges it as the step's
+   own, so a `cd` there moves the commands after it, when it holds no `return` (which stops a sourced script partway,
+   where text in place would go on), no `source`, `.` or `eval` of its own, and no carriage return, in a step
+   that isn't trusted or set aside, whose text is read less closely than hashing every file (#604,
+   `Walk::inlined`, `tests/sourced_scripts.rs`). The issue's virtualenv script stays refused for its
+   `export PATH="…:$PATH"` (known problem 52). A refusal that appears only when the
    job hashes (a symbolic link, a local action cigen can't place, both read from the project's files: `inputs::refusals`
    with a root) makes the hash a value used once under `strict_inputs`. A refusal no step or key can hold (in a parallel
    group, a command parameter's default) has `Fix::Nothing`: only `strict_inputs: false` or a rewrite. Steps are read in
