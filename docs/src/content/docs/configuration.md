@@ -560,7 +560,7 @@ can set `local_clone` so its checkout borrows from a mirror there, while the job
   of the pipeline otherwise (the gate doesn't wait for it). It gets the placed jobs' names, sorted and
   space-separated, in `CIGEN_PLACED_JOBS`. Use it for a job that watches the placed jobs, or cleans up after them.
   No job may wait for it, and [`after_all`](/docs/jobs/#after_all) leaves it out.
-- **A `forced` form** (unreleased, on main): a pipeline started with `force_default` places nothing, so it leaves a
+- **A `forced` form**: a pipeline started with `force_default` places nothing, so it leaves a
   `when_placed` job out. That matters for a watcher that starts the pipeline again with `force_default` and cancels
   its own job: CircleCI reports the cancelled job to GitHub as a failed check under the job's name, and that check
   stays red. Give the `when_placed` job a form named `forced`, and a forced pipeline runs the job in that form under
