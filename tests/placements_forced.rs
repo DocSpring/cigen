@@ -110,6 +110,44 @@ fn a_forced_pipeline_runs_the_forced_form() {
     );
 }
 
+/// A forced pipeline's place step says which jobs run in their `forced` form (#971).
+#[test]
+fn a_forced_pipeline_names_the_forced_forms() {
+    let (repo, sha) = fixture("test=home\n");
+    let report = run(&repo, &sha, true);
+    let said = log(&report, "setup");
+    assert!(
+        said.contains(
+            "force_cloud is set, so watchdog runs in its forced form and every other job in its \
+             default form"
+        ),
+        "{said}"
+    );
+    assert!(
+        !said.contains("every job runs in its default form"),
+        "{said}"
+    );
+}
+
+/// With no `forced` form, the place step says every job runs in its default form.
+#[test]
+fn a_forced_pipeline_with_no_forced_form_says_every_job_is_default() {
+    let config = CONFIG.replace(
+        "        placements:\n          forced:\n            steps:\n              - run: { name: Watch, command: echo nothing to watch }\n",
+        "",
+    );
+    assert_ne!(config, CONFIG);
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", &config)
+        .write("tests/test.txt", "test\n");
+    repo.generate();
+    let setup = std::fs::read_to_string(repo.path().join(".circleci/config.yml")).unwrap();
+    assert!(
+        setup.contains("echo \"force_cloud is set, so every job runs in its default form\""),
+        "{setup}"
+    );
+}
+
 /// Without the parameter the watchdog runs as written when a job is placed, and is left out when
 /// none is, even when the command names its `forced` form.
 #[test]

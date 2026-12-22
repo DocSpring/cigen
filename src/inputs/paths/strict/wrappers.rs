@@ -39,6 +39,7 @@ pub(in crate::inputs) fn safe(name: &str, value: &str, rooted: &dyn Fn(&str) -> 
                     .all(|part| part.is_empty() || outside(part, rooted))
         }
         Some(Kind::Flags) => pieces(value).all(|piece| flag(piece, rooted)),
+        Some(Kind::Options) => value.split_whitespace().all(|word| option(word, rooted)),
         Some(Kind::MakeFlags) => value.split_whitespace().all(make_flag),
     }
 }
@@ -161,6 +162,24 @@ fn flag(piece: &str, rooted: &dyn Fn(&str) -> String) -> bool {
         return plain;
     }
     (plain && !piece.contains('.')) || outside(piece, rooted)
+}
+
+/// One word of a JVM's or BEAM's options: a flag read as [`flag`] reads one, or a path outside
+/// the project. A word on its own may be any flag's directory (`-cp lib`, `-pa lib`), and a
+/// property whose name ends in `path` or `dirs` (`-Djava.class.path=lib`) one too.
+fn option(word: &str, rooted: &dyn Fn(&str) -> String) -> bool {
+    if !word.starts_with(['-', '+']) {
+        return outside(word, rooted);
+    }
+    if let Some((property, value)) = word.split_once('=') {
+        let property = property.to_ascii_lowercase();
+        if property.ends_with("path") || property.ends_with("dirs") {
+            return value
+                .split(':')
+                .all(|part| !part.is_empty() && outside(part, rooted));
+        }
+    }
+    pieces(word).all(|piece| flag(piece, rooted))
 }
 
 /// One of `make`'s flags that runs nothing more: jobs, load, keep going, silent, output sync.

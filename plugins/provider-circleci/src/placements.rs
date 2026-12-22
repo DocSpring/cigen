@@ -57,6 +57,23 @@ pub(crate) fn when_placed_args(context: &CircleciContext) -> String {
         .collect()
 }
 
+/// What a forced pipeline's place step says: every job runs in its default form, but those with
+/// a `forced` form (#971).
+fn forced_message(parameter: &str, ids: &[String]) -> String {
+    match ids {
+        [] => format!("{parameter} is set, so every job runs in its default form"),
+        [id] => format!(
+            "{parameter} is set, so {id} runs in its forced form and every other job in its \
+             default form"
+        ),
+        [first @ .., last] => format!(
+            "{parameter} is set, so {} and {last} run in their forced forms and every other job \
+             in its default form",
+            first.join(", ")
+        ),
+    }
+}
+
 /// Runs the project's command to place jobs, before the jobs are hashed. With `force_default`
 /// set, or a command that fails, every job runs in its default form, but for each `when_placed`
 /// job's `forced` form (#964), which runs in a forced pipeline alone: no command places a job
@@ -81,9 +98,11 @@ pub(crate) fn place_step(context: &CircleciContext) -> Value {
         format!("set -eu\nmkdir -p \"${{MOCKCI_TMP:-/tmp}}/cigen\"\n{place}\n")
     } else {
         let parameter = &schema.placement_force_default;
-        let lines: String = (forms(context).filter(|form| form.placement == forced))
-            .map(|form| format!("{}={forced}\\n", form.id))
+        let ids: Vec<String> = (forms(context).filter(|form| form.placement == forced))
+            .map(|form| form.id.clone())
             .collect();
+        let lines: String = (ids.iter()).map(|id| format!("{id}={forced}\\n")).collect();
+        let said = forced_message(parameter, &ids);
         let write = if lines.is_empty() {
             format!(": > {PLACED}")
         } else {
@@ -93,7 +112,7 @@ pub(crate) fn place_step(context: &CircleciContext) -> Value {
             "set -eu
 mkdir -p \"${{MOCKCI_TMP:-/tmp}}/cigen\"
 if [ \"<< pipeline.parameters.{parameter} >>\" = \"true\" ]; then
-  echo \"{parameter} is set, so every job runs in its default form\"
+  echo \"{said}\"
   {write}
 else
   {place}
@@ -102,4 +121,26 @@ fi
         )
     };
     run_step("Place jobs", &command, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::forced_message;
+
+    #[test]
+    fn the_message_names_each_forced_form() {
+        let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            forced_message("force", &[]),
+            "force is set, so every job runs in its default form"
+        );
+        assert_eq!(
+            forced_message("force", &ids(&["watchdog"])),
+            "force is set, so watchdog runs in its forced form and every other job in its default form"
+        );
+        assert_eq!(
+            forced_message("force", &ids(&["a", "b", "c"])),
+            "force is set, so a, b and c run in their forced forms and every other job in its default form"
+        );
+    }
 }

@@ -102,6 +102,12 @@ mod tests {
             "export PYTHONPATH=.",
             "export A=a:.",
             "export CONF_DIR=..",
+            // A variable that points a program at what it loads, even at a name the commit
+            // doesn't hold yet (#592).
+            "export CLASSPATH=build",
+            "export GEM_HOME=gems",
+            "export LUA_INIT=x",
+            "export MAVEN_OPTS=x",
             // Moves.
             "cd deploy",
             "pushd deploy",
