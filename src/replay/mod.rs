@@ -10,6 +10,8 @@ mod channels;
 mod circleci;
 mod commit;
 mod configs;
+mod github;
+mod hasher;
 mod history;
 mod images;
 mod left_out;
@@ -32,14 +34,12 @@ pub use model::{CIRCLECI_EXPIRY_DAYS, GITHUB_EXPIRY_DAYS};
 pub use report::Report;
 
 use anyhow::{Result, bail};
-use commit::State;
 use configs::CommitConfig;
 use model::PassStore;
-use report::{CommitResult, Interrupted, JobTotals, Model, RangeInfo, Totals, rate};
+use report::{Interrupted, JobTotals, Model, RangeInfo, Totals, rate};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use worktree::Worktree;
 
 pub struct Options {
     /// The repository to replay
@@ -128,119 +128,13 @@ pub fn replay(options: &Options) -> Result<Report> {
         return replay_circleci(options, commands.as_ref(), &commits, branch);
     }
 
-    let worktree = Worktree::new(&options.repo, &first.sha)?;
-    let mut state = State {
-        store: PassStore::new(options.expiry.days(GITHUB_EXPIRY_DAYS)),
-        jobs: BTreeMap::new(),
-        seen_workflows: BTreeSet::new(),
-        left_out: BTreeMap::new(),
-        always_runs: BTreeSet::new(),
-        other_providers: false,
-        left_out_jobs: BTreeMap::new(),
-        unlisted_matrix: BTreeSet::new(),
-        image_jobs: BTreeMap::new(),
-        image_tags_run: options.resolve_channels && !options.assume_fixed_images,
-        no_cigen: false,
-        no_windows_release: None,
-        planner_unread: None,
-    };
-    let mut results = Vec::with_capacity(commits.len());
-    let mut trusted = BTreeMap::new();
-    let floating = if options.assume_fixed_images {
-        crate::hashing::floating::ReplayChannels::assuming_fixed_images()
-    } else {
-        crate::hashing::floating::ReplayChannels::default()
-    };
-    let floating = std::rc::Rc::new(if options.assume_fixed_commands {
-        floating.assuming_fixed_commands()
-    } else {
-        floating
-    });
-
-    let mut progress = progress::Progress::new(commits.len(), options.records.as_deref())?;
-    let mut interrupted = None;
-    for (done, commit) in commits.iter().enumerate() {
-        // The commit before this one is finished, however it ended.
-        if let Some(last) = results.last() {
-            progress.finished(done, last)?;
-        }
-        if INTERRUPTED.load(Ordering::SeqCst) {
-            interrupted = Some(Interrupted {
-                after: done,
-                of: commits.len(),
-            });
-            break;
-        }
-        worktree.checkout(&commit.sha)?;
-        // The checkout stays put until the next one, so git's listings are read once for loading
-        // its config and hashing every job and matrix instance (#360), and never reused for
-        // another commit.
-        let _snapshot = crate::pathspec::Snapshot::begin();
-        let own;
-        // With `--config`, a commit its modules don't fit (no `Cargo.toml` yet) still runs CI:
-        // the hash step fails there, so every job runs. The config as checked stands in.
-        let mut module_error = None;
-        let loaded = match (&options.config, &checked) {
-            (Some(path), Some(checked)) => match configs::fixed(path, worktree.path()) {
-                CommitConfig::Broken(error) => {
-                    module_error = Some(error);
-                    CommitConfig::Loaded(Box::new(checked.clone()))
-                }
-                loaded => loaded,
-            },
-            _ => configs::own(worktree.path())?,
-        };
-        let config = match loaded {
-            CommitConfig::Loaded(config) => {
-                own = *config;
-                &own
-            }
-            CommitConfig::Missing => {
-                results.push(CommitResult {
-                    no_config: true,
-                    ..CommitResult::new(commit)
-                });
-                continue;
-            }
-            CommitConfig::Broken(error) => {
-                results.push(CommitResult {
-                    config_error: Some(error),
-                    ..CommitResult::new(commit)
-                });
-                continue;
-            }
-        };
-        if !config.providers.iter().any(|provider| provider == "github") {
-            results.push(CommitResult {
-                no_github: true,
-                ..CommitResult::new(commit)
-            });
-            continue;
-        }
-        let hashable = module_error.is_none();
-        let source = channels::source(options.resolve_channels, &floating, commit.time);
-        let mut result = crate::hashing::floating::with_source(source, || {
-            commit::replay_commit(
-                config,
-                worktree.path(),
-                commit,
-                &options.workflows,
-                branch.as_deref(),
-                hashable,
-                &mut state,
-            )
-        });
-        channels::check(&floating)?;
-        trusted::note(config, &result, &mut trusted);
-        result.module_error = module_error;
-        results.push(result);
-    }
-    if interrupted.is_none()
-        && let Some(last) = results.last()
-    {
-        progress.finished(results.len(), last)?;
-    }
-    drop(worktree);
+    let github::Replayed {
+        mut state,
+        results,
+        trusted,
+        interrupted,
+        floating_seen,
+    } = github::replay(options, &commits, checked.as_ref(), branch.as_deref())?;
 
     // A replay stopped early may not have reached the commits with that workflow yet.
     if interrupted.is_none()
@@ -281,13 +175,13 @@ pub fn replay(options: &Options) -> Result<Report> {
             ),
             notes: notes::notes(
                 &state,
-                channels::note(options.resolve_channels, &floating),
+                channels::note(options.resolve_channels, &floating_seen),
                 images::note(options, &state.image_jobs, first.time),
             ),
             resolve_channels: options.resolve_channels,
             assume_fixed_images: options.assume_fixed_images,
             assume_fixed_commands: options.assume_fixed_commands,
-            floating_channels: floating.seen(),
+            floating_channels: floating_seen,
         },
         // The commits replayed: all of them, unless it was stopped.
         range: RangeInfo {

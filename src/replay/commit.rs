@@ -1,14 +1,13 @@
 //! Replaying one commit: which workflows run, which jobs could skip at all, and each job's
 //! outcome.
 
+use super::hasher::{Generated, Hasher, Hashes};
 use super::model::{Outcome, PassStore};
 use super::report::{CommitResult, HashError, JobTotals};
 use super::{planner, runs, triggers};
-use crate::hashing::{FileHasher, hash_job};
 use crate::schema::CigenConfig;
 use crate::skip_flow::{AlwaysRuns, SkipFlows};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 /// What the replay accumulates across commits.
 pub(super) struct State {
@@ -62,22 +61,102 @@ const IMAGE_TAGS: &str = "it runs in an image by tag, or uses an action by tag o
                           digest or commit at a past commit replay can't know \
                           (`--assume-fixed-images` for the upper bound)";
 
-/// Replays `config` at one commit, checked out at `root`. `workflows` are the ones named with
-/// `--workflow` (all of them, triggers permitting, when empty). When `hashable` is false (the
-/// config's modules don't fit the commit), every job runs: CI's hash step would fail.
+impl State {
+    /// A replay's state before its first commit.
+    pub fn new(expiry_days: Option<u64>, image_tags_run: bool) -> Self {
+        Self {
+            store: PassStore::new(expiry_days),
+            jobs: BTreeMap::new(),
+            seen_workflows: BTreeSet::new(),
+            left_out: BTreeMap::new(),
+            always_runs: BTreeSet::new(),
+            other_providers: false,
+            left_out_jobs: BTreeMap::new(),
+            unlisted_matrix: BTreeSet::new(),
+            image_jobs: BTreeMap::new(),
+            image_tags_run,
+            no_cigen: false,
+            no_windows_release: None,
+            planner_unread: None,
+        }
+    }
+}
+
+/// The hashes of every run [`replay_commit`] looks a pass up for, with `config` checked out at
+/// `root`: the first pass (#885). Its state is thrown away: only the hashes count.
+pub(super) fn hash_commit(
+    config: &CigenConfig,
+    root: &std::path::Path,
+    commit: &super::history::Commit,
+    workflows: &[String],
+    branch: Option<&str>,
+    hashable: bool,
+) -> Hashes {
+    let mut hasher = Hasher::live(root);
+    let mut scratch = State::new(None, false);
+    runs(
+        config,
+        commit,
+        workflows,
+        branch,
+        hashable,
+        &mut scratch,
+        &mut hasher,
+    );
+    hasher.into_hashes()
+}
+
+/// Replays `config` at one commit, with the hashes the first pass kept and the GitHub jobs the
+/// config generates there. `workflows` are the ones named with `--workflow` (all of them,
+/// triggers permitting, when empty). When `hashable` is false (the config's modules don't fit
+/// the commit), every job runs: CI's hash step would fail.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn replay_commit(
     config: &CigenConfig,
-    root: &Path,
     commit: &super::history::Commit,
     workflows: &[String],
     branch: Option<&str>,
     hashable: bool,
     state: &mut State,
+    hashes: &Hashes,
+    generated: &Generated,
 ) -> CommitResult {
+    let mut hasher = Hasher::Kept(hashes);
+    let (mut result, mut pending) = runs(
+        config,
+        commit,
+        workflows,
+        branch,
+        hashable,
+        state,
+        &mut hasher,
+    );
+    let version = runs::modeled_version();
+    let source = runs::CigenSource::of(config, &version);
+    decide(
+        config,
+        commit,
+        state,
+        generated,
+        &mut result,
+        &mut pending,
+        source,
+        &version,
+    );
+    result
+}
+
+/// Each run of `config`'s jobs at `commit`, its pass looked up with its hash from `hasher`.
+fn runs(
+    config: &CigenConfig,
+    commit: &super::history::Commit,
+    workflows: &[String],
+    branch: Option<&str>,
+    hashable: bool,
+    state: &mut State,
+    hasher: &mut Hasher,
+) -> (CommitResult, Vec<Pending>) {
     state.other_providers |= config.providers.iter().any(|p| p != "github");
-    // File digests are cached by path, so each commit starts a fresh cache (git's listings are
-    // in the commit's snapshot, opened by `replay`).
-    let mut files = FileHasher::new(None);
     let mut result = CommitResult::new(commit);
     let left_out = super::left_out::left_out(config, branch);
     let version = runs::modeled_version();
@@ -141,43 +220,29 @@ pub(super) fn replay_commit(
                     Err(reason.to_string())
                 }
                 Ok(()) if !hashable => Ok(Outcome::Ran),
-                Ok(()) => match hash_job(
-                    config,
-                    id,
-                    root,
-                    &mut files,
-                    None,
-                    None,
-                    instance.entry.as_deref(),
-                    &crate::hashing::PipelineValues::default(),
-                ) {
+                Ok(()) => match hasher.hash(config, id, instance.entry.as_deref(), &name) {
                     Ok(hash) => {
-                        let tags = hash.image_tags.iter().chain(&hash.action_tags);
-                        let tags: Vec<String> = tags.cloned().collect();
-                        let tagged = !tags.is_empty();
-                        if tagged {
+                        if !hash.tags.is_empty() {
                             image_tags = state.image_tags_run;
                             state
                                 .image_jobs
                                 .entry(name.clone())
                                 .or_default()
-                                .extend(tags);
+                                .extend(hash.tags);
                         }
                         hashed = Some(hash.hash.clone());
-                        match hash.used_once.first() {
+                        match hash.used_once {
                             // A value used once matches no pass, at this commit or any
                             // other: the job always runs, as `explain` says. Image tags
                             // say so with their own reason, but only where replay counts
                             // them as running (not under `--assume-fixed-images` or
                             // `--no-resolve`).
-                            Some(reason) if !image_tags => Err(reason.clone()),
+                            Some(reason) if !image_tags => Err(reason),
                             _ => Ok(state.store.lookup(&name, &hash.hash, commit.time)),
                         }
                     }
                     // CI's hash step would fail too, and a failed run records no pass.
                     Err(error) => {
-                        let error =
-                            format!("{error:#}").replace(&format!("{}/", root.display()), "");
                         result.hash_errors.push(HashError {
                             job: name.clone(),
                             error,
@@ -196,18 +261,33 @@ pub(super) fn replay_commit(
             });
         }
     }
+    (result, pending)
+}
+
+/// Applies the planner's rule to a commit's runs, records their passes and counts them.
+#[allow(clippy::too_many_arguments)]
+fn decide(
+    config: &CigenConfig,
+    commit: &super::history::Commit,
+    state: &mut State,
+    generated: &Generated,
+    result: &mut CommitResult,
+    pending: &mut Vec<Pending>,
+    source: runs::CigenSource,
+    version: &str,
+) {
     let mut closure = planner::Closure::default();
-    if let Err(error) = planner::run_needs(config, root, &mut pending, &mut closure) {
+    if let Err(error) = planner::run_needs(config, generated, pending, &mut closure) {
         // Replay must never count a skip CI wouldn't make: without the planner's view, every run
         // at this commit counts as ran.
-        for run in &mut pending {
+        for run in pending.iter_mut() {
             if let Ok(Outcome::Skipped) = run.outcome {
                 run.outcome = Ok(Outcome::Ran);
             }
         }
         state.planner_unread.get_or_insert(error);
     }
-    super::records::record(config, root, &pending, &mut state.store, commit.time);
+    super::records::record(config, generated, pending, &mut state.store, commit.time);
     for Pending {
         name,
         entries,
@@ -215,7 +295,7 @@ pub(super) fn replay_commit(
         image_tags,
         counted,
         hash,
-    } in pending
+    } in std::mem::take(pending)
     {
         if !counted {
             continue;
@@ -274,14 +354,13 @@ pub(super) fn replay_commit(
                     NO_CIGEN.to_string()
                 }
                 runs::CigenSource::Release { .. } => {
-                    state.no_windows_release = Some(version.clone());
+                    state.no_windows_release = Some(version.to_string());
                     format!("cigen {version} has no Windows release to install")
                 }
             };
             totals.always_runs_because.insert(reason);
         }
     }
-    result
 }
 
 /// A run of a job left out for its `if:` ([`super::left_out`]): it isn't counted, and it never
