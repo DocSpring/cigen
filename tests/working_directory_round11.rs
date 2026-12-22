@@ -154,10 +154,19 @@ fn a_matrix_value_is_read_once_per_value() {
     assert_ne!(first, hash("echo changed\n", "echo b\n"), "tools/check.sh");
     assert_ne!(first, hash("echo a\n", "echo changed\n"), "tools/other.sh");
 
+    // A key only `include:` sets is read with each entry's value (#606).
     let repo = fixture(
         "",
         "        github:\n          strategy:\n            matrix:\n              \
          include: [{ script: check }]\n",
+        &step("sh tools/${{ matrix.script }}.sh"),
+    );
+    assert_eq!(always_runs_warning(&repo), None);
+    // One whose value isn't a plain word isn't.
+    let repo = fixture(
+        "",
+        "        github:\n          strategy:\n            matrix:\n              \
+         include: [{ script: check }, { script: '$(x)' }]\n",
         &step("sh tools/${{ matrix.script }}.sh"),
     );
     let warning = always_runs_warning(&repo).expect("the job always runs");
