@@ -64,6 +64,7 @@ impl Walk<'_> {
         // Any other action may write into a directory a needed job's artifact went to: a script
         // there is no longer only that job's (#605).
         let covered = names.is_some()
+            && self.hosted
             && input("path")
                 .and_then(Value::as_str)
                 .and_then(fetched_dir)
@@ -112,7 +113,8 @@ impl Walk<'_> {
             _ => match crate::inputs::paths::project_path(path.trim_start_matches("./")) {
                 Some(dir) => format!("{}/", dir.trim_end_matches('/')),
                 None => {
-                    if let Some(dir) = fetched_dir(path) {
+                    // A runner that isn't new for each job may hold an earlier job's files there.
+                    if let Some(dir) = fetched_dir(path).filter(|_| self.hosted) {
                         let mut carried = self.outside_written.borrow_mut();
                         if !carried.fetched.contains(&dir) {
                             carried.fetched.push(dir);

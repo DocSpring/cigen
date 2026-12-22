@@ -52,6 +52,20 @@ impl Job {
         )
     }
 
+    /// Whether every run of the job on GitHub is on a GitHub-hosted runner (`schema::hosted`), as
+    /// `github_runs` reads its runner: a new machine for each job.
+    pub fn github_hosted(&self, default: Option<&RunnerLabels>) -> bool {
+        let block = self.github.as_ref();
+        let get = |key: &str| block.and_then(|keys| keys.get(Value::from(key)));
+        let default = default.map(RunnerLabels::to_yaml);
+        super::hosted(
+            get("runs-on").or(default.as_ref()),
+            &self.image,
+            get("container").is_some() || (default.is_some() && is_container_image(&self.image)),
+            get("strategy"),
+        )
+    }
+
     /// `github_runs`, with the job's `runner_platform` standing in for a run cigen can't resolve.
     pub fn github_platforms(&self, default: Option<&RunnerLabels>) -> Vec<Option<Platform>> {
         let stated = self.runner_platform.as_deref().and_then(parse_stated);

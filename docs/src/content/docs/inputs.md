@@ -1009,7 +1009,10 @@ __dir__)`). cigen follows the script either one names. A
   Running a script from a temporary directory as the command or by a shell or interpreter (`sh /tmp/d/x.sh`,
   `python3 $RUNNER_TEMP/x.py`) makes cigen refuse the step in any step. The one exception is a script under a directory
   of its own in `/tmp` (`path: /tmp/dist`, never `/tmp` itself) that `actions/download-artifact` filled with an artifact
-  a job in `needs` uploads, named literally: that job's hash is in this one's, so cigen reads `sh /tmp/dist/run.sh`. Any
+  a job in `needs` uploads, named literally, on a job whose every run is on a GitHub-hosted runner (`ubuntu-*`,
+  `windows-*`, `macos-*`, no container): that job's hash is in this one's, so cigen reads `sh /tmp/dist/run.sh`. A
+  self-hosted or larger runner, a runner group or an expression may be a machine where an earlier job left files in
+  `/tmp`, so there the script is refused. Any
   other action after the download, another download into the same directory, a write there or a path with `..` in it
   makes it refused again (unreleased, on main). After an `actions/cache` or
   `actions/download-artifact` step restores into a temporary directory (`path: /tmp/d`), so does any later word naming

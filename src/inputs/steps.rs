@@ -198,6 +198,9 @@ pub(super) struct Walk<'a> {
     outside_written: std::cell::RefCell<super::paths::Carried>,
     /// What the job's needed jobs upload, so a same-run artifact comes from a job it waits for.
     pub uploads: artifacts::Uploads,
+    /// Every run of the job is on a GitHub-hosted runner, a new machine: `/tmp` holds nothing an
+    /// earlier job left, so a needed job's artifact downloaded there is only that job's (#605).
+    hosted: bool,
     /// How deep in a step's mappings the walk is: 0 between steps. Only a step's own mapping
     /// holds its `trust_inputs`.
     depth: usize,
@@ -270,6 +273,7 @@ impl<'a> Walk<'a> {
             reading: Vec::new(),
             outside_written: Default::default(),
             uploads: artifacts::Uploads::default(),
+            hosted: false,
             depth: 0,
             resolved_env: Vec::new(),
             compose: Default::default(),
@@ -330,6 +334,7 @@ impl<'a> Walk<'a> {
             .filter_map(|input| input.name)
             .collect();
         self.matrix = matrix::values(job.github.as_ref());
+        self.hosted = job.github_hosted(config.default_runs_on(job));
         self.checkout = super::checkout_path::checkout_dir(job);
         self.builder = docker::JobBuilder::of(config, job, commands);
         self.resolved_env = (crate::modules::resolved_env(config, job).into_iter())

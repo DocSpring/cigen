@@ -8,14 +8,19 @@ use support::fixture_repo::FixtureRepo;
 
 /// `build` uploads `dist`; `consume` needs it, downloads it to `path` and runs `steps` after.
 fn repo(path: &str, steps: &str) -> FixtureRepo {
+    on("        image: ubuntu-latest\n", path, steps)
+}
+
+/// [`repo`], with `consume` on the runner `runner` gives.
+fn on(runner: &str, path: &str, steps: &str) -> FixtureRepo {
     let repo = FixtureRepo::new();
     repo.write(
         ".cigen/config.yml",
         &format!(
             "provider: github\nworkflows:\n  ci:\n    jobs:\n      build:\n        image: ubuntu-latest\n        \
              inputs: ['scripts/**']\n        steps:\n          - name: Build\n            run: sh scripts/build.sh\n          \
-             - uses: actions/upload-artifact@v4\n            with: {{ name: dist, path: dist/ }}\n      consume:\n        \
-             image: ubuntu-latest\n        needs: [build]\n        inputs: ['src/**']\n        steps:\n          \
+             - uses: actions/upload-artifact@v4\n            with: {{ name: dist, path: dist/ }}\n      consume:\n\
+             {runner}        needs: [build]\n        inputs: ['src/**']\n        steps:\n          \
              - uses: actions/download-artifact@v4\n            with: {{ name: dist, path: '{path}' }}\n{steps}"
         ),
     )
@@ -109,6 +114,44 @@ fn any_other_script_there_is_still_refused() {
     ] {
         let repo = repo(path, &steps);
         assert!(repo.try_generate().is_err(), "{path}:\n{steps}");
+    }
+}
+
+/// A runner that isn't a new machine for each job may hold an earlier job's `/tmp/dist/run.sh`,
+/// which an artifact without one leaves in place: only GitHub-hosted runners count.
+#[test]
+fn only_a_github_hosted_runner_counts() {
+    let script = run("sh /tmp/dist/run.sh");
+    let github = |keys: &str| format!("        github:\n{keys}");
+    for runner in [
+        github("          runs-on: [self-hosted, linux]\n"),
+        github("          runs-on: my-larger-runner\n"),
+        github("          runs-on: { group: builders }\n"),
+        github("          runs-on: ${{ vars.RUNNER }}\n"),
+        github(
+            "          runs-on: ${{ matrix.os }}\n          strategy:\n            matrix:\n              \
+             os: [ubuntu-latest, self-hosted]\n",
+        ),
+        github("          runs-on: ubuntu-latest\n          container: node:22\n"),
+    ] {
+        let repo = on(&runner, "/tmp/dist", &script);
+        assert!(repo.try_generate().is_err(), "{runner}");
+        // A word naming a path there, however it runs, is under a restored directory.
+        let repo = on(&runner, "/tmp/dist", &run("nohup /tmp/dist/run.sh"));
+        assert!(repo.try_generate().is_err(), "{runner}");
+    }
+    for runner in [
+        "        image: ubuntu-24.04\n".to_string(),
+        github("          runs-on: macos-latest\n"),
+        github(
+            "          runs-on: ${{ matrix.os }}\n          strategy:\n            matrix:\n              \
+             os: [ubuntu-latest, macos-15, windows-latest]\n",
+        ),
+    ] {
+        let repo = on(&runner, "/tmp/dist", &script);
+        if let Err(error) = repo.try_generate() {
+            panic!("{runner}:\n{error}");
+        }
     }
 }
 
