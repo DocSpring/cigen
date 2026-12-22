@@ -2,6 +2,38 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.7
+
+### Skipping
+
+- A step that points a language at code in the project through a variable cigen didn't know is refused, so the job can't
+  skip when that code changes (#592). The list covers `CLASSPATH`, `JAVA_HOME`, `GRADLE_USER_HOME`, `GEM_PATH`,
+  `GEM_HOME`, `BUNDLE_APP_CONFIG`, `PHPRC`, `PHP_INI_SCAN_DIR`, `LUA_PATH`, `LUA_CPATH`, `R_LIBS` and R's profile files,
+  `ERL_LIBS`, Julia's, Guile's and OCaml's load paths, .NET's startup hooks and roots, and a compiler's `CPATH`,
+  `LIBRARY_PATH` and `PKG_CONFIG_PATH`. These are refused wherever they're set: in a step, in `$GITHUB_ENV`, as a command
+  input's `name` or in a sourced file of exports.
+- `LUA_INIT` and `PERL5DB` run code as an interpreter starts, so cigen refuses either one whatever its value.
+- `JAVA_OPTS`, `JDK_JAVA_OPTIONS`, `MAVEN_OPTS`, `MAVEN_ARGS`, `GRADLE_OPTS`, `SBT_OPTS` and the `ERL_*FLAGS` variables
+  are read like `JAVA_TOOL_OPTIONS`. Each separate word in their value must now be a flag or a path outside the
+  project, so `-cp lib` and `-pa lib` are refused. So is a `-D` property whose name ends in `path` or `dirs`
+  (`-Djava.class.path=lib`).
+
+### Commands
+
+- `cigen replay` on a GitHub config hashes commits in parallel, one worktree per core, and then decides them in commit
+  order, as the CircleCI replay does (#885). Its report is unchanged. On 16 cores, replaying cigen's own last 40
+  commits takes 12 s, where one core takes about 60 s.
+- `cigen plan` names the step cigen can't read for a job that runs every time because of it, such as a step that runs a
+  script it downloads under `strict_inputs: false` (#614). It used to say "a job it needs always runs", even for a job
+  that needs nothing. `validate`'s planner warning names the step too, and `validate` gives such a job's reason once,
+  where it used to give it twice ("always runs" and "never skips").
+
+### CircleCI
+
+- In a pipeline started with `placements.force_default`, the place step now names each job it runs in its `forced` form,
+  as in "force_cloud is set, so watchdog runs in its forced form and every other job in its default form" (#971). It
+  used to say every job runs in its default form.
+
 ## 0.13.6
 
 ### Upgrading
