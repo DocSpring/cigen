@@ -138,7 +138,9 @@ impl Walk<'_> {
 
     /// The text of `file` to read where a step sources it (#604): a plain file the commit holds,
     /// not a link, that sources nothing more, runs no `eval` and never `return`s, which would
-    /// stop it partway where the step's own text would go on.
+    /// stop it partway where the step's own text would go on, and ends at the top level
+    /// ([`crate::inputs::paths::complete`]): text that ran on into the step's next lines
+    /// would be read as a program bash, which ends a sourced file there, doesn't run.
     fn inlined(&self, root: &Path, file: &str) -> Option<String> {
         let rel = Path::new(file);
         let held = matches!(
@@ -155,7 +157,8 @@ impl Walk<'_> {
         let returns = read
             .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
             .any(|word| word == "return");
-        (!returns && !trusted::sources(&read) && !text.contains('\r'))
+        let whole = crate::inputs::paths::complete(&text);
+        (whole && !returns && !trusted::sources(&read) && !text.contains('\r'))
             .then(|| text.trim_end().to_string())
     }
 

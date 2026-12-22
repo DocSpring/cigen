@@ -161,3 +161,35 @@ fn a_script_an_earlier_step_may_have_written_is_refused() {
         assert!(repo.try_generate().is_err(), "{earlier}");
     }
 }
+
+/// Bash ends a sourced file where the file ends, so a script that runs on (a last line that
+/// continues, a quote, here-doc or compound command left open) is a syntax error there. Read in
+/// place, the step's next lines would close it, and cigen would read a program bash never runs.
+#[test]
+fn a_script_that_runs_on_into_the_step_is_refused() {
+    for (script, next) in [
+        ("echo \\\n", "scripts/test.sh"),
+        ("echo 'open\n", "scripts/test.sh'"),
+        ("echo \"open\n", "scripts/test.sh\""),
+        ("cat <<EOF\n", "EOF\nscripts/test.sh"),
+        ("if true; then\n  cd sub\n", "fi\nscripts/test.sh"),
+        ("for d in sub; do\n  cd $d\n", "done\nscripts/test.sh"),
+        ("case x in\n  x) cd sub ;;\n", "esac\nscripts/test.sh"),
+        ("go() {\n  cd sub\n", "}\nscripts/test.sh"),
+        ("(\n  cd sub\n", ")\nscripts/test.sh"),
+    ] {
+        let repo = repo(
+            &format!("source tools/env\n{next}"),
+            &[("tools/env", script), ("sub/run.sh", "echo sub\n")],
+        );
+        assert!(repo.try_generate().is_err(), "{script:?}");
+    }
+    // The same commands, closed in the script, are read.
+    let repo = repo(
+        "source tools/env\nscripts/test.sh",
+        &[("tools/env", "if true; then\n  echo sub\nfi\n")],
+    );
+    if let Err(error) = repo.try_generate() {
+        panic!("{error}");
+    }
+}

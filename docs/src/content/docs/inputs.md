@@ -1543,7 +1543,10 @@ What holds for a trusted step:
   step had its text there (unreleased, on main). cigen reads it the same way it reads the step itself: a `cd` in it
   moves the commands after it, a script it runs by path is hashed, and anything cigen refuses in a step is refused
   there. The script is an input too. This needs the step to start in one directory, and the script to hold no
-  `return` (which would stop it partway), no `source` or `.` of its own, and no `eval`. It holds only in a step cigen
+  `return` (which would stop it partway), no `source` or `.` of its own, and no `eval`. The script must also be
+  complete on its own. A last line ending in `\`, an open quote, a here-doc, or an `if`, loop, `case`, `{` or `(` it
+  doesn't close is refused: bash stops at the end of a sourced file, but text read in place would run on into the
+  step. It holds only in a step cigen
   reads in full. A trusted or set-aside step that sources such a script hashes every file, as above.
 
 - On CircleCI, a step whose first command is `source $BASH_ENV` (or `source "$BASH_ENV"`, `. $BASH_ENV`,
