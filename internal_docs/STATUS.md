@@ -3350,7 +3350,11 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    sent there by `>`, `tee` or `dd`, or by `-o` to a path that climbs out, `Placed::Fetched`, is one too:
    `writers/fetches/stdout.rs`, `tests/trust_inputs_lenient_rerun.rs`): that job
    runs every time, and `job_never_skips` and `explain` name the file (`tests/trust_inputs_unseen.rs`, with a mockci run that
-   a changed link target or copied script still runs the job). `command.rs` checks a script run by a name the job wrote
+   a changed link target or copied script still runs the job). `cigen plan` gives such a job itself the step and the refusal too
+   (`planning::REFUSED_STEP`, from `JobDefinition.refused`), never "a job it needs always runs", and so does
+   `validate`'s planner warning. `validate` says why once: it sets `report::list_never_skips`, and converting then
+   leaves out its own note for a job `job_never_skips` lists (a reason not by design, and no `always_run`;
+   `tests/strict_reason_messages.rs`). `command.rs` checks a script run by a name the job wrote
    (`sh gen.sh`, `./gen.sh`: `carried::runs_written_script`) or from a temporary directory before a program's other
    refusals, and reading on past a refusal gives such a run, or a download or edit outside the project
    (`why::never_aside`), as the step's reason (`read_on`, and `read_lines` for a step read line by line after a
