@@ -37,7 +37,15 @@ struct Checked {
     /// The command that brings every stale file up to date, when any is stale.
     fix: Option<String>,
     warnings: Vec<cigen::report::Warning>,
+    /// What `--fast` left out, which never changes the generated files: `warnings` and
+    /// `refused_steps`. Empty without it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    unchecked: Vec<&'static str>,
 }
+
+/// What `--fast` says it left out, after the result.
+const FAST_NOTE: &str = "--fast left out the warnings and the check of each step cigen refuses, \
+                         which never change the generated files: `cigen validate` gives both.";
 
 /// Checks the files and reports. `Ok(true)` when every file is what cigen would write.
 pub(super) fn run(rendered: &Rendered, args: &GenerateArgs, json: bool) -> Result<bool> {
@@ -51,14 +59,24 @@ pub(super) fn run(rendered: &Rendered, args: &GenerateArgs, json: bool) -> Resul
             stale,
             fix,
             warnings: cigen::report::take_warnings(),
+            unchecked: match args.fast {
+                true => vec!["warnings", "refused_steps"],
+                false => Vec::new(),
+            },
         })?;
         return Ok(fresh);
     }
+    let note = || {
+        if args.fast {
+            println!("{FAST_NOTE}");
+        }
+    };
     let Some(fix) = fix else {
         println!(
             "cigen generate --check: the {} generated file(s) are up to date.",
             rendered.files.len()
         );
+        note();
         return Ok(true);
     };
     println!(
@@ -79,6 +97,7 @@ pub(super) fn run(rendered: &Rendered, args: &GenerateArgs, json: bool) -> Resul
         }
     }
     println!("\nRun `{fix}` and commit the result.");
+    note();
     Ok(false)
 }
 

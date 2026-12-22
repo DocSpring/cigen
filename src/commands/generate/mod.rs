@@ -26,6 +26,9 @@ pub struct GenerateArgs {
     pub base_dir: Option<String>,
     pub format: OutputFormat,
     pub check: bool,
+    /// With `check`: leave out the warnings and the check of each step cigen refuses, which
+    /// never change the generated files (#950).
+    pub fast: bool,
 }
 
 /// Generates CI configs from the config, or with `check`, says whether the files on disk are
@@ -35,6 +38,9 @@ pub fn generate_command(args: GenerateArgs) -> Result<bool> {
     let json = args.format == OutputFormat::Json;
     if json {
         cigen::report::collect_warnings();
+    }
+    if args.fast {
+        cigen::report::skip_warnings();
     }
     let say = |line: String| {
         if !json && !args.check {
@@ -50,6 +56,7 @@ pub fn generate_command(args: GenerateArgs) -> Result<bool> {
             args.output.as_deref(),
             args.base_dir.as_deref(),
             &say,
+            args.fast,
         )?
     };
     if args.check {
@@ -80,6 +87,7 @@ pub(crate) fn generate_quietly(config: &Path, base_dir: &Path, output: &Path) ->
             Some(&text(output)),
             Some(&text(base_dir)),
             &|_| {},
+            false,
         )?
     };
     write(&rendered, &|_| {})?;

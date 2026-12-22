@@ -214,6 +214,7 @@ cigen generate                      # finds cigen.yml or .cigen/ in the current 
 cigen generate --config .cigen      # a .cigen/ directory
 cigen generate --config ci/cigen.yml --output build/ci
 cigen generate --check              # write nothing; fail if a generated file is out of date
+cigen generate --check --fast       # the same check for a commit hook, without the warnings
 ```
 
 | Option                  | What it does                                                                                                |
@@ -223,6 +224,7 @@ cigen generate --check              # write nothing; fail if a generated file is
 | `--base-dir <dir>`      | The project the config is for, where its files are looked up. Default: the directory that holds the config. |
 | `--format <format>`     | `text` (the default) or `json`.                                                                             |
 | `--check`               | Write nothing. Fail when a generated file is out of date, with a diff and the command that fixes it.        |
+| `--fast`                | With `--check`: leave out the warnings and the check of each step cigen refuses. See below.                 |
 
 The project is the directory that holds the config, so `cigen generate --config packages/x/.cigen` run from a
 monorepo's root generates for `packages/x`. A config kept outside the repository it describes generates for that
@@ -251,6 +253,11 @@ note: job `deploy` runs every time: it sets `always_run`
 
 Generated files are deterministic: the same config always gives the same bytes. Commit them, and check in CI that
 generating again changes nothing: `cigen generate --check` does that.
+
+`cigen generate --check --fast` is for a commit hook (unreleased, on main). It renders the same files and fails the
+same way when one is out of date. It leaves out two things that never change the generated files: the warnings, and
+the check of each step cigen refuses under `strict_inputs`. Its output says so, and with `--format json` it lists them
+as `"unchecked": ["warnings", "refused_steps"]`. Run `cigen validate` or the full `--check` in CI for both.
 
 ### The files cigen owns
 

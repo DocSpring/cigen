@@ -39,7 +39,7 @@ pub fn files_matching(dir: &Path, keep: impl Fn(&str) -> bool) -> Result<Option<
     let Some(top) = repository_top(dir)? else {
         return Ok(None);
     };
-    let Some(base) = std::fs::canonicalize(dir)
+    let Some(base) = crate::tree::canonical(dir)
         .ok()
         .and_then(|dir| normalised(dir.strip_prefix(&top).ok()?))
     else {
@@ -107,7 +107,7 @@ fn top_path(top: &Path, dir: &Path, rel: &Path) -> Option<String> {
     let resolved = match (full.parent(), full.file_name()) {
         (Some(parent), Some(name)) if Path::new(name) != Path::new("..") => {
             // tree: the directory a path is in, to name it from the top level
-            std::fs::canonicalize(parent)
+            crate::tree::canonical(parent)
                 .ok()
                 .map(|parent| parent.join(name))
         }
@@ -116,7 +116,7 @@ fn top_path(top: &Path, dir: &Path, rel: &Path) -> Option<String> {
     let full = match resolved {
         Some(full) => full,
         // tree: the directory git is asked from, when the path's own isn't on disk
-        None => std::fs::canonicalize(dir).ok()?.join(rel),
+        None => crate::tree::canonical(dir).ok()?.join(rel),
     };
     normalised(full.strip_prefix(top).ok()?)
 }
@@ -174,7 +174,8 @@ fn top_level(dir: &Path) -> Result<Option<PathBuf>> {
     }
     let top = String::from_utf8(output.stdout).context("git printed a non-UTF-8 top level")?;
     // tree: the repository's own top level
-    let top = std::fs::canonicalize(top.trim()).context("resolving the repository's top level")?;
+    let top = crate::tree::canonical(Path::new(top.trim()))
+        .context("resolving the repository's top level")?;
     Ok(Some(top))
 }
 

@@ -26,6 +26,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
     summary: "Runs Postgres, Redis or MySQL beside the job as service containers, waits until each is ready, and sets the variables the job connects with.",
     family: "",
     providers: &["circleci", "github"],
+    reads_hashed: false,
     requires: &[],
     parameters: &[
         Parameter {

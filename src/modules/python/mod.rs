@@ -25,6 +25,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
     summary: "Installs Python, installs the dependencies with uv or pip and caches the downloads.",
     family: "python",
     providers: &["github"],
+    reads_hashed: true,
     requires: &[],
     parameters: &[
         Parameter {

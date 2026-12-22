@@ -105,8 +105,16 @@ fn own_project(path: &Path) -> &Path {
 /// Loads and checks the config at `path` for the project at `project_dir`, which needn't hold
 /// it (`--config ../cigen.yml`): modules are checked against `project_dir`, where they run.
 pub fn load_for(path: &Path, project_dir: &Path) -> Result<CigenConfig, ConfigErrors> {
+    let document = crate::timings::time("load.read", || read(path))?;
+    check(&document, project_dir, true, true)
+}
+
+/// [`load_for`] without reading every job's steps for what cigen refuses
+/// (`inputs::trust::report`): its errors and warnings never change the generated files, so
+/// `generate --check --fast` leaves them to `validate` (#950).
+pub fn load_for_fast_check(path: &Path, project_dir: &Path) -> Result<CigenConfig, ConfigErrors> {
     let document = read(path)?;
-    check(&document, project_dir, true)
+    check(&document, project_dir, true, false)
 }
 
 /// `errors` found after loading the config at `path` (on the expanded config, `orchestrator::
@@ -169,7 +177,7 @@ pub fn built_by(path: &Path, workflow: &str, job: &str) -> Option<BuiltBy> {
 /// so loading doesn't check every job's (#301: on a large project that doubled a hash's time).
 pub fn load_for_hashing(path: &Path, project_dir: &Path) -> Result<CigenConfig, ConfigErrors> {
     let document = read(path)?;
-    check(&document, project_dir, false)
+    check(&document, project_dir, false, false)
 }
 
 /// Lowers the document and runs every job's modules through the registry and the project.
@@ -177,24 +185,33 @@ fn check(
     document: &layout::Document,
     project_dir: &Path,
     inputs: bool,
+    refusals: bool,
 ) -> Result<CigenConfig, ConfigErrors> {
-    let mut config = lower::lower(document)?;
+    let mut config = crate::timings::time("load.lower", || lower::lower(document))?;
     let whole = split_matrix::split(&mut config);
     split_matrix::keep_whole_where_refused(&mut config, whole, project_dir);
     // Loading for a hash (`inputs` false) leaves a file git can't give to the hash.
-    let checked = modules::check(&config, document, project_dir, !inputs);
-    let mut errors = services::check(&config, document, &checked);
+    let checked = crate::timings::time("load.modules", || {
+        modules::check(&config, document, project_dir, !inputs)
+    });
+    let mut errors = crate::timings::time("load.services", || {
+        services::check(&config, document, &checked)
+    });
     errors.splice(0..0, checked.errors);
     if inputs {
-        errors.extend(input_matches::check(&config, project_dir));
+        errors.extend(crate::timings::time("load.input_matches", || {
+            input_matches::check(&config, project_dir)
+        }));
     }
     // Every step and key cigen refuses, once the rest of the config holds: under
     // `strict_inputs`, one no `trust_inputs` covers is an error (`inputs::trust`).
-    if inputs && errors.is_empty() {
+    if refusals && errors.is_empty() {
         // Every path question shares one listing of the tree, under a command's own snapshot
         // or this one (`generate` and `explain` take none of their own).
         let _snapshot = crate::pathspec::Snapshot::begin();
-        let report = crate::inputs::trust::report::check(&config, project_dir);
+        let report = crate::timings::time("load.trust_report", || {
+            crate::inputs::trust::report::check(&config, project_dir)
+        });
         errors.extend(report.errors.into_iter().map(|error| {
             let path: Vec<&str> = error.path.iter().map(String::as_str).collect();
             let file = document.source(&path).to_path_buf();
@@ -241,7 +258,7 @@ fn read(path: &Path) -> Result<layout::Document, ConfigErrors> {
 /// way the loader merges them. The config is checked first, so the document always loads.
 pub fn expand(path: &Path) -> Result<serde_yaml::Mapping, ConfigErrors> {
     let document = read(path)?;
-    check(&document, own_project(path), true)?;
+    check(&document, own_project(path), true, true)?;
     Ok(document.root)
 }
 

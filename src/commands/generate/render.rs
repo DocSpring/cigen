@@ -95,15 +95,22 @@ pub(super) fn render(
     output: Option<&str>,
     base_dir: Option<&str>,
     say: &dyn Fn(String),
+    fast: bool,
 ) -> Result<Rendered> {
     let located = locate(config.map(Path::new), base_dir.map(Path::new))?;
     let (config_path, root) = (located.config.clone(), located.root.clone());
     say(format!("Loading config from: {}", located.shown.display()));
-    let mut config = cigen::config::load_for(&config_path, &root)?;
+    let mut config = match fast {
+        true => cigen::config::load_for_fast_check(&config_path, &root)?,
+        false => cigen::config::load_for(&config_path, &root)?,
+    };
     say(format!("Parsed config with {} job(s)", config.jobs.len()));
     // Each job's definition digest, from the config as `cigen hash` loads it, before anything
     // below changes it: the planner and the job compare it with their own (#671).
-    for (id, digest) in cigen::hashing::definition::definition_digests(&config)? {
+    let digests = cigen::timings::time("render.definition_digests", || {
+        cigen::hashing::definition::definition_digests(&config)
+    })?;
+    for (id, digest) in digests {
         config
             .jobs
             .get_mut(&id)
@@ -186,7 +193,7 @@ pub(super) fn render(
     let runtime = tokio::runtime::Runtime::new()?;
     // The generated `cigen hash` steps run in CI's checkout of the project and name the config
     // by its path from there.
-    let hash = hash_config(&located)?;
+    let hash = cigen::timings::time("render.hash_config", || hash_config(&located))?;
     if let Some(warning) = &hash.warning {
         cigen::report::warn(
             CONFIG_OUTSIDE,
@@ -203,17 +210,22 @@ pub(super) fn render(
     super::super::project::output::check(&root, &output_dir)?;
     let base_dir = project_from_output(&root, &output_dir);
     // An error found on the expanded config names the file its key is in, as loading's do.
-    let result = runtime
-        .block_on(orchestrator.execute(config.clone(), config_file, &root, &base_dir))
-        .map_err(
-            |error| match error.downcast::<cigen::config::ConfigErrors>() {
-                Ok(errors) => cigen::config::located(&config_path, errors).into(),
-                Err(error) => error,
-            },
-        )?;
-    let planned_warnings = cigen::planning::warnings::nothing_planned(&config, config_file, &root)?;
-    let matrix_warnings =
-        cigen::planning::warnings::mixed_os_matrices(&config, config_file, &root)?;
+    let result = cigen::timings::time("render.providers", || {
+        runtime
+            .block_on(orchestrator.execute(config.clone(), config_file, &root, &base_dir))
+            .map_err(
+                |error| match error.downcast::<cigen::config::ConfigErrors>() {
+                    Ok(errors) => cigen::config::located(&config_path, errors).into(),
+                    Err(error) => error,
+                },
+            )
+    })?;
+    let planned_warnings = cigen::timings::time("render.nothing_planned", || {
+        cigen::planning::warnings::nothing_planned(&config, config_file, &root)
+    })?;
+    let matrix_warnings = cigen::timings::time("render.mixed_os", || {
+        cigen::planning::warnings::mixed_os_matrices(&config, config_file, &root)
+    })?;
 
     // Each workflow and CircleCI config names the config it came from, by its path from the
     // output directory, so configs that share one each own only their own files.
