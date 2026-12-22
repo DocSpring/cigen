@@ -1521,8 +1521,8 @@ What holds for a trusted step:
   ```
 
   cigen reads a script only when every line is blank, a comment, or `export NAME=value` with one assignment. The value
-  must be a plain word or a quoted string with no `$`, backtick, `\`, `/`, `~` or glob. It can't start with `-` or
-  name a file or folder in the project. The name can't be one that changes what a command runs or reads: `PATH`, the
+  must be a plain word or a quoted string with no `$`, backtick, `\`, `/`, `~` or glob. It can't start with `-`, be `.` or `..`,
+  or name a file or folder in the project. The name can't be one that changes what a command runs or reads: `PATH`, the
   shell's own variables (`CDPATH`, `HOME`, `BASH_ENV`, `IFS`), a variable that names a program (`RUSTC_WRAPPER`), or
   one starting with `LD_`, `DOCKER_`, `BUILDKIT`, `COMPOSE_`, `GIT_` or `BASH`.
 

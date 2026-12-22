@@ -91,6 +91,9 @@ fn a_change_to_the_sourced_script_moves_the_hash() {
 #[test]
 fn any_other_sourced_script_hashes_every_file() {
     for sourced in [
+        "export PYTHONPATH=.\n",
+        "export A=a:.\n",
+        "export CONF_DIR=..\n",
         "cd deploy\n",
         "pushd deploy\n",
         "popd\n",

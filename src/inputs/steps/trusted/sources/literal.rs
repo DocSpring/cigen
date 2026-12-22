@@ -38,10 +38,13 @@ fn export(line: &str, names_a_file: &dyn Fn(&str) -> bool) -> bool {
         && !crate::inputs::paths::variable_changes_commands(name)
         && literal(value).is_some_and(|value| {
             // A piece of the value that names a project file may be read by a program the
-            // variable configures (`APP_CONFIG=app.yml`), as may one that is a flag.
+            // variable configures (`APP_CONFIG=app.yml`), as may one that is a flag, and `.` or
+            // `..` names the whole project (`PYTHONPATH=.`) or what holds it.
             (value.split([' ', ':', ',', '=', '@', '+', ';']))
                 .filter(|piece| !piece.is_empty())
-                .all(|piece| !piece.starts_with('-') && !names_a_file(piece))
+                .all(|piece| {
+                    !piece.starts_with('-') && !matches!(piece, "." | "..") && !names_a_file(piece)
+                })
         })
 }
 
@@ -95,6 +98,10 @@ mod tests {
     #[test]
     fn any_other_line_refuses_the_file() {
         for text in [
+            // The project, or what holds it.
+            "export PYTHONPATH=.",
+            "export A=a:.",
+            "export CONF_DIR=..",
             // Moves.
             "cd deploy",
             "pushd deploy",
