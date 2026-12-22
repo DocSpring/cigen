@@ -259,21 +259,36 @@ impl Parser<'_> {
             || super::carried::folders::names_folder(&self.written_folders(), text)
     }
 
-    /// Whether `name` is a build tool that runs after the step wrote a file, a log included: a
-    /// committed build file may include it (`include out.txt` in a Makefile).
-    pub(super) fn builds_after_write(&self, name: &str) -> bool {
-        (!self.written.is_empty() && BUILD_TOOLS.contains(&name))
-            || super::carried::across::reads_carried(name, &self.carried)
+    /// Why the build tool `name` is refused after a write, if it is. One that reads a build file
+    /// the step or an earlier one wrote (`shuf a -o Makefile; make`) runs a file cigen never saw,
+    /// as `sh gen.sh` after a write to `gen.sh` does (#659). Any other build tool after a write,
+    /// a log's included, may run it: a committed build file may include it (`include out.txt` in a
+    /// Makefile).
+    pub(super) fn build_after_write(&self, name: &str) -> Option<Why> {
+        if self.builds_written(name) {
+            return Some(Why::RunsWritten);
+        }
+        (!self.written.is_empty() && BUILD_TOOLS.contains(&name)).then_some(Why::BuildAfterWrite)
+    }
+
+    /// Whether the build tool `name` reads, without being told, a build file the step or an
+    /// earlier one wrote (`make` a `Makefile`, `cargo` a `Cargo.toml`).
+    pub(super) fn builds_written(&self, name: &str) -> bool {
+        use super::carried::across::reads_unasked;
+        reads_unasked(name, &self.written) || reads_unasked(name, &self.carried)
     }
 
     /// Refuses the program a wrapper or a path runs (`nice make`, `/usr/bin/make`) where the
     /// command word itself would be refused after a write.
     pub(super) fn check_after_write(&self, program: &str, at: usize) -> Result<(), Refusal> {
+        if self.builds_written(program) {
+            return Err((Why::RunsWritten, at));
+        }
         if let Some(why) = self.after_unseen_write(program) {
             return Err((why, at));
         }
-        if self.builds_after_write(program) {
-            return Err((Why::BuildAfterWrite, at));
+        if let Some(why) = self.build_after_write(program) {
+            return Err((why, at));
         }
         Ok(())
     }

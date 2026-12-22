@@ -1592,9 +1592,10 @@ then the project's), and the default is `true`.
 Setting aside is for text cigen can't read. A step cigen reads and knows runs a file it never saw makes the job run
 every time even then, and `cigen validate` (`job_never_skips`) and `cigen explain` name the file: one an earlier step
 or the same one wrote (`curl -o tools/dl.sh …`, then `sh tools/dl.sh`, or `apt-get -c` on a settings file it wrote), a
+build file the job wrote that a build tool reads without being told, as in `shuf a -o Makefile; make` (unreleased, on main), a
 path through a symbolic link the job made (`sh lnk/run.sh`), a script in a temporary directory (`sh /tmp/a.sh`), what
 a pipe hands a shell (`curl … | sh`), and a local action whose steps run a file an earlier step wrote. Commit the
-script and run it from the project, or trust the step if what it runs is covered by the job's inputs.
+script or build file and run it from the project, or trust the step if what it runs is covered by the job's inputs.
 So does a download to, or an in-place edit of, a file outside the project (`curl -o ~/.npmrc URL`,
 `sed -i … /etc/…`): what it leaves can differ between runs with the same hash.
 

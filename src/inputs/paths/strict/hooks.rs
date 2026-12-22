@@ -64,8 +64,8 @@ impl Parser<'_> {
         args: &[Word],
         at: usize,
     ) -> Result<(), Refusal> {
-        if self.builds_after_write(name) {
-            return Err((Why::BuildAfterWrite, at));
+        if let Some(why) = self.build_after_write(name) {
+            return Err((why, at));
         }
         let (program, given) = unwrap::unwrapped(name, args).unwrap_or((name, args));
         self.check_hooks(program, given, at)
