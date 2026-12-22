@@ -17,11 +17,11 @@ pub(super) fn submodule(base: &Path, rel: &Path) -> Result<Option<(PathBuf, Path
         return Ok(None);
     }
     // tree: the directory a path is in, to find the repository that tracks it
-    let Ok(parent) = std::fs::canonicalize(parent) else {
+    let Ok(parent) = crate::tree::canonical(parent) else {
         return Ok(None);
     };
     // tree: the directory git is asked from, to find its repository's top level
-    let Ok(dir) = std::fs::canonicalize(base) else {
+    let Ok(dir) = crate::tree::canonical(base) else {
         return Ok(None);
     };
     let Some(top) = listed::repository_top(&dir)? else {

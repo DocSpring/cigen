@@ -75,3 +75,25 @@ pub fn entry(base: &Path, rel: &Path) -> Result<Entry> {
     }
     read_entry(base, rel)
 }
+
+/// `std::fs::canonicalize`, remembered inside a [`crate::pathspec::Snapshot`], while the files
+/// can't change: every path question resolves the same few directories again (#950).
+pub(crate) fn canonical(path: &Path) -> std::io::Result<std::path::PathBuf> {
+    type Memo = std::collections::HashMap<std::path::PathBuf, Option<std::path::PathBuf>>;
+    const NAME: &str = "tree::canonical";
+    let known = crate::pathspec::snapshot_memo(NAME, |memo: &mut Memo| memo.get(path).cloned());
+    if let Some(Some(known)) = known {
+        return known.ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("`{}` doesn't resolve", path.display()),
+            )
+        });
+    }
+    // tree: a path with its links resolved
+    let found = std::fs::canonicalize(path);
+    crate::pathspec::snapshot_memo(NAME, |memo: &mut Memo| {
+        memo.insert(path.to_path_buf(), found.as_ref().ok().cloned())
+    });
+    found
+}

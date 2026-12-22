@@ -17,6 +17,7 @@
 //! checked. A digest alone (`app@sha256:…`) is exact and isn't looked up.
 
 mod login;
+pub use login::login_variable;
 mod reference;
 mod registry;
 

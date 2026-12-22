@@ -60,20 +60,23 @@ fn fixture_dir(name: &str) -> PathBuf {
     support::repo_root().join("integration_tests").join(name)
 }
 
-/// Generates a fixture in a copy of it, without its committed output, and returns the files,
-/// keyed by path relative to the project.
-fn generate(name: &str) -> BTreeMap<PathBuf, String> {
-    let fixture = fixture_dir(name);
-    let config = if fixture.join("cigen.yml").is_file() {
+/// The config a fixture keeps: `cigen.yml`, or the split `.cigen/` directory.
+fn config_of(name: &str) -> &'static str {
+    if fixture_dir(name).join("cigen.yml").is_file() {
         "cigen.yml"
     } else {
         ".cigen"
-    };
+    }
+}
+
+/// A copy of a fixture in a temporary directory, with its committed output or without it.
+fn copy_fixture(name: &str, with_output: bool) -> tempfile::TempDir {
+    let fixture = fixture_dir(name);
     let out = tempdir().expect("failed to create tempdir");
     let outputs = output_dirs(name);
     for entry in WalkDir::new(&fixture).into_iter().filter_entry(|entry| {
         let relative = entry.path().strip_prefix(&fixture).unwrap();
-        !outputs.iter().any(|dir| relative.starts_with(dir))
+        with_output || !outputs.iter().any(|dir| relative.starts_with(dir))
     }) {
         let entry = entry.expect("failed to walk the fixture");
         let target = out
@@ -85,13 +88,33 @@ fn generate(name: &str) -> BTreeMap<PathBuf, String> {
             fs::copy(entry.path(), &target).unwrap();
         }
     }
+    out
+}
+
+/// Generates a fixture in a copy of it, without its committed output, and returns the files,
+/// keyed by path relative to the project.
+fn generate(name: &str) -> BTreeMap<PathBuf, String> {
+    let out = copy_fixture(name, false);
     support::cigen()
         .current_dir(out.path())
         .env("CIGEN_SKIP_CIRCLECI_CLI", "1")
-        .args(["generate", "--config", config])
+        .args(["generate", "--config", config_of(name)])
         .assert()
         .success();
     read_outputs(out.path(), name)
+}
+
+/// Whether `generate --check` (with `extra`) passes in `dir`.
+fn check_passes(dir: &Path, name: &str, extra: &[&str]) -> bool {
+    support::cigen()
+        .current_dir(dir)
+        .env("CIGEN_SKIP_CIRCLECI_CLI", "1")
+        .args(["generate", "--check", "--config", config_of(name)])
+        .args(extra)
+        .output()
+        .expect("cigen runs")
+        .status
+        .success()
 }
 
 /// The committed output of a fixture, keyed like `generate`'s.
@@ -189,4 +212,38 @@ fn split_and_inline_configs_generate_the_same_output() {
         generate("circleci_node_simple_inline"),
         "the split and inline forms of the same config should generate identical files"
     );
+}
+
+/// `generate --check --fast` leaves out only what never changes the generated files (#950), so
+/// on every fixture it passes and fails where `--check` does: with the committed output, with a
+/// generated file changed, and with one missing.
+#[test]
+fn a_fast_check_agrees_with_the_full_check() {
+    for (name, _) in FIXTURES {
+        let dir = copy_fixture(name, true);
+        let committed = committed(name);
+        let both = |dir: &Path| {
+            (
+                check_passes(dir, name, &[]),
+                check_passes(dir, name, &["--fast"]),
+            )
+        };
+        assert_eq!(both(dir.path()), (true, true), "{name}: committed output");
+        let (first, _) = committed.iter().next().expect("a generated file");
+        let path = dir.path().join(first);
+        fs::write(&path, format!("{}# stale\n", committed[first])).unwrap();
+        assert_eq!(
+            both(dir.path()),
+            (false, false),
+            "{name}: {} changed",
+            first.display()
+        );
+        fs::remove_file(&path).unwrap();
+        assert_eq!(
+            both(dir.path()),
+            (false, false),
+            "{name}: {} missing",
+            first.display()
+        );
+    }
 }

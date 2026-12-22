@@ -31,6 +31,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
     summary: "Caches the job's Rust compiles with kache, saved only on one branch, so a cold or broken cache only costs time.",
     family: "",
     providers: &["circleci", "github"],
+    reads_hashed: false,
     requires: &["rust"],
     parameters: &[
         Parameter {

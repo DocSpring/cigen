@@ -944,9 +944,11 @@ run first leaves the container running either image, so both are looked up.
   Docker Hub doesn't count it as a pull.
 - A private image (unreleased, on main) is looked up with the login the job pulls it with: the image's `credentials`
   (CircleCI's `auth`), read from the environment the hash step runs in. `$NAME` and `${NAME}` are read there, and so
-  is GitHub's `${{ env.NAME }}`. `${{ secrets.NAME }}` isn't: the hash step can't see a secret the job doesn't give
-  its `env`. An image with no login of its own takes Docker's, as `docker pull` would: the registry's entry in
-  `config.json` (in `$DOCKER_CONFIG`, else `~/.docker`), or its credential helper. A login is never printed, and it
+  is GitHub's `${{ env.NAME }}`. Any other GitHub expression, such as `${{ secrets.NAME }}`, is passed to the hash
+  step's `env` (and the planner's, for `secrets`, `vars` and `github`) under a name cigen derives from the expression,
+  `CIGEN_LOGIN_<16 hex digits>`. It appears nowhere else in the workflow. A value that isn't one whole expression runs
+  the job every time. An image with no login of its own takes Docker's, as `docker pull` would: the registry's entry
+  in `config.json` (in `$DOCKER_CONFIG`, else `~/.docker`), or its credential helper. A login is never printed, and it
   goes only over https (or plain http to the machine itself), never to a redirect. A registry that refuses the login,
   or a login the hash step can't read, runs the job every time, and the warning says why.
 - An image pinned by digest alone (`rust@sha256:<64 hex digits>`) is exact and isn't looked up. Any other `@` is an

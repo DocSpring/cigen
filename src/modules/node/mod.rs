@@ -31,6 +31,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
     summary: "Installs Node and a package manager (npm, pnpm or Yarn), runs a frozen install and caches the package manager's downloads.",
     family: "node",
     providers: &["circleci", "github"],
+    reads_hashed: true,
     requires: &[],
     parameters: &[
         Parameter {

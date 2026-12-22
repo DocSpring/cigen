@@ -25,7 +25,7 @@ pub(super) fn through_left_out(base: &Path, rel: &Path) -> Result<bool> {
         return Ok(false);
     }
     // tree: the directory git is asked from, to find its repository
-    let Ok(dir) = std::fs::canonicalize(base) else {
+    let Ok(dir) = crate::tree::canonical(base) else {
         return Ok(false);
     };
     let Some(top) = listed::repository_top(&dir)? else {

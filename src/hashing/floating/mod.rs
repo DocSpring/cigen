@@ -44,7 +44,7 @@ pub use channel::from_text as rust_channel_from_text;
 pub use context::{ImageContext, image_context, with_image_context};
 pub(super) use fetch::fetch;
 pub use go::{GO, check as check_go_version, parse as go_spec};
-pub use image::{ImageRef, docker_hub_last_pushed, take_stale_pins};
+pub use image::{ImageRef, docker_hub_last_pushed, login_variable, take_stale_pins};
 pub use index::{ManifestIndex, utc_date};
 pub use java::TEMURIN;
 pub use msrv::{RUST_MSRV, rust_msrv_output};

@@ -46,6 +46,11 @@ enum Commands {
         /// diff and the command that fixes them when any is out of date
         #[arg(long)]
         check: bool,
+
+        /// With --check, for a commit hook: leave out what never changes the generated files
+        /// (the warnings, and the check of each step cigen refuses), which `cigen validate` gives
+        #[arg(long, requires = "check")]
+        fast: bool,
     },
     /// Compute hashes for file patterns or jobs
     Hash {
@@ -179,6 +184,7 @@ fn run(cli: Cli) -> Result<bool> {
             base_dir,
             format,
             check,
+            fast,
         }) => {
             return commands::generate_command(commands::GenerateArgs {
                 config,
@@ -186,6 +192,7 @@ fn run(cli: Cli) -> Result<bool> {
                 base_dir,
                 format,
                 check,
+                fast,
             });
         }
         Some(Commands::Hash { args }) => {
@@ -215,6 +222,7 @@ fn run(cli: Cli) -> Result<bool> {
                 base_dir: None,
                 format: OutputFormat::Text,
                 check: false,
+                fast: false,
             });
         }
     }

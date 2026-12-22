@@ -28,6 +28,7 @@ use scan::Uses;
 /// `gate_name` a job may report a check under (`config::gate_name::collisions`).
 pub fn check(config: &CigenConfig, provider: &str) -> Result<()> {
     let mut errors = BTreeMap::new();
+    let skip_flows = crate::skip_flow::SkipFlows::new(config);
     for (dependent_id, dependent) in &config.jobs {
         if dependent.after.is_empty() {
             continue;
@@ -41,7 +42,7 @@ pub fn check(config: &CigenConfig, provider: &str) -> Result<()> {
             // An `after` job that never skips on a pass is left out only with its approvals, when
             // the pipeline leaves them out (`triggers:`, `changed_from_main`), and when it runs the
             // dependent waits for it and so for them (#839).
-            let can_skip = crate::skip_flow::skip_flow(config, after_id, provider).is_ok();
+            let can_skip = skip_flows.of(after_id, provider).is_ok();
             if provider == "circleci" && can_skip {
                 for (approval, label) in producers.iter().skip(1) {
                     if crate::skip_flow::is_approval(&config.jobs[approval]) {
