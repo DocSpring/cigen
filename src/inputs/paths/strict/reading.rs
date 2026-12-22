@@ -32,6 +32,7 @@ pub(super) fn read(
         carried: outside.names.clone(),
         restored: &outside.restored,
         artifacts: &outside.artifacts,
+        fetched: &outside.fetched,
         tainted: Vec::new(),
         outside: Vec::new(),
         listed: Vec::new(),

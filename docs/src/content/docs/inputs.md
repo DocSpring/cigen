@@ -1007,7 +1007,11 @@ __dir__)`). cigen follows the script either one names. A
   points. Only an option that names a directory counts as where a copy or extraction writes (`-C./build`,
   `--target-directory=/tmp/d`), so `rsync --exclude=/node_modules` and `cp --suffix=/x` don't.
   Running a script from a temporary directory as the command or by a shell or interpreter (`sh /tmp/d/x.sh`,
-  `python3 $RUNNER_TEMP/x.py`) makes cigen refuse the step in any step. After an `actions/cache` or
+  `python3 $RUNNER_TEMP/x.py`) makes cigen refuse the step in any step. The one exception is a script under a directory
+  of its own in `/tmp` (`path: /tmp/dist`, never `/tmp` itself) that `actions/download-artifact` filled with an artifact
+  a job in `needs` uploads, named literally: that job's hash is in this one's, so cigen reads `sh /tmp/dist/run.sh`. Any
+  other action after the download, another download into the same directory, a write there or a path with `..` in it
+  makes it refused again (unreleased, on main). After an `actions/cache` or
   `actions/download-artifact` step restores into a temporary directory (`path: /tmp/d`), so does any later word naming
   a path under it, however it runs (`nohup /tmp/d/x`); a restore elsewhere (`~/.cache/d`) isn't checked. A `path:`
   relative to the workspace counts when it leads into the runner's temporary directory (`../../_temp/d`,

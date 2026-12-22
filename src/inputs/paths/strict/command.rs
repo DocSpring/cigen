@@ -205,7 +205,7 @@ impl Parser<'_> {
         };
         // Running a script the job wrote or a temporary directory holds is said first, whatever
         // else refuses the command: cigen knows it runs what it never saw (ruling (b) of #626).
-        if super::carried::runs_temporary(&name, rest) {
+        if super::carried::runs_temporary(&name, rest, self.fetched) {
             return Err((Why::RunsTemporary, at));
         }
         // A build tool reading a build file the job wrote runs it as `sh` a written script (#659),

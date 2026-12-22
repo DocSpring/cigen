@@ -166,6 +166,8 @@ struct Parser<'a> {
     restored: &'a [String],
     /// Where artifacts from this run were downloaded (`Carried::artifacts`).
     artifacts: &'a [String],
+    /// Temporary directories a needed job's artifact was downloaded into (`Carried::fetched`).
+    fetched: &'a [String],
     /// Those a command other than an extraction named, which may have replaced them
     /// (`az storage blob download -f app.tar.gz`): no longer trusted, here or later (#579).
     tainted: Vec<String>,
