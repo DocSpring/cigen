@@ -266,3 +266,39 @@ fn after_all_leaves_out_when_placed_jobs() {
     assert!(requires.contains("test"), "{requires}");
     assert!(!requires.contains("watch"), "{requires}");
 }
+
+/// A `forced` form (#964) belongs to a `when_placed` job alone, which may have no other form, in
+/// a config whose pipelines can be forced.
+#[test]
+fn a_forced_form_is_refused_where_it_cant_run() {
+    let watchdog = "      watchdog:\n        image: cimg/base:current\n        when_placed: [home]\n        \
+                    steps: [{ run: echo watching }]\n        placements:\n          forced:\n            \
+                    steps: [{ run: echo nothing to watch }]\n";
+    let with = CONFIG.to_string() + watchdog;
+    repo(&with).generate();
+    for (config, message) in [
+        (
+            with.replace("  force_default: force_default_form\n", ""),
+            "needs `placements: { force_default }`",
+        ),
+        (
+            CONFIG.replace("          home:\n", "          forced:\n"),
+            "only a `when_placed` job has a `forced` form",
+        ),
+        (
+            with.replace("          forced:\n", "          home:\n"),
+            "can't also wait for one with `when_placed`",
+        ),
+        (
+            with.replace("when_placed: [home]", "when_placed: [forced]"),
+            "waits for placement `forced`, but no job has a form under it",
+        ),
+        (
+            with.replace("provider: circleci", "provider: [circleci, github]"),
+            "GitHub Actions has no `force_default`",
+        ),
+    ] {
+        let error = error(&config);
+        assert!(error.contains(message), "{message}: {error}");
+    }
+}

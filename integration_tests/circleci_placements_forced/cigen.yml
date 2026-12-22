@@ -1,0 +1,32 @@
+# A job with a `home` form on a self-hosted runner, and a watchdog that runs when a job is placed
+# there. A pipeline started with `force_cloud` places nothing, and runs the watchdog in its
+# `forced` form, so its check replaces the one a watchdog that started the pipeline again left red.
+provider: circleci
+placements:
+  command: scripts/place-jobs
+  force_default: force_cloud
+workflows:
+  ci:
+    jobs:
+      test:
+        image: cimg/base:current
+        inputs: ["src/**"]
+        steps:
+          - run: { name: Test, command: cat src/app.txt }
+        placements:
+          home:
+            circleci: { resource_class: example/home-runner }
+      runner_watchdog:
+        image: cimg/base:current
+        when_placed: [home]
+        steps:
+          - run: { name: Watch, command: echo "watching $CIGEN_PLACED_JOBS" }
+        placements:
+          forced:
+            steps:
+              - run:
+                  {
+                    name: Watch,
+                    command: echo "Nothing to watch,
+                    so this passes",
+                  }
