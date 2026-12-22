@@ -2940,8 +2940,12 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    run another one or load files set to anything but a program by name or a path outside the checkout, or named without
    a value (`strict/wrappers.rs`: programs such as `RUSTC_WRAPPER`, `CC_<target>`, `CARGO_TARGET_<triple>_RUNNER`,
    paths such as `CARGO_HOME`, `GOENV`, `GOWORK` (only a value the `go` module resolved in an `env:`),
-   `LD_PRELOAD`, `APT_CONFIG`, flags such as `RUSTFLAGS` (no `@argfile`), `CFLAGS` (no `-B`),
-   `NODE_OPTIONS` and `MAKEFLAGS`, and `GIT_CONFIG_*`), any variable a program can read (`env:`, `$GITHUB_ENV`,
+   `LD_PRELOAD`, `APT_CONFIG`, a language's load paths such as `CLASSPATH`, `JAVA_HOME`, `GEM_PATH`, `PHPRC`,
+   `LUA_PATH` (and `LUA_PATH_5_4`), `R_LIBS`, `ERL_LIBS`, `DOTNET_STARTUP_HOOKS` and `PKG_CONFIG_PATH` (#592), flags
+   such as `RUSTFLAGS` (no `@argfile`), `CFLAGS` (no `-B`), `NODE_OPTIONS` and `MAKEFLAGS`, JVM and BEAM options
+   (`Kind::Options`: `JAVA_OPTS`, `JAVA_TOOL_OPTIONS`, `MAVEN_OPTS`, `MAVEN_ARGS`, `ERL_AFLAGS` and the rest, where a
+   separate word must be a flag or a path outside the checkout, and a `-D` property ending in `path` or `dirs` a path
+   outside it: `tests/load_path_variables.rs`), and `GIT_CONFIG_*`, `LUA_INIT` and `PERL5DB`), any variable a program can read (`env:`, `$GITHUB_ENV`,
    `export`, `env`, one set for a command: `strict/exports.rs`) set to a script, module or library that may be in the
    checkout (by its extension, or a file whose extension is a value cigen can't see: `tools/a.${{ vars.EXT }}`,
    `deploy.$EXT`, `wrappers::unseen_extension`, #661; the name before that dot must be a plain file name with a
@@ -3850,7 +3854,11 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     it lists (`XDG_CONFIG_HOME`, `PYTEST_PLUGINS`, `NPM_CONFIG_USERCONFIG`, `NPM_CONFIG_GLOBALCONFIG` and the rest in
     `strict/wrappers/kinds.rs`, which refuses any other `NPM_CONFIG_*` outside a short list): one it doesn't
     list may still point a program at a committed directory, which it reads without cigen hashing it. Refusing any
-    value that starts with a tracked path needs the file list, which the strict reader doesn't have. The other way,
+    value that starts with a tracked path needs the file list, which the strict reader doesn't have. A rule by name
+    (every variable ending in `PATH` or `LIB`) would refuse a user's own `REPORT_PATH=tmp/report.xml`, since every
+    assignment of a listed name is judged, so the list names each language's load paths instead (#592). A flags
+    variable (`CFLAGS`) still reads a word on its own as a flag's argument (`-iquote lib`), since `-C target-cpu=native`
+    needs it; only JVM and BEAM options (`Kind::Options`) refuse one. The other way,
     some common settings make a job always run though they run nothing from the checkout:
     `NODE_OPTIONS="--require ts-node/register"`, `RUBYOPT=-rbundler/setup`, `CC="ccache gcc"`,
     `tee "$RUNNER_TEMP/x.log"` and any write outside the project but the system files `strict/system.rs` allows (a
