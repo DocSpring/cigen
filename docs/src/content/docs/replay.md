@@ -47,7 +47,7 @@ cigen replay --last 100 --format json   # the same, as data
    JSON). Under `skip: in_job` each job checks its own
    pass, so a job skips even when a job that needs it runs.
 
-Steps 1 to 5 run in parallel, one worktree per worker (unreleased, on main): a commit's hashes depend only on that
+Steps 1 to 5 run in parallel, one worktree per worker: a commit's hashes depend only on that
 commit. Steps 6 and 7 then run in commit order, since a pass one commit records is what a later one finds.
 
 For this config, over five commits:
