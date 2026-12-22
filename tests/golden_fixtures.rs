@@ -69,14 +69,14 @@ fn config_of(name: &str) -> &'static str {
     }
 }
 
-/// A copy of a fixture in a temporary directory, with its committed output or without it.
-fn copy_fixture(name: &str, with_output: bool) -> tempfile::TempDir {
+/// A copy of a fixture in a temporary directory, without its committed output.
+fn copy_fixture(name: &str) -> tempfile::TempDir {
     let fixture = fixture_dir(name);
     let out = tempdir().expect("failed to create tempdir");
     let outputs = output_dirs(name);
     for entry in WalkDir::new(&fixture).into_iter().filter_entry(|entry| {
         let relative = entry.path().strip_prefix(&fixture).unwrap();
-        with_output || !outputs.iter().any(|dir| relative.starts_with(dir))
+        !outputs.iter().any(|dir| relative.starts_with(dir))
     }) {
         let entry = entry.expect("failed to walk the fixture");
         let target = out
@@ -94,14 +94,19 @@ fn copy_fixture(name: &str, with_output: bool) -> tempfile::TempDir {
 /// Generates a fixture in a copy of it, without its committed output, and returns the files,
 /// keyed by path relative to the project.
 fn generate(name: &str) -> BTreeMap<PathBuf, String> {
-    let out = copy_fixture(name, false);
+    let out = copy_fixture(name);
+    generate_in(out.path(), name)
+}
+
+/// Generates the fixture `name` copied into `dir` and returns the files it wrote.
+fn generate_in(dir: &Path, name: &str) -> BTreeMap<PathBuf, String> {
     support::cigen()
-        .current_dir(out.path())
+        .current_dir(dir)
         .env("CIGEN_SKIP_CIRCLECI_CLI", "1")
         .args(["generate", "--config", config_of(name)])
         .assert()
         .success();
-    read_outputs(out.path(), name)
+    read_outputs(dir, name)
 }
 
 /// Whether `generate --check` (with `extra`) passes in `dir`.
@@ -215,23 +220,24 @@ fn split_and_inline_configs_generate_the_same_output() {
 }
 
 /// `generate --check --fast` leaves out only what never changes the generated files (#950), so
-/// on every fixture it passes and fails where `--check` does: with the committed output, with a
-/// generated file changed, and with one missing.
+/// on every fixture it passes and fails where `--check` does: with the output just generated,
+/// with a generated file changed, and with one missing. It checks against output it generates
+/// itself, never the committed files: `CIGEN_UPDATE_GOLDEN=1` rewrites those while it runs.
 #[test]
 fn a_fast_check_agrees_with_the_full_check() {
     for (name, _) in FIXTURES {
-        let dir = copy_fixture(name, true);
-        let committed = committed(name);
+        let dir = copy_fixture(name);
+        let generated = generate_in(dir.path(), name);
         let both = |dir: &Path| {
             (
                 check_passes(dir, name, &[]),
                 check_passes(dir, name, &["--fast"]),
             )
         };
-        assert_eq!(both(dir.path()), (true, true), "{name}: committed output");
-        let (first, _) = committed.iter().next().expect("a generated file");
+        assert_eq!(both(dir.path()), (true, true), "{name}: generated output");
+        let (first, content) = generated.iter().next().expect("a generated file");
         let path = dir.path().join(first);
-        fs::write(&path, format!("{}# stale\n", committed[first])).unwrap();
+        fs::write(&path, format!("{content}# stale\n")).unwrap();
         assert_eq!(
             both(dir.path()),
             (false, false),
