@@ -814,8 +814,12 @@ __dir__)`). cigen follows the script either one names. A
   (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`, `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`,
   `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`,
   `GOENV`, `GOWORK` (but a value the `go` module resolved in an `env:`), `MAKEFILES`, `LD_PRELOAD`, `PYTHONPATH` and
-  apt's `APT_CONFIG`; flags such as `RUSTFLAGS`, `CFLAGS`, `GOFLAGS=-toolexec=…`, `NODE_OPTIONS` and `MAKEFLAGS`; and
-  `GIT_CONFIG_*`) may name only a program by name or a path outside the checkout, wherever it's set (in the step, in
+  apt's `APT_CONFIG`; where a language loads code from, such as `CLASSPATH`, `JAVA_HOME`, `GEM_PATH`, `GEM_HOME`,
+  `PHPRC`, `LUA_PATH`, `R_LIBS`, `ERL_LIBS`, `DOTNET_STARTUP_HOOKS` and `PKG_CONFIG_PATH` (unreleased, on main); flags
+  such as `RUSTFLAGS`, `CFLAGS`, `GOFLAGS=-toolexec=…`, `NODE_OPTIONS` and `MAKEFLAGS`; a JVM's or BEAM's options
+  (`JAVA_OPTS`, `JAVA_TOOL_OPTIONS`, `MAVEN_OPTS`, `GRADLE_OPTS`, `ERL_AFLAGS`), where each separate word must be a
+  flag or a path outside the checkout, so `-cp lib` and `-pa lib` aren't read (unreleased, on main); and
+  `GIT_CONFIG_*`, `LUA_INIT` and `PERL5DB`) may name only a program by name or a path outside the checkout, wherever it's set (in the step, in
   `$GITHUB_ENV`, in `env:`): `RUSTC_WRAPPER=sccache` is read, `RUSTC_WRAPPER=$W/check.sh`, `CARGO_HOME=ch` and
   `RUSTFLAGS=@args` aren't. Any other variable a program can read (in `env:`, `$GITHUB_ENV`, `export`, `env`, or set for
   one command) may not name a script, module or library that may be in the checkout (`SCRIPT=tools/check.sh`,

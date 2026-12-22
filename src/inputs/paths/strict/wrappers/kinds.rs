@@ -10,6 +10,9 @@ pub(super) enum Kind {
     Paths,
     /// Flags, any of which may name a program or file (`-C linker=…`, `-toolexec=…`, `@args`).
     Flags,
+    /// A JVM's or BEAM's options, whose flags take paths as separate words (`-cp lib`,
+    /// `-pa lib`): each word a flag, read as [`Kind::Flags`], or a path outside the project.
+    Options,
     /// `make`'s flags: only those that run nothing more (`-j4`, `-k`, `-s`).
     MakeFlags,
     /// Git's configuration from the environment: never read.
@@ -89,6 +92,44 @@ const PATHS: &[&str] = &[
     "XDG_DATA_DIRS",
     // apt reads it as its configuration, which can run a program (`APT::Update::Pre-Invoke`).
     "APT_CONFIG",
+    // Where a language loads its code, libraries or startup settings from (#592).
+    "CLASSPATH",
+    "JAVA_HOME",
+    "GRADLE_USER_HOME",
+    "GEM_PATH",
+    "GEM_HOME",
+    "BUNDLE_APP_CONFIG",
+    "PHPRC",
+    "PHP_INI_SCAN_DIR",
+    "LUA_PATH",
+    "LUA_CPATH",
+    "R_LIBS",
+    "R_LIBS_USER",
+    "R_LIBS_SITE",
+    "R_PROFILE",
+    "R_PROFILE_USER",
+    "R_ENVIRON",
+    "R_ENVIRON_USER",
+    "ERL_LIBS",
+    "JULIA_LOAD_PATH",
+    "JULIA_DEPOT_PATH",
+    "JULIA_PROJECT",
+    "GUILE_LOAD_PATH",
+    "GUILE_LOAD_COMPILED_PATH",
+    "OCAMLPATH",
+    "CAML_LD_LIBRARY_PATH",
+    "DOTNET_ROOT",
+    "DOTNET_STARTUP_HOOKS",
+    "DOTNET_ADDITIONAL_DEPS",
+    "DOTNET_SHARED_STORE",
+    "CORECLR_PROFILER_PATH",
+    // A compiler's or linker's search paths: a header or library there is built in.
+    "PKG_CONFIG_PATH",
+    "CPATH",
+    "C_INCLUDE_PATH",
+    "CPLUS_INCLUDE_PATH",
+    "OBJC_INCLUDE_PATH",
+    "LIBRARY_PATH",
 ];
 
 /// Variables any value of which may run a program: options tar and rsync read that their readers
@@ -105,6 +146,9 @@ const REFUSED: &[&str] = &[
     "GIT_ALLOW_PROTOCOL",
     // Puts `.` in perl's `@INC`, so `-Mx` loads `./x.pm` from wherever perl runs (#529).
     "PERL_USE_UNSAFE_INC",
+    // Code an interpreter runs as it starts: Lua's (or `@file`'s), and perl's debugger.
+    "LUA_INIT",
+    "PERL5DB",
 ];
 
 /// npm's settings from the environment that run nothing (`npm_config_registry`). npm reads every
@@ -141,6 +185,22 @@ const NPM_SETTINGS: &[&str] = &[
     "NPM_CONFIG_STATE_DIR",
 ];
 
+/// JVM and BEAM options, any of which may load an agent or code (`-javaagent:x.jar`, `-pa`,
+/// `-cp`), and Maven's arguments (`-f other/pom.xml`, #592).
+const OPTIONS: &[&str] = &[
+    "JAVA_TOOL_OPTIONS",
+    "_JAVA_OPTIONS",
+    "JAVA_OPTS",
+    "JDK_JAVA_OPTIONS",
+    "MAVEN_OPTS",
+    "MAVEN_ARGS",
+    "GRADLE_OPTS",
+    "SBT_OPTS",
+    "ERL_AFLAGS",
+    "ERL_ZFLAGS",
+    "ERL_FLAGS",
+];
+
 const FLAGS: &[&str] = &[
     "RUSTFLAGS",
     "RUSTDOCFLAGS",
@@ -158,8 +218,6 @@ const FLAGS: &[&str] = &[
     "NODE_OPTIONS",
     "RUBYOPT",
     "PERL5OPT",
-    "JAVA_TOOL_OPTIONS",
-    "_JAVA_OPTIONS",
     "PYTEST_ADDOPTS",
     "PYTEST_PLUGINS",
 ];
@@ -179,6 +237,18 @@ pub(super) fn kind(name: &str) -> Option<Kind> {
             .and_then(|rest| rest.strip_suffix(end))
             .is_some_and(|middle| !middle.is_empty())
     };
+    // Lua reads `LUA_PATH_5_4` before `LUA_PATH`, and the same for its others.
+    let lua = |base: &str| {
+        name.strip_prefix(base)
+            .and_then(|rest| rest.strip_prefix('_'))
+            .is_some_and(|version| {
+                !version.is_empty() && version.chars().all(|c| c.is_ascii_digit() || c == '_')
+            })
+    };
+    // A .NET root for one architecture (`DOTNET_ROOT_X64`).
+    let dotnet_root = name
+        .strip_prefix("DOTNET_ROOT_")
+        .is_some_and(|arch| !arch.is_empty());
     let per_target = |prefix: &str| {
         name.strip_prefix(prefix)
             .is_some_and(|rest| rest.starts_with('_') && rest.len() > 1)
@@ -188,15 +258,17 @@ pub(super) fn kind(name: &str) -> Option<Kind> {
     } else if name == "GIT_CONFIG_NOSYSTEM" {
         // It only turns the system's configuration off.
         None
-    } else if name.starts_with("GIT_CONFIG") || REFUSED.contains(&name) {
+    } else if name.starts_with("GIT_CONFIG") || REFUSED.contains(&name) || lua("LUA_INIT") {
         Some(Kind::Refused)
+    } else if OPTIONS.contains(&name) {
+        Some(Kind::Options)
     } else if FLAGS.contains(&name)
         || between("CARGO_TARGET_", "_RUSTFLAGS")
         || per_target("CFLAGS")
         || per_target("CXXFLAGS")
     {
         Some(Kind::Flags)
-    } else if PATHS.contains(&name) {
+    } else if PATHS.contains(&name) || lua("LUA_PATH") || lua("LUA_CPATH") || dotnet_root {
         Some(Kind::Paths)
     } else if PROGRAMS.contains(&name)
         || between("CARGO_TARGET_", "_RUNNER")
