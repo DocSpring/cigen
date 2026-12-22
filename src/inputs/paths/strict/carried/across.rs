@@ -267,9 +267,9 @@ fn writes_unnamed(name: &str, args: &[Word]) -> bool {
     }
 }
 
-/// Whether the build tool `name` reads, without being told, a file an earlier step of the job
-/// wrote (`carried`): `make` a `Makefile`, `go` a `.go` file, `cargo` a `Cargo.toml` (#512).
-pub(in crate::inputs::paths::strict) fn reads_carried(name: &str, carried: &[String]) -> bool {
+/// Whether the build tool `name` reads, without being told, one of `files`, which the step or an
+/// earlier one wrote: `make` a `Makefile`, `go` a `.go` file, `cargo` a `Cargo.toml` (#512).
+pub(in crate::inputs::paths::strict) fn reads_unasked(name: &str, files: &[String]) -> bool {
     let reads = |file: &str| match name {
         "make" | "gmake" => {
             matches!(file, "Makefile" | "makefile" | "GNUmakefile") || file.ends_with(".mk")
@@ -285,7 +285,7 @@ pub(in crate::inputs::paths::strict) fn reads_carried(name: &str, carried: &[Str
         }
         _ => false,
     };
-    carried.iter().any(|file| reads(file))
+    files.iter().any(|file| reads(file))
 }
 
 /// Whether a source of the copy, move or link `name` with `args` names a directory: one ending in

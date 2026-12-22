@@ -84,8 +84,8 @@ impl Why {
                 "Run the command substitution before the write, as in `echo \"$(git rev-parse HEAD)\" > out.log`."
             }
             Why::RunsWritten => {
-                "Commit the script and name it in the step, instead of writing it and running it there, as in \
-                 `sh tools/build.sh`."
+                "Commit the script or build file instead of writing it in the job, and name the script in the step, \
+                 as in `sh tools/build.sh`."
             }
             Why::RunsTemporary => {
                 "Run the script from the project, never a copy of it in a temporary directory: cigen hashes a \

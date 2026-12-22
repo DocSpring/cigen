@@ -234,7 +234,7 @@ The password names a secret, never holds one: `$NAME` or `${NAME}` on CircleCI (
 settings), one whole `${{ }}` expression on GitHub Actions (`${{ secrets.REGISTRY_PASSWORD }}`). The config is
 committed, and so is what cigen generates from it. `credentials` take only `username` and `password`, as a
 [service's](#services) do. A login doesn't change what the job runs, so it stays out of the job's hash: adding or
-rotating one reruns nothing. The image's digest is looked up with it (unreleased, on main), when the hash step can read
+rotating one reruns nothing. The image's digest is looked up with it, when the hash step can read
 the password: see [moving image tags](/docs/skipping/#moving-image-tags).
 
 An image [built in the workflow](#images-built-in-the-workflow) takes a login the same way:
