@@ -1103,7 +1103,9 @@ __dir__)`). cigen follows the script either one names. A
   isn't such an expression where cigen knows each value: each instance of a [`matrix:` job](/docs/jobs/#matrix) is read
   with its own values, as it runs (from 0.3.0), so `cd ${{ matrix.dir }}` is followed into each instance's directory,
   `cargo +${{ matrix.toolchain }} test` is a literal argument, and only an instance whose own directory can't be placed
-  is refused; a GitHub `strategy.matrix` is read once per value when every value is a plain word. An expression that
+  is refused; a GitHub `strategy.matrix` is read once per value when every value is a plain word or empty. A key that
+  only `include:` entries set is read with each entry's value, and empty where a combination may not set it (unreleased,
+  on main). An expression that
   picks between string literals, `${{ matrix.project == 'webkit' && '--workers=1' || '' }}` (or a chain,
   `a && 'x' || b && 'y' || 'z'`), is read once with each literal when each is a plain word or empty: GitHub puts the
   expression's value in before the shell runs, so its `&&` and `||` never reach the shell, and

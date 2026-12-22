@@ -2844,7 +2844,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    labels them "listed by `compgen -G`" with the step, `steps/step_patterns.rs`), a move in a pipeline, a command
    word that expands, an expression other than the workspace (a `${{ matrix.<key> }}` whose values cigen knows from
    `strategy.matrix` is put in first, and the step read once per combination, at most 64: `src/inputs/steps/matrix.rs`;
-   one from `fromJSON`, an expression or a key only `include` sets stays; then an expression that picks between plain
+   a key only `include` entries set is read with each entry's value, and a key a combination may not set is read
+   empty too, as GitHub puts it in, #606, `tests/github_matrix_include.rs`; one from `fromJSON` or an expression
+   stays; then an expression that picks between plain
    literals, `c && 'a' || 'b'` or a chain of `&& '<non-empty>'` terms ending in a literal, is read once with each,
    since its value is always one of them, on GitHub only, the matrix instances and literals together at most 64 reads
    of a step, #467, `src/inputs/steps/conditional.rs`, `tests/expression_operators.rs`; still refused though safe:
