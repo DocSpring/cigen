@@ -255,7 +255,7 @@ note: job `deploy` runs every time: it sets `always_run`
 Generated files are deterministic: the same config always gives the same bytes. Commit them, and check in CI that
 generating again changes nothing: `cigen generate --check` does that.
 
-`cigen generate --check --fast` is for a commit hook (unreleased, on main). It renders the same files and fails the
+`cigen generate --check --fast` is for a commit hook. It renders the same files and fails the
 same way when one is out of date. It leaves out two things that never change the generated files: the warnings, and
 the check of each step cigen refuses under `strict_inputs`. Its output says so, and with `--format json` it lists them
 as `"unchecked": ["warnings", "refused_steps"]`. Run `cigen validate` or the full `--check` in CI for both.

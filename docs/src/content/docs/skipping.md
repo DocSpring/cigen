@@ -942,7 +942,7 @@ run first leaves the container running either image, so both are looked up.
 - The lookup is a manifest `HEAD` request with a token, as the OCI distribution spec describes. Docker Hub, GitHub's
   container registry and other registries that follow the spec answer it for a public image without a login, and
   Docker Hub doesn't count it as a pull.
-- A private image (unreleased, on main) is looked up with the login the job pulls it with: the image's `credentials`
+- A private image is looked up with the login the job pulls it with: the image's `credentials`
   (CircleCI's `auth`), read from the environment the hash step runs in. `$NAME` and `${NAME}` are read there, and so
   is GitHub's `${{ env.NAME }}`. Any other GitHub expression, such as `${{ secrets.NAME }}`, is passed to the hash
   step's `env` (and the planner's, for `secrets`, `vars` and `github`) under a name cigen derives from the expression,
@@ -954,7 +954,7 @@ run first leaves the container running either image, so both are looked up.
 - An image pinned by digest alone (`rust@sha256:<64 hex digits>`) is exact and isn't looked up. Any other `@` is an
   error, and the job runs every time.
 - An image pinned by tag and digest (`rust:1.91@sha256:<64 hex digits>`) runs the digest, so the hash holds the
-  digest. Its tag is looked up too (unreleased, on main), since a pin written by hand goes stale when the tag moves.
+  digest. Its tag is looked up too, since a pin written by hand goes stale when the tag moves.
   If the tag now points to another digest, the hash step fails and names both. If cigen can't look the tag up (a
   private image without a login, no network), it can't check the pin, so the job runs every time, with a warning.
 - `docker.io`, `index.docker.io` and `registry.hub.docker.com` are Docker Hub, as Docker reads them
