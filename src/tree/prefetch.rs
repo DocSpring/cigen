@@ -32,7 +32,7 @@ fn load_left_out(
     wanted: impl Fn(&index::Record) -> bool,
 ) -> Result<()> {
     // tree: the directory git is asked from, to name the paths from the top level
-    let Ok(dir) = std::fs::canonicalize(base) else {
+    let Ok(dir) = crate::tree::canonical(base) else {
         return Ok(());
     };
     let Some(top) = listed::repository_top(&dir)? else {

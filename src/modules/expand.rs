@@ -209,7 +209,11 @@ fn load_all(
     job: &Job,
     root: &Path,
 ) -> Result<Vec<(String, Box<dyn Module>)>> {
-    let hashed = crate::skip_flow::skip_flow(config, job_id, "github").is_ok();
+    // Only a module that reads it is told whether the job has a hash step: working it out walks
+    // the job's needs (#950).
+    let read = (job.modules.iter())
+        .any(|module| super::spec(&module.name).is_ok_and(|spec| spec.reads_hashed));
+    let hashed = read && crate::skip_flow::skip_flow(config, job_id, "github").is_ok();
     let mut loaded: Vec<(String, Box<dyn Module>)> = Vec::new();
     let mut seen = BTreeSet::new();
     for module in &job.modules {

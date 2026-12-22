@@ -485,6 +485,22 @@ pub(super) fn narrowed(text: &str, selected: &BTreeSet<String>) -> Option<String
 /// `packages`, and those of each directory above it. A glob cigen can't read takes every
 /// `package.json` under that workspace.
 pub(super) fn members(root: &Path, dir: &str) -> Vec<String> {
+    // Inside a snapshot, each directory's are listed once: every job that runs a script asks
+    // again (#950).
+    type Memo = std::collections::HashMap<(std::path::PathBuf, String), Vec<String>>;
+    const NAME: &str = "npm::members";
+    let key = (root.to_path_buf(), dir.to_string());
+    let known = crate::pathspec::snapshot_memo(NAME, |memo: &mut Memo| memo.get(&key).cloned());
+    if let Some(Some(known)) = known {
+        return known;
+    }
+    let found = read_members(root, dir);
+    crate::pathspec::snapshot_memo(NAME, |memo: &mut Memo| memo.insert(key, found.clone()));
+    found
+}
+
+/// [`members`], read from the tree.
+fn read_members(root: &Path, dir: &str) -> Vec<String> {
     let mut found = BTreeSet::new();
     let mut current = Some(dir.trim_matches('/').to_string());
     while let Some(here) = current {
@@ -571,6 +587,40 @@ fn matching(root: &Path, dir: &str, globs: &[String]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    /// A snapshot remembers a workspace's members only while it lives: the next run, with a
+    /// member added, lists it (#950).
+    #[test]
+    fn the_next_run_sees_a_new_workspace_member() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let write = |path: &str, text: &str| {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("package.json", r#"{"workspaces": ["packages/*"]}"#);
+        write("packages/one/package.json", "{}");
+        let first = {
+            let _snapshot = crate::pathspec::Snapshot::begin();
+            let first = super::members(root, "");
+            assert_eq!(super::members(root, ""), first);
+            first
+        };
+        assert_eq!(first, vec!["packages/one/package.json".to_string()]);
+        write("packages/two/package.json", "{}");
+        let second = {
+            let _snapshot = crate::pathspec::Snapshot::begin();
+            super::members(root, "")
+        };
+        assert_eq!(
+            second,
+            vec![
+                "packages/one/package.json".to_string(),
+                "packages/two/package.json".to_string()
+            ]
+        );
+    }
+
     use super::{Syntax, narrowed, select, select_as, select_in, syntax};
     use std::collections::BTreeSet;
 

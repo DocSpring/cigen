@@ -29,6 +29,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
     summary: "Installs Playwright's browsers and the system packages they need, with the packages' .deb files cached so a slow apt mirror doesn't stall the job.",
     family: "node",
     providers: &["circleci", "github"],
+    reads_hashed: false,
     requires: &["node"],
     parameters: &[
         Parameter {

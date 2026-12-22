@@ -36,7 +36,7 @@ fn left_out(
     }
     // tree: the directory git is asked from, to name the path from the top level
     let dir =
-        std::fs::canonicalize(base).with_context(|| format!("resolving `{}`", base.display()))?;
+        crate::tree::canonical(base).with_context(|| format!("resolving `{}`", base.display()))?;
     let top = listed::repository_top(&dir)?
         .with_context(|| format!("`{}` is tracked outside a repository", rel.display()))?;
     Ok(Some((
@@ -173,6 +173,21 @@ pub fn need_blobs(top: &Path, oids: &BTreeSet<String>, what: &str) -> Result<()>
 /// Whether `rel` is a link in CI's checkout: one on disk, or a tracked link (mode 120000) a
 /// sparse checkout left off the disk.
 pub fn is_link(base: &Path, rel: &Path) -> Result<bool> {
+    // Inside a snapshot, each path is asked about once (#950).
+    type Memo = std::collections::HashMap<(PathBuf, PathBuf), bool>;
+    const NAME: &str = "tree::is_link";
+    let key = (base.to_path_buf(), rel.to_path_buf());
+    let known = crate::pathspec::snapshot_memo(NAME, |memo: &mut Memo| memo.get(&key).copied());
+    if let Some(Some(known)) = known {
+        return Ok(known);
+    }
+    let found = read_is_link(base, rel)?;
+    crate::pathspec::snapshot_memo(NAME, |memo: &mut Memo| memo.insert(key, found));
+    Ok(found)
+}
+
+/// [`is_link`], read from the disk and the index.
+fn read_is_link(base: &Path, rel: &Path) -> Result<bool> {
     let path = full(base, rel);
     // tree: whether the path is a link on disk
     if let Ok(metadata) = path.symlink_metadata() {
@@ -223,7 +238,7 @@ fn left_out_link(base: &Path, rel: &Path) -> Result<Option<(PathBuf, index::Reco
         return Ok(None);
     };
     // tree: the directory git is asked from, to name the path from the top level
-    let Ok(dir) = std::fs::canonicalize(base) else {
+    let Ok(dir) = crate::tree::canonical(base) else {
         return Ok(None);
     };
     let Some(top) = listed::repository_top(&dir)? else {
@@ -248,7 +263,7 @@ fn left_out_link(base: &Path, rel: &Path) -> Result<Option<(PathBuf, index::Reco
 /// that can't be fetched is an [`super::Unreadable`] error.
 pub fn left_out_attributes(base: &Path) -> Result<bool> {
     // tree: the directory git is asked from, to find its repository
-    let Ok(dir) = std::fs::canonicalize(base) else {
+    let Ok(dir) = crate::tree::canonical(base) else {
         return Ok(false);
     };
     let Some(top) = listed::repository_top(&dir)? else {

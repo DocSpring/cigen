@@ -83,6 +83,36 @@ pub fn skip_flow(config: &CigenConfig, job_id: &str, provider: &str) -> Result<(
 pub struct SkipFlows<'a> {
     config: &'a CigenConfig,
     needs: BTreeMap<String, BTreeSet<String>>,
+    /// Each job's instances that name a directory cigen can't place, walked once: a job's skip
+    /// flow reads every need's, so asking about every job walks each need many times (#950).
+    /// `None` when its steps can't be read. Inside a snapshot, shared with every `SkipFlows` of
+    /// an equal config ([`shared_walks`]).
+    unplaced: Walks,
+}
+
+type UnplacedInstances = BTreeMap<String, BTreeSet<String>>;
+type Walks = std::rc::Rc<std::cell::RefCell<BTreeMap<String, Option<UnplacedInstances>>>>;
+
+/// How many configs' walks a snapshot holds: generating builds a `SkipFlows` for each check,
+/// mostly of one or two configs (as loaded, and as expanded for a provider).
+const SHARED_CONFIGS: usize = 4;
+
+/// The walks of `config`'s jobs that every `SkipFlows` of an equal config shares, inside a
+/// [`crate::pathspec::Snapshot`] (the files can't change): a fresh set outside one.
+fn shared_walks(config: &CigenConfig) -> Walks {
+    type Memo = Vec<(CigenConfig, Walks)>;
+    crate::pathspec::snapshot_memo("skip_flow::walks", |memo: &mut Memo| {
+        if let Some((_, walks)) = memo.iter().find(|(known, _)| known == config) {
+            return walks.clone();
+        }
+        if memo.len() == SHARED_CONFIGS {
+            memo.remove(0);
+        }
+        let walks = Walks::default();
+        memo.push((config.clone(), walks.clone()));
+        walks
+    })
+    .unwrap_or_default()
 }
 
 impl<'a> SkipFlows<'a> {
@@ -102,7 +132,21 @@ impl<'a> SkipFlows<'a> {
                 .map(|(id, job)| (id.clone(), job.needs.iter().cloned().collect()))
                 .collect()
         });
-        Self { config, needs }
+        Self {
+            config,
+            needs,
+            unplaced: shared_walks(config),
+        }
+    }
+
+    /// `inputs::unplaced_instances` of `job_id`, walked the first time it's asked for.
+    fn unplaced(&self, job_id: &str) -> Option<UnplacedInstances> {
+        if let Some(known) = self.unplaced.borrow().get(job_id) {
+            return known.clone();
+        }
+        let found = crate::inputs::unplaced_instances(self.config, job_id).ok();
+        (self.unplaced.borrow_mut()).insert(job_id.to_string(), found.clone());
+        found
     }
 
     /// The jobs `job_id` needs as generated (its stage's included).
@@ -178,8 +222,8 @@ impl<'a> SkipFlows<'a> {
         }
         // Skipping on what cigen could follow, when a step may run files it couldn't, risks a
         // false skip.
-        let unplaced = crate::inputs::unplaced_instances(config, job_id);
-        let placed = unplaced.is_ok_and(|unplaced| match instance {
+        let unplaced = self.unplaced(job_id);
+        let placed = unplaced.is_some_and(|unplaced| match instance {
             Some(instance) => !unplaced.contains_key(instance),
             None => unplaced.is_empty(),
         });

@@ -67,6 +67,9 @@ pub struct ModuleSpec {
     pub parameters: &'static [Parameter],
     pub readme: &'static str,
     pub skill: &'static str,
+    /// Whether the module reads [`Context::hashed`]: working that out walks the job's needs, so
+    /// a job whose modules don't read it isn't asked (#950).
+    pub reads_hashed: bool,
     /// Validates the parameters against the project and job and returns the configured module.
     pub load: fn(&Mapping, &Context) -> Result<Box<dyn Module>>,
 }

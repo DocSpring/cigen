@@ -17,7 +17,7 @@ use super::{entry, index, listed};
 /// read from the index by its name. Paths match in any case, as made links do.
 pub fn links_under(base: &Path, rel: &Path) -> Result<Vec<String>> {
     // tree: the directory git is asked from, to name the path from the top level
-    let Ok(dir) = std::fs::canonicalize(base) else {
+    let Ok(dir) = crate::tree::canonical(base) else {
         return Ok(Vec::new());
     };
     let Some(top) = listed::repository_top(&dir)? else {
