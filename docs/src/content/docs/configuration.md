@@ -560,6 +560,28 @@ can set `local_clone` so its checkout borrows from a mirror there, while the job
   of the pipeline otherwise (the gate doesn't wait for it). It gets the placed jobs' names, sorted and
   space-separated, in `CIGEN_PLACED_JOBS`. Use it for a job that watches the placed jobs, or cleans up after them.
   No job may wait for it, and [`after_all`](/docs/jobs/#after_all) leaves it out.
+- **A `forced` form** (unreleased, on main): a pipeline started with `force_default` places nothing, so it leaves a
+  `when_placed` job out. That matters for a watcher that starts the pipeline again with `force_default` and cancels
+  its own job: CircleCI reports the cancelled job to GitHub as a failed check under the job's name, and that check
+  stays red. Give the `when_placed` job a form named `forced`, and a forced pipeline runs the job in that form under
+  its own name, so its check replaces the red one:
+
+  ```yaml
+  # fragment
+  runner_watchdog:
+    when_placed: [home]
+    steps:
+      - run: scripts/ci/runner-watchdog
+    placements:
+      forced:
+        steps:
+          - run: echo "Nothing to watch, so this passes"
+  ```
+
+  Every other pipeline treats the job as before, and no command places a job under `forced`. Only a `when_placed` job
+  has a `forced` form, and it's that job's only form. It needs the top level's `force_default`, and GitHub Actions,
+  which has no `force_default`, refuses it.
+
 - **What's generated:** each form is a job definition of its own, `<job>__<placement>` (`test__home`), hashed with
   `cigen hash --job test --placement home`. It has no workflow entry: the setup job puts it in the job's place.
 - **Refused** (`invalid_placement`): forms without the top-level `placements:`, providers other than CircleCI, a name

@@ -13,6 +13,11 @@ use crate::schema::{CigenConfig, Job, PlacedForm};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 
+/// The form a `when_placed` job runs in a pipeline started with `force_default` (#964), which
+/// places nothing: under the job's own name, so its check replaces the one a watcher's cancelled
+/// job left red. No command places a job under it.
+pub const FORCED: &str = "forced";
+
 /// Between a job's id and a placement's name in the generated placed form's id: `test__home`.
 pub const SEPARATOR: &str = "__";
 
@@ -78,10 +83,11 @@ pub fn placed_job(job: &Job, placement: &str, form: &PlacedForm) -> Job {
     placed
 }
 
-/// The placement names some job defines.
+/// The placement names some job defines a command can place it under (never [`FORCED`]).
 fn defined(config: &CigenConfig) -> std::collections::BTreeSet<&str> {
     (config.jobs.values())
         .flat_map(|job| job.placements.keys().map(String::as_str))
+        .filter(|placement| *placement != FORCED)
         .collect()
 }
 
@@ -162,11 +168,35 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
         if job.placements.is_empty() {
             continue;
         }
-        if !job.when_placed.is_empty() {
+        let forced = job.placements.contains_key(FORCED);
+        if !job.when_placed.is_empty() && job.placements.keys().any(|key| key != FORCED) {
             errors.push(error(
                 &["when_placed"],
-                format!("job `{name}` has placements of its own, so it can't also wait for one with `when_placed`"),
+                format!("job `{name}` has placements of its own, so it can't also wait for one with `when_placed` (its one form may be `{FORCED}`)"),
                 "Keep one of them.",
+            ));
+        }
+        if forced && job.when_placed.is_empty() {
+            errors.push(error(
+                &["placements", FORCED],
+                format!("job `{name}` has a `{FORCED}` form, but only a `when_placed` job has a `{FORCED}` form: every other job runs as written in a forced pipeline"),
+                "Rename the placement, or give the job `when_placed:`.",
+            ));
+        }
+        let force_default = (config.placements.as_ref())
+            .is_some_and(|placements| placements.force_default.is_some());
+        if forced && !force_default {
+            errors.push(error(
+                &["placements", FORCED],
+                format!("job `{name}`'s `{FORCED}` form runs in a pipeline started with the top level's `force_default`, so it needs `placements: {{ force_default }}`"),
+                "Add `force_default: <a parameter name>` to the top-level `placements:`.",
+            ));
+        }
+        if forced && config.providers.iter().any(|provider| provider == "github") {
+            errors.push(error(
+                &["placements", FORCED],
+                format!("job `{name}`'s `{FORCED}` form runs in a CircleCI pipeline started with `force_default`, and GitHub Actions has no `force_default`"),
+                &format!("Remove the `{FORCED}` form, or generate for CircleCI alone."),
             ));
         }
         for (key, set) in [
