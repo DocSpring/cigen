@@ -20,7 +20,8 @@ fn repo(step: &str) -> FixtureRepo {
         ),
     )
     .write("src/lib.rs", "pub fn one() {}\n")
-    .write("scripts/ci/configure.sh", "export X=1\n");
+    // A script cigen doesn't read: one of literal exports only is read instead (#904).
+    .write("scripts/ci/configure.sh", "export X=\"$(pwd)\"\n");
     repo.commit("initial");
     repo
 }

@@ -108,7 +108,7 @@ pub(super) fn may_move(text: &str) -> bool {
 }
 
 mod sources;
-pub(super) use sources::sources;
+pub(super) use sources::{accepted, sourced_paths, sources};
 
 impl Walk<'_> {
     /// The tracked directories the words `named` of an unread step name, from any of

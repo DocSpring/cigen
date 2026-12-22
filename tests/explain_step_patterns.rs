@@ -17,7 +17,8 @@ fn explained(step: &str) -> (String, serde_json::Value) {
     .write("src/lib.rs", "pub fn one() {}\n")
     .write("tools/skip-a.sh", "echo a\n")
     .write("lib/one.txt", "one\n")
-    .write("scripts/env.sh", "export V=1\n")
+    // A script cigen doesn't read: one of literal exports only is read instead (#904).
+    .write("scripts/env.sh", "export V=\"$(pwd)\"\n")
     .write("img/Dockerfile", "FROM scratch\n");
     repo.commit("initial");
     let run = |args: &[&str]| {

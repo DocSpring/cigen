@@ -3391,7 +3391,14 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    quoting read (`trusted/sources/split.rs`, #925), so a `.` another command is given (`docker build -t "a:${H}" .`)
    is an argument, and each `$( )` or backtick substitution, inside double quotes or `${A:-…}` too, is read as
    commands of its own; text whose quoting doesn't balance is cut at every separator and any word of a piece that
-   leaves a quote open counts (`tests/trusted_dot_argument.rs`). A refusal that appears only when the
+   leaves a quote open counts (`tests/trusted_dot_argument.rs`). A step whose sourced scripts cigen reads in full
+   (#904) never gets there: `text/sourced.rs` takes each `source PATH` line out before the step is read, and the script
+   is an input, when each line is alone, before any command but `set`, PATH a held, unlinked project file with a `/`,
+   the step has no `eval`, no earlier step may have written it (`Carried`'s unseen flags or
+   its name), and every line of it is a comment or `export NAME=literal` (`trusted/sources/literal.rs`: no `$`,
+   backtick, `\`, `/`, `~`, glob or flag in the value, no value naming a project file, no name in
+   `variable_changes_commands` or starting `LD_`, `DOCKER_`, `BUILDKIT`, `COMPOSE_`, `GIT_` or `BASH`;
+   `tests/sourced_literals.rs`, `tests/sourced_docker_build.rs`). A refusal that appears only when the
    job hashes (a symbolic link, a local action cigen can't place, both read from the project's files: `inputs::refusals`
    with a root) makes the hash a value used once under `strict_inputs`. A refusal no step or key can hold (in a parallel
    group, a command parameter's default) has `Fix::Nothing`: only `strict_inputs: false` or a rewrite. Steps are read in

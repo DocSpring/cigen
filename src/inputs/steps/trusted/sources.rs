@@ -1,6 +1,9 @@
 //! Whether a step runs text in its own shell that cigen doesn't read (#903).
 
+mod literal;
 mod split;
+
+pub(in crate::inputs::steps) use literal::accepted;
 
 /// The shell words that may start a command before the command itself (`then . ./env.sh`,
 /// `builtin source env.sh`).
@@ -61,6 +64,66 @@ fn commands(text: &str) -> impl Iterator<Item = &str> {
     }
     cuts.push(&text[start..]);
     cuts.into_iter()
+}
+
+/// The scripts a step's `text` sources, as written (`scripts/versions.sh`), when every command
+/// of it that runs text cigen doesn't read ([`sources`]) is `source PATH` or `. PATH` alone: no
+/// `eval`, leader, assignment or redirection, and PATH a relative path with a `/` (bash looks a
+/// bare name up on `PATH` first) of letters, digits and `_.-`, quoted or not, with no `..`.
+/// Each comes before any other command but `set` with options, so nothing in the step can
+/// change a script before it's sourced. Any other form, or quoting that doesn't balance, is
+/// None: the step hashes every file (#904).
+pub(in crate::inputs::steps) fn sourced_paths(text: &str) -> Option<Vec<String>> {
+    let mut paths = Vec::new();
+    let mut ran = false;
+    for command in split::commands(text)? {
+        let words = shell_words(&command)?;
+        if !first_command(&words).is_some_and(runs_text) {
+            ran |= !words.is_empty() && !sets_options(&words);
+            continue;
+        }
+        if ran {
+            return None;
+        }
+        let raw: Vec<&str> = command.split_whitespace().collect();
+        let [word, path] = raw.as_slice() else {
+            return None;
+        };
+        if !matches!(*word, "source" | ".") {
+            return None;
+        }
+        let path = ['"', '\'']
+            .into_iter()
+            .find_map(|quote| path.strip_prefix(quote)?.strip_suffix(quote))
+            .unwrap_or(path);
+        let plain = |c: char| c.is_ascii_alphanumeric() || "_.-/".contains(c);
+        // An empty part is a leading, doubled or trailing `/`.
+        if !path.chars().all(plain)
+            || !path.contains('/')
+            || (path.split('/')).any(|part| part.is_empty() || part == "..")
+        {
+            return None;
+        }
+        paths.push(path.to_string());
+    }
+    Some(paths)
+}
+
+/// Whether `words` is `set` with only options (`set -euo pipefail`, `set +x`), which changes
+/// no file.
+fn sets_options(words: &[String]) -> bool {
+    let [set, options @ ..] = words else {
+        return false;
+    };
+    set == "set"
+        && !options.is_empty()
+        && options.iter().all(|option| {
+            (option.starts_with(['-', '+']) && option[1..].chars().all(|c| c.is_ascii_lowercase()))
+                || matches!(
+                    option.as_str(),
+                    "errexit" | "nounset" | "pipefail" | "xtrace"
+                )
+        })
 }
 
 fn runs_text(word: &str) -> bool {
@@ -139,7 +202,58 @@ fn shell_words(command: &str) -> Option<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::sources;
+    use super::{sourced_paths, sources};
+
+    #[test]
+    fn a_plain_source_of_a_literal_path_first_is_read() {
+        for (text, paths) in [
+            ("source scripts/env.sh\nmake", vec!["scripts/env.sh"]),
+            (". ./env.sh; make", vec!["./env.sh"]),
+            (
+                "source \"ci/env.sh\"\nsource 'ci/v.sh'",
+                vec!["ci/env.sh", "ci/v.sh"],
+            ),
+            ("set -euo pipefail\nsource ci/env.sh", vec!["ci/env.sh"]),
+            ("set -e\nset +x\n. ci/env.sh", vec!["ci/env.sh"]),
+            ("make", vec![]),
+        ] {
+            assert_eq!(
+                sourced_paths(text),
+                Some(paths.iter().map(|p| p.to_string()).collect()),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn any_other_source_isnt_read() {
+        for text in [
+            "make\nsource ci/env.sh",
+            "echo x > ci/env.sh\nsource ci/env.sh",
+            "set -e; f() { :; }; source ci/env.sh",
+            "source env.sh",
+            "source /ci/env.sh",
+            "source ci//env.sh",
+            "source ci/../env.sh",
+            "source ci/",
+            "source $D/env.sh",
+            "source \"$D/env.sh\"",
+            "source ci/*.sh",
+            "source ~/env.sh",
+            "source ci/env.sh arg",
+            "source ci/env.sh > /dev/null",
+            "FOO=1 source ci/env.sh",
+            "builtin source ci/env.sh",
+            "if true; then source ci/env.sh; fi",
+            "so\"urce\" ci/env.sh",
+            "source ci/env.sh\neval x",
+            "eval x",
+            "source 'ci/env.sh",
+            "set -o vi; source ci/env.sh",
+        ] {
+            assert_eq!(sourced_paths(text), None, "{text}");
+        }
+    }
 
     #[test]
     fn a_command_that_runs_unread_text_in_the_shell_sources() {

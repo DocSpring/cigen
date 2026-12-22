@@ -1511,6 +1511,28 @@ What holds for a trusted step:
   replaces a command (`docker() { ...; }`), so the step's own words no longer say what it reads. Only a `.` in
   command position sources a script: a `.` given to another command (`docker build -t "app:${TAG}" .`) is an
   argument.
+- A step that sources only scripts cigen reads in full reads as if it didn't source them (unreleased, on main), and each
+  script is an input of the job. A file of version pins is the usual case:
+
+  ```sh
+  # scripts/versions.sh
+  export NODE_VERSION=22.11.0
+  export APP_RELEASE="2026.12"
+  ```
+
+  cigen reads a script only when every line is blank, a comment, or `export NAME=value` with one assignment. The value
+  must be a plain word or a quoted string with no `$`, backtick, `\`, `/`, `~` or glob. It can't start with `-` or
+  name a file or folder in the project. The name can't be one that changes what a command runs or reads: `PATH`, the
+  shell's own variables (`CDPATH`, `HOME`, `BASH_ENV`, `IFS`), a variable that names a program (`RUSTC_WRAPPER`), or
+  one starting with `LD_`, `DOCKER_`, `BUILDKIT`, `COMPOSE_`, `GIT_` or `BASH`.
+
+  The step must also source each script in a set form. Each `source PATH` or `. PATH` stands alone on its own line,
+  before any command but `set` with options. PATH is a project path with a `/` in it, a file the commit holds rather
+  than a link. The step has no `eval`, and no earlier step may have written the script: an
+  action, a module's step, or a write cigen can't name or of that file's name. Any other script, or any other way of
+  sourcing one, hashes every file as above. This holds for a step cigen reads in full too: one that does nothing else
+  cigen refuses needs no `trust_inputs`.
+
 - On CircleCI, a step whose first command is `source $BASH_ENV` (or `source "$BASH_ENV"`, `. $BASH_ENV`,
   `. "$BASH_ENV"`), alone on its line, reads as if that line weren't there. Bash reads
   `$BASH_ENV` before the step's first command, so sourcing it again there changes nothing. This holds only in a step
