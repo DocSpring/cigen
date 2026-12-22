@@ -13,6 +13,7 @@ use std::path::Path;
 
 mod comments;
 mod named;
+mod sourced;
 
 impl Walk<'_> {
     /// The files `text` names, from where the script may be when it names them. A `script`
@@ -60,6 +61,11 @@ impl Walk<'_> {
     /// The files `text` names, read as it stands. Text whose templates are filled already is
     /// read as written: what is left of `<<` in it is the shell's.
     pub(super) fn read(&mut self, text: &str, starts: &Starts, script: bool, filled: bool) {
+        // A script the step sources first that only exports literals is an input, and the step
+        // reads as if it didn't source it (#904).
+        if script && let Some(rest) = self.without_sourced(text, starts) {
+            return self.read(&rest, starts, script, filled);
+        }
         let normalized = if filled {
             lines_joined(text)
         } else {
@@ -302,7 +308,8 @@ impl Walk<'_> {
             false => &here,
         };
         // A script it sources may change what every later word means (#903): the whole
-        // project counts. A comment's or a sentence's `.` (`(first line only).`) sources nothing.
+        // project counts, unless cigen read each and took it out first (#904). A comment's or a
+        // sentence's `.` (`(first line only).`) sources nothing.
         let read = comments::sentence_periods(&comments::strip(text)).into_owned();
         if unread && super::trusted::sources(&read) {
             self.add_pattern("**".to_string(), step_patterns::SOURCES);

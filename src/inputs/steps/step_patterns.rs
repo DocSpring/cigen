@@ -23,6 +23,9 @@ pub const FOLDER_GIVEN: &str = "a folder a step gives a script";
 /// A step cigen didn't read sources a script or runs `eval`, which may change what every later
 /// word means (#903): the whole project counts.
 pub const SOURCES: &str = "a step cigen didn't read sources a script or runs `eval`";
+/// A script a step cigen didn't read sources, which only exports literals (#904): the step reads
+/// as if it weren't sourced, and the script is an input.
+pub const SOURCED: &str = "a script of literal exports a step cigen didn't read sources";
 /// The directories a git hook runner a step runs takes hook scripts from (`.lefthook/`, #544).
 pub const HOOK_SCRIPTS: &str = "hook scripts a git hook runner the step runs may run";
 
