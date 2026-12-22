@@ -195,8 +195,8 @@ impl Parser<'_> {
             if self.calls_after_write(name) {
                 return Err((Why::FunctionAfterWrite, at));
             }
-            if self.builds_after_write(name) {
-                return Err((Why::BuildAfterWrite, at));
+            if let Some(why) = self.build_after_write(name) {
+                return Err((why, at));
             }
             self.record_writer(name, &args[index..], at, false)?;
             self.check_hooks(name, &args[index..], at)?;

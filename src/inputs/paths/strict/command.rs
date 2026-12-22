@@ -208,7 +208,13 @@ impl Parser<'_> {
         if super::carried::runs_temporary(&name, rest) {
             return Err((Why::RunsTemporary, at));
         }
-        if self.runs_written_script(&name, rest) {
+        // A build tool reading a build file the job wrote runs it as `sh` a written script (#659),
+        // by itself, by a path (`/usr/bin/make`) or as a word another program may run (`nice make`,
+        // `flock l make`).
+        let builds_written = self.builds_written(super::unwrap::base(&name))
+            || (!expansions::reads_without_running(&name)
+                && (rest.iter()).any(|word| self.builds_written(super::unwrap::base(&word.text))));
+        if self.runs_written_script(&name, rest) || builds_written {
             return Err((Why::RunsWritten, at));
         }
         let after_find = matches!(context, Context::Piped { after_find: true });
