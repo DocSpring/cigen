@@ -3443,8 +3443,9 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    pulls its image before its hash step asks, so a tag that moves in between records a pass for the old image under the
    new digest (pinning by digest closes it; the planner pinning the job's image to the digest it planned is the fix, in
    DIRECTION.md); a private image is looked up with the job's login read from the hash step's environment, or
-   Docker's own (`image/login.rs`, #952, `tests/image_registry_logins.rs`), but a GitHub `${{ secrets.X }}` login
-   can't be read there, so such an image runs its job every time unless the secret is in the job's `env`; a pin by tag
+   Docker's own (`image/login.rs`, #952, `tests/image_registry_logins.rs`); a GitHub expression the step can't read
+   itself (`${{ secrets.X }}`) goes in the hash step's `env`, and the planner's, as `CIGEN_LOGIN_<hex>`
+   (`login_variable`, the provider's `logins.rs`, #956, `tests/github_login_secrets.rs`); a pin by tag
    and digest is checked against the tag, failing the hash when they differ and running the job when the tag can't be
    looked up; an image from an expression
    other than `${{ matrix.<key> }}` or a pipeline value the hash step was given runs every time; hosted runner images

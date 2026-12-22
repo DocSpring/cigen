@@ -1,6 +1,8 @@
 //! The login a digest lookup sends a private registry (#952). It's the login the job pulls the
 //! image with, read from the environment `cigen hash` runs in, or else Docker's own: an entry in
 //! `config.json`'s `auths`, or its credential helper. A login's values are never printed or kept.
+//! On GitHub Actions a login written as an expression the step can't read itself (a secret)
+//! comes through a variable the generated hash step sets to it ([`login_variable`], #956).
 
 use super::super::TIMEOUT;
 use super::reference::{DOCKER_HUB, DOCKER_HUB_ALIASES};
@@ -60,28 +62,75 @@ const GITHUB_VARIABLES: [(&str, &str); 3] = [
     ("github.triggering_actor", "GITHUB_TRIGGERING_ACTOR"),
 ];
 
-/// A written login value as the hash step sees it: `$NAME`, `${NAME}` and `${{ env.NAME }}`
-/// from its environment, anything without a `$` as written.
-fn read(written: &str) -> Result<String, String> {
-    let text = written.trim();
-    if let Some(inner) = text
-        .strip_prefix("${{")
-        .and_then(|rest| rest.strip_suffix("}}"))
-    {
-        let inner = inner.trim();
-        let name = inner.strip_prefix("env.").map(str::to_string).or_else(|| {
+/// The inside of a value written as one whole GitHub expression (`${{ secrets.TOKEN }}` gives
+/// `secrets.TOKEN`), or `None` for any other value, two expressions or text around one included.
+fn expression(written: &str) -> Option<&str> {
+    let inner = written
+        .trim()
+        .strip_prefix("${{")?
+        .strip_suffix("}}")?
+        .trim();
+    (!inner.is_empty() && !inner.contains("${{") && !inner.contains("}}")).then_some(inner)
+}
+
+/// The variable the hash step already has for an expression: `env.NAME`'s, or the runner's own
+/// for a `github` context it sets (`GITHUB_ACTOR`).
+fn native(inner: &str) -> Option<String> {
+    inner
+        .strip_prefix("env.")
+        .map(str::to_string)
+        .or_else(|| {
             GITHUB_VARIABLES
                 .iter()
                 .find(|(expression, _)| *expression == inner)
                 .map(|(_, name)| name.to_string())
-        });
-        return match name {
-            Some(name) if is_name(&name) => variable(&name, written),
-            _ => Err(format!(
-                "`{written}` is a GitHub expression the hash step can't read; give the secret to \
-                 the job's `env` and write `${{{{ env.<NAME> }}}}`"
-            )),
+        })
+        .filter(|name| is_name(name))
+}
+
+/// The variable a generated hash step sets to a login value written as a GitHub expression it
+/// can't read otherwise (`${{ secrets.REGISTRY_PASSWORD }}`), for `cigen hash` to read (#956):
+/// `CIGEN_LOGIN_` and the first 16 hex digits of the expression's SHA-256, so the provider and
+/// the hash name the same expression alike. `None` for a value that isn't one such expression.
+pub fn login_variable(written: &str) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let inner = expression(written)?;
+    if native(inner).is_some() {
+        return None;
+    }
+    let digest = Sha256::digest(inner.as_bytes());
+    let hex: String = digest
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02X}"))
+        .collect();
+    Some(format!("CIGEN_LOGIN_{hex}"))
+}
+
+/// A written login value as the hash step sees it: `$NAME`, `${NAME}` and `${{ env.NAME }}`
+/// from its environment, any other GitHub expression from the variable the generated step sets
+/// to it ([`login_variable`]), anything without a `$` as written.
+fn read(written: &str) -> Result<String, String> {
+    let text = written.trim();
+    if text.contains("${{") {
+        let Some(inner) = expression(text) else {
+            return Err(format!(
+                "`{written}` isn't one whole GitHub expression, which is all cigen can read"
+            ));
         };
+        if let Some(name) = native(inner) {
+            return variable(&name, written);
+        }
+        let name = login_variable(text).expect("one whole expression has a variable");
+        return std::env::var(&name)
+            .ok()
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| {
+                format!(
+                    "`{written}` isn't in the hash step's environment as `{name}`: generate the \
+                     workflow with this cigen, whose hash step passes it there"
+                )
+            });
     }
     let name = text
         .strip_prefix("${")
@@ -257,9 +306,25 @@ mod tests {
     }
 
     #[test]
-    fn a_github_expression_other_than_env_says_how_to_make_it_readable() {
-        let error = read("${{ secrets.TOKEN }}").unwrap_err();
-        assert!(error.contains("${{ env.<NAME> }}"), "{error}");
+    fn an_expression_the_step_cant_read_itself_gets_a_variable_named_after_it() {
+        let name = login_variable("${{ secrets.TOKEN }}").unwrap();
+        assert_eq!(name, login_variable("  ${{secrets.TOKEN}} ").unwrap());
+        assert_ne!(name, login_variable("${{ secrets.OTHER }}").unwrap());
+        assert!(name.starts_with("CIGEN_LOGIN_") && name.len() == "CIGEN_LOGIN_".len() + 16);
+        // One the step reads itself, or a value that isn't one whole expression, gets none.
+        for written in [
+            "${{ env.TOKEN }}",
+            "${{ github.actor }}",
+            "bot",
+            "$TOKEN",
+            "a-${{ b }}",
+        ] {
+            assert_eq!(login_variable(written), None, "{written}");
+        }
+        assert!(login_variable("${{ a }}${{ b }}").is_none());
+        let error = read("${{ secrets.TOKEN_NOT_PASSED }}").unwrap_err();
+        assert!(error.contains("CIGEN_LOGIN_"), "{error}");
+        assert!(read("x-${{ secrets.TOKEN }}").is_err());
     }
 
     #[test]
