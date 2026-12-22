@@ -812,10 +812,10 @@
           }
         },
         "skip": {
-          "description": "`in_job` takes the job out of its workflow's planner (`skip: planner`), so it checks its\nown pass after it starts, as without a planner",
+          "description": "`in_job` takes the job out of its workflow's planner (`skip: planner`), so it checks its\nown pass after it starts, as without a planner. `false` says a job without `inputs` runs\non every commit on purpose: `cigen validate` then doesn't warn about it",
           "anyOf": [
             {
-              "$ref": "#/$defs/SkipMode"
+              "$ref": "#/$defs/JobSkip"
             },
             {
               "type": "null"
@@ -933,6 +933,17 @@
         }
       ]
     },
+    "JobSkip": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SkipMode"
+        },
+        {
+          "description": "`false`: the job has no `inputs` and runs on every commit on purpose",
+          "const": false
+        }
+      ]
+    },
     "JobTemplate": {
       "description": "A job template: the job settings it shares. `needs`, `matrix` and `steps` stay in each job.",
       "type": "object",
@@ -1042,8 +1053,8 @@
           }
         },
         "skip": {
-          "description": "`in_job` takes the job out of its workflow's planner",
-          "$ref": "#/$defs/SkipMode"
+          "description": "`in_job` takes the job out of its workflow's planner; `false` says a job without `inputs`\nruns on every commit on purpose",
+          "$ref": "#/$defs/JobSkip"
         },
         "toolchains": {
           "description": "The toolchains whose root lockfiles and pins the job hashes, which the job's own\nreplaces. `cigen validate` refuses a job whose steps run a toolchain the list leaves out",

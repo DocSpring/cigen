@@ -939,11 +939,22 @@ run first leaves the container running either image, so both are looked up.
   runs the job every time: set `pull_policy: build` on a service whose image only the build makes.
 - Not read: an image that a script the step runs starts. Pin it by digest.
 
-- The lookup is a manifest `HEAD` request with an anonymous token, as the OCI distribution spec describes. Docker Hub,
-  GitHub's container registry and other registries that follow the spec answer it for a public image, and Docker Hub
-  doesn't count it as a pull.
-- An image pinned by digest (`rust:latest@sha256:<64 hex digits>`) is exact and isn't looked up. Any other `@` is an
+- The lookup is a manifest `HEAD` request with a token, as the OCI distribution spec describes. Docker Hub, GitHub's
+  container registry and other registries that follow the spec answer it for a public image without a login, and
+  Docker Hub doesn't count it as a pull.
+- A private image (unreleased, on main) is looked up with the login the job pulls it with: the image's `credentials`
+  (CircleCI's `auth`), read from the environment the hash step runs in. `$NAME` and `${NAME}` are read there, and so
+  is GitHub's `${{ env.NAME }}`. `${{ secrets.NAME }}` isn't: the hash step can't see a secret the job doesn't give
+  its `env`. An image with no login of its own takes Docker's, as `docker pull` would: the registry's entry in
+  `config.json` (in `$DOCKER_CONFIG`, else `~/.docker`), or its credential helper. A login is never printed, and it
+  goes only over https (or plain http to the machine itself), never to a redirect. A registry that refuses the login,
+  or a login the hash step can't read, runs the job every time, and the warning says why.
+- An image pinned by digest alone (`rust@sha256:<64 hex digits>`) is exact and isn't looked up. Any other `@` is an
   error, and the job runs every time.
+- An image pinned by tag and digest (`rust:1.91@sha256:<64 hex digits>`) runs the digest, so the hash holds the
+  digest. Its tag is looked up too (unreleased, on main), since a pin written by hand goes stale when the tag moves.
+  If the tag now points to another digest, the hash step fails and names both. If cigen can't look the tag up (a
+  private image without a login, no network), it can't check the pin, so the job runs every time, with a warning.
 - `docker.io`, `index.docker.io` and `registry.hub.docker.com` are Docker Hub, as Docker reads them
   (`docker.io/rust` is `library/rust`).
 - Runner labels (`ubuntu-latest`) aren't images: a hosted runner's image isn't resolved. On CircleCI, a job that
@@ -954,8 +965,8 @@ run first leaves the container running either image, so both are looked up.
   route drops traffic would otherwise spend the whole timeout on it. If IPv4 can't connect, the lookup tries again over
   any address.
 - Only a `200` answer with a `Docker-Content-Digest` header gives a digest. If the lookup fails (no network, a
-  missing tag, a rate limit, or a private image, which needs credentials cigen doesn't send yet), the hash step warns
-  and the job runs every time, whatever digest a refusal names. Pin a private image by digest to let its job skip.
+  missing tag, a rate limit, or a private image without a login), the hash step warns and the job runs every time,
+  whatever digest a refusal names. Give a private image its login, or pin it by digest alone, to let its job skip.
 - An image from `${{ matrix.<key> }}` is filled in from the job's own matrix entry, never a dependent's. Any other
   expression (`${{ vars.IMAGE }}`, `${{ inputs.image }}`) names a value cigen can't see, so the job runs every time,
   with a warning.
@@ -970,7 +981,8 @@ run first leaves the container running either image, so both are looked up.
 - [`cigen replay`](/docs/replay/) can't know a tag's past digests: by default a job with one runs on every commit (see
   [which number to expect](/docs/replay/#image-tags-which-number-to-expect)).
 - `CIGEN_IMAGE_DIGESTS` points at a `file://` JSON object of reference to digest (`"*"` for any other reference) that
-  stands in for every registry. Tests use it.
+  stands in for every registry. Tests use it. It checks a tag-and-digest pin only against a digest it lists for the
+  tag itself.
 
 ## Actions by tag or branch
 
@@ -1034,7 +1046,7 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   nested `uses:` with an expression, a cycle, or anything cigen can't fetch or resolve.
 - A composite action from another repository may also download what it runs when the job runs, and the action's
   commit doesn't pin that. So cigen reads each `run:` step in `sh` or `bash` in the `action.yml` it fetched, at any
-  depth, and checks it for three kinds of download (unreleased, on main):
+  depth, and checks it for three kinds of download:
   - a download piped into a shell or an interpreter (`curl -fsSL https://example.com/install.sh | sh`), or written
     to a file the step then runs by the same name (`curl -o install.sh … && sh install.sh`, `./tool` after
     `curl -o tool …`);
@@ -1439,6 +1451,39 @@ image on CircleCI's cloud, with bash and GNU tar in it. A step checks for both a
 job on a self-hosted runner, or on a machine, macOS or Windows executor, neither hands on nor receives outputs. Nor does
 a producer with `parallelism`, or a job that reaches the producer through an approval job. `cigen generate` warns about
 each (`CIRCLECI_ARTIFACTS_HANDED_TO_NO_JOB`), and `build` runs whenever such a job runs.
+
+## Jobs without inputs
+
+A job without `inputs` has nothing to hash, so it runs on every commit. That suits a deploy or a notification, and
+it's easy to miss for a job added to a workflow whose other jobs skip. `cigen validate` warns about a job
+without `inputs` when other jobs in its workflow have them and don't set `always_run` (code `job_without_inputs` in
+`--format json`):
+
+```text
+warning: job `notify` has no `inputs`, so it runs on every commit, while the other 2 jobs in workflow `ci` skip when their inputs haven't changed. To let it skip, give it `inputs`: the files its steps read. If it should run every time (a deploy, a notification), set `skip: false` on it to say so.
+```
+
+`skip: false` says the job runs every time on purpose, and changes nothing that's generated. A
+template can set it too. On a job with `inputs` it's refused: use [`always_run: true`](/docs/jobs/#always_run) to run such a job on every
+push. The `cigen_install` job, a CircleCI approval job, a GitHub job that calls a reusable workflow, and a job that
+waits for others whatever their result (`after_all: finished`) never get the warning.
+
+```yaml
+# cigen.yml
+provider: github
+workflows:
+  ci:
+    jobs:
+      test:
+        inputs: ['src/**']
+        steps:
+          - run: ./scripts/test.sh
+      notify:
+        needs: [test]
+        skip: false
+        steps:
+          - run: ./scripts/notify.sh
+```
 
 ## Jobs that need a job without inputs
 

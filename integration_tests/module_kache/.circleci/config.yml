@@ -206,10 +206,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.13.2
+        name: Install cigen 0.13.4
         command: |
           set -eu
-          version=0.13.2
+          version=0.13.4
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
@@ -269,7 +269,7 @@ jobs:
           set -eu
           dir="${MOCKCI_TMP:-/tmp}/cigen/hashes"
           mkdir -p "$dir"
-          cigen plan --hash-dir "$dir" --job release=34dae86a8ad6b8b8@059ead91e829122f --job shared=21b51e6bfcf50c3b@a92ddda62f9d87a0 --job test=e473ca0ef546f566@fdd05991a29c5828 || echo "cigen plan failed, so every job runs"
+          cigen plan --hash-dir "$dir" --job release=070a6b51b5061cce@059ead91e829122f --job shared=53594c77beafb90d@a92ddda62f9d87a0 --job test=8de1d760f806b1dd@fdd05991a29c5828 || echo "cigen plan failed, so every job runs"
           [ -s "$dir/release" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/release"
           [ -s "$dir/shared" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/shared"
           [ -s "$dir/test" ] || echo "unplanned-$CIRCLE_BUILD_NUM" > "$dir/test"

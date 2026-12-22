@@ -40,7 +40,7 @@ fn github_pins_the_action_and_the_version_and_saves_only_on_the_save_branch() {
     };
     assert_eq!(
         setup.uses,
-        "kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029"
+        "kunobi-ninja/kache-action@66f8e9fa2c4dc1d4e3e1b2018a2cd8161ae41288"
     );
     assert_eq!(setup.with["version"], Value::from(VERSION));
     assert_eq!(

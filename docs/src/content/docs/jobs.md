@@ -64,7 +64,7 @@ workflows:
 | `run_if_flag`       | CircleCI only: run the job only when one of these [flags](/docs/configuration/#commit-flags) is set.                                                                                                                             |
 | `triggers`          | The pipelines of its workflow the job runs in, in its [`triggers:`](/docs/configuration/#a-jobs-triggers) terms. On GitHub Actions too.                                                                                          |
 | `changed_from_main` | CircleCI only: run the job only on branches that change its inputs from `main`. See [changed from main](/docs/configuration/#jobs-for-branches-that-change-something).                                                           |
-| `skip`              | `in_job` takes the job out of its workflow's [planner](/docs/skipping/#the-planner). From 0.2.1.                                                                                                                                 |
+| `skip`              | `in_job` takes the job out of its workflow's [planner](/docs/skipping/#the-planner). From 0.2.1. `false` says a job without `inputs` [runs every time on purpose](/docs/skipping/#jobs-without-inputs).                          |
 | `runner_platform`   | GitHub only: the platform of a `runs-on` cigen can't resolve. See [`image`](#image).                                                                                                                                             |
 | `github`            | Job keys passed to GitHub untouched: `timeout-minutes`, `if`, `outputs`, `strategy`, `environment`.                                                                                                                              |
 | `circleci`          | Job keys passed to CircleCI untouched: `resource_class`, `parallelism`, `parameters`.                                                                                                                                            |
@@ -234,7 +234,8 @@ The password names a secret, never holds one: `$NAME` or `${NAME}` on CircleCI (
 settings), one whole `${{ }}` expression on GitHub Actions (`${{ secrets.REGISTRY_PASSWORD }}`). The config is
 committed, and so is what cigen generates from it. `credentials` take only `username` and `password`, as a
 [service's](#services) do. A login doesn't change what the job runs, so it stays out of the job's hash: adding or
-rotating one reruns nothing. The image's digest is still looked up without it (see above).
+rotating one reruns nothing. The image's digest is looked up with it (unreleased, on main), when the hash step can read
+the password: see [moving image tags](/docs/skipping/#moving-image-tags).
 
 An image [built in the workflow](#images-built-in-the-workflow) takes a login the same way:
 `image: { built_by: build_ci, credentials: { ... } }`.
@@ -842,6 +843,9 @@ secret, `${{ secrets.NAME }}` on GitHub Actions or `$NAME` on CircleCI, never th
 
 A service a job names is part of that job's [hash](/docs/inputs/#derived-inputs), so changing its image, `command` or
 `entrypoint` reruns the job.
+
+A `.star` file can register a service with `cigen.service(name, **keys)`, so its image can come
+from a version file the project's other tools read: see [Starlark](/docs/starlark/#hashing).
 
 On GitHub, a step that restarts Docker stops a job's service containers for the rest of the job, since GitHub starts
 them before the first step and never restarts them. `cigen validate` warns about the runner-speedup action that does

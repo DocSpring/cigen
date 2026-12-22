@@ -1,10 +1,10 @@
 //! Running the entry files: each top-level `.star` file of the config, in the order cigen sends.
 //!
 //! Entries and the helpers they `load()` build config only through `cigen.job`, `cigen.command`,
-//! `cigen.template` and `cigen.workflow`. Nothing reads back what's been registered, so the order
-//! entries run in changes nothing. Recursion is bounded by the call stack, loops by a tick
-//! budget and memory by [`memory`]'s limits, all fixed numbers, so the same commit always builds
-//! the same config.
+//! `cigen.template`, `cigen.service` and `cigen.workflow`. Nothing reads back what's been
+//! registered, so the order entries run in changes nothing. Recursion is bounded by the call stack,
+//! loops by a tick budget and memory by [`memory`]'s limits, all fixed numbers, so the same commit
+//! always builds the same config.
 
 use crate::builtins::{self, Context, Registrations};
 use crate::error;

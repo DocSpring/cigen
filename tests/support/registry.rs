@@ -1,6 +1,8 @@
 //! A fake container registry on `127.0.0.1`, as the OCI distribution spec has one answer a
 //! manifest HEAD: a `401` with a Bearer challenge, an anonymous token, then the tag's digest in
 //! `Docker-Content-Digest`. A test moves the tag by setting a new digest, or stops the registry.
+//! A private registry ([`FakeRegistry::require_login`]) gives a token only for its login, or
+//! asks for the login itself with a Basic challenge ([`FakeRegistry::basic_only`]).
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -20,6 +22,13 @@ struct State {
     answer: Answer,
     /// The `Accept` header of each manifest HEAD.
     accepts: Vec<String>,
+    /// The `Authorization: Basic` value it takes, when it's private.
+    login: Option<String>,
+    /// It asks for the login on the manifest HEAD (`WWW-Authenticate: Basic`), with no token
+    /// service.
+    basic: bool,
+    /// The Bearer challenge's realm, when it isn't this registry's own `/token`.
+    realm: Option<String>,
 }
 
 /// How the registry answers an authorized manifest HEAD.
@@ -64,6 +73,9 @@ impl FakeRegistry {
             heads: 0,
             answer: Answer::Digest,
             accepts: Vec::new(),
+            login: None,
+            basic: false,
+            realm: None,
         }));
         let shared = state.clone();
         let realm = format!("http://{host}/token");
@@ -76,6 +88,7 @@ impl FakeRegistry {
                     continue;
                 }
                 let mut authorized = false;
+                let mut basic = None;
                 let mut accept = String::new();
                 loop {
                     let mut line = String::new();
@@ -89,12 +102,20 @@ impl FakeRegistry {
                     if let Some(value) = lower.strip_prefix("accept:") {
                         accept = value.trim().to_string();
                     }
+                    if lower.starts_with("authorization: basic ") {
+                        basic = Some(line["authorization: basic ".len()..].trim().to_string());
+                    }
                 }
                 let mut state = shared.lock().unwrap();
+                let logged_in = state.login.is_some() && basic == state.login;
+                if state.basic && logged_in {
+                    authorized = true;
+                }
                 let response = if !state.up {
                     "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                         .to_string()
-                } else if request_line.starts_with("GET /token") && state.answer == Answer::NoToken
+                } else if request_line.starts_with("GET /token")
+                    && (state.answer == Answer::NoToken || (state.login.is_some() && !logged_in))
                 {
                     "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                         .to_string()
@@ -104,6 +125,8 @@ impl FakeRegistry {
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                         body.len()
                     )
+                } else if request_line.starts_with("HEAD /v2/") && !authorized && state.basic {
+                    "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"fake\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
                 } else if request_line.starts_with("HEAD /v2/") && !authorized {
                     let scope = request_line
                         .split_whitespace()
@@ -112,6 +135,7 @@ impl FakeRegistry {
                         .and_then(|path| path.split("/manifests/").next())
                         .unwrap_or_default()
                         .to_string();
+                    let realm = state.realm.clone().unwrap_or_else(|| realm.clone());
                     format!(
                         "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Bearer realm=\"{realm}\",service=\"fake\",scope=\"repository:{scope}:pull\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                     )
@@ -154,6 +178,63 @@ impl FakeRegistry {
     /// The `Accept` header of each manifest HEAD so far.
     pub fn accepts(&self) -> Vec<String> {
         self.state.lock().unwrap().accepts.clone()
+    }
+
+    /// Makes the registry private: its token service gives a token only to `username` and
+    /// `password`, sent as HTTP Basic.
+    pub fn require_login(&self, username: &str, password: &str) {
+        use base64::Engine;
+        let login =
+            base64::engine::general_purpose::STANDARD.encode(format!("{username}:{password}"));
+        self.state.lock().unwrap().login = Some(login);
+    }
+
+    /// Makes the registry ask for its login on the manifest HEAD itself (`WWW-Authenticate:
+    /// Basic`), as some private registries do, instead of through a token service.
+    pub fn basic_only(&self) {
+        self.state.lock().unwrap().basic = true;
+    }
+
+    /// Moves the token service to plain `http` on this machine's own non-loopback address, where it
+    /// gives a token to anyone. The requests it gets, each as its header lines, are returned;
+    /// `None` when this machine has no such address.
+    pub fn realm_over_the_network(&self) -> Option<Arc<Mutex<Vec<String>>>> {
+        let probe = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+        // No packet is sent: connecting a UDP socket only picks the route's local address.
+        probe.connect("192.0.2.1:9").ok()?;
+        let ip = probe.local_addr().ok()?.ip();
+        if ip.is_loopback() || ip.is_unspecified() {
+            return None;
+        }
+        let listener = TcpListener::bind((ip, 0)).ok()?;
+        let address = listener.local_addr().ok()?;
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let recorded = seen.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request = String::new();
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
+                        break;
+                    }
+                    request.push_str(&line);
+                }
+                recorded.lock().unwrap().push(request);
+                let body = format!("{{\"token\":\"{TOKEN}\"}}");
+                let _ = stream.write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                );
+            }
+        });
+        self.state.lock().unwrap().realm = Some(format!("http://{address}/token"));
+        Some(seen)
     }
 
     /// Makes every request fail (`503`), as a registry that's down.

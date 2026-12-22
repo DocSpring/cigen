@@ -184,8 +184,11 @@ impl Parser<'_> {
             return Err((Why::QuotedMove, at));
         }
         let command = &words[first];
-        // A command word that expands names a program cigen can't see, in a pipe or not.
-        if !command.literal {
+        // A command word that expands names a program cigen can't see, in a pipe or not. A
+        // quoted path (`"./tools/x.sh"`) is the same path unquoted (#665); a quoted name without
+        // a `/` (`"fi"`, `"cd"`) stays refused.
+        let quoted_path = command.only_quoted && command.text.contains('/');
+        if !command.literal && !quoted_path {
             return Err((Why::CommandWord, at));
         }
         let name = if self.windows {

@@ -634,10 +634,10 @@
           }
         },
         "skip": {
-          "description": "`in_job` takes the job out of its workflow's planner (`skip: planner`), so it checks its\nown pass after it starts, as without a planner",
+          "description": "`in_job` takes the job out of its workflow's planner (`skip: planner`), so it checks its\nown pass after it starts, as without a planner. `false` says a job without `inputs` runs\non every commit on purpose: `cigen validate` then doesn't warn about it",
           "anyOf": [
             {
-              "$ref": "#/$defs/SkipMode"
+              "$ref": "#/$defs/JobSkip"
             },
             {
               "type": "null"
@@ -752,6 +752,17 @@
               "$ref": "#/$defs/MatrixScalar"
             }
           }
+        }
+      ]
+    },
+    "JobSkip": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SkipMode"
+        },
+        {
+          "description": "`false`: the job has no `inputs` and runs on every commit on purpose",
+          "const": false
         }
       ]
     },

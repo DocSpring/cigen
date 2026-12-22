@@ -374,7 +374,7 @@ On top of the job's `inputs`, a job's hash covers:
   `$HOME/` or `/home/circleci/`. A path inside a submodule (`sh tools/check.sh`, with `tools` a submodule) counts the
   submodule's pin, whether it's checked out or not, and so does a local action that is a submodule (`uses: ./tools`) or
   sits inside one.
-- **Folders a step gives a script** (unreleased, on main). A project script the step runs may read or run any file in
+- **Folders a step gives a script**. A project script the step runs may read or run any file in
   a folder it's given (`tools/check.sh tools`, `sh tools/check.sh tools`), so every tracked file in that folder is an
   input: adding `tools/x.sh` reruns the job. An option's value counts too (`--dir tools`, `--dir=tools`), and the
   project root (`.`, `./`, `"$GITHUB_WORKSPACE"`) makes every file an input. Only a plain word given to a project file
@@ -752,7 +752,7 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   the makefile and every makefile it includes (`sh $(CURDIR)/scripts/env.sh`). Ruby's `__dir__` in a Rakefile or a
   `.rake` file is the file's own directory
   (`"#{__dir__}/scripts/env.sh"`, `File.join(__dir__, "scripts", "env.sh")`, `File.expand_path("scripts/env.sh",
-__dir__)`). cigen follows the script either one names (unreleased, on main). A
+__dir__)`). cigen follows the script either one names. A
   local action's steps are read in order, nested local actions included: one that writes such a line, or prints
   `::add-path::`, changes the job's later steps, and a step of the action after it makes cigen refuse the action's step. A nested script's names and task runners are looked up where the step runs it too
   (`cd sub && sh ../tools/a.sh`, where `a.sh` runs `make` or `./b.sh`, reads `sub/Makefile` and `sub/b.sh`), and so are
@@ -820,7 +820,7 @@ __dir__)`). cigen follows the script either one names (unreleased, on main). A
   `RUSTFLAGS=@args` aren't. Any other variable a program can read (in `env:`, `$GITHUB_ENV`, `export`, `env`, or set for
   one command) may not name a script, module or library that may be in the checkout (`SCRIPT=tools/check.sh`,
   `X=$W/x.js`); a directory there (`BUNDLE_PATH=$PWD/vendor/bundle`) is fine. A file whose extension is a value cigen
-  can't see (`SCRIPT=tools/a.${{ vars.EXT }}`, `deploy.$EXT`) counts as one (unreleased, on main). A version
+  can't see (`SCRIPT=tools/a.${{ vars.EXT }}`, `deploy.$EXT`) counts as one. A version
   (`1.0.${{ github.run_number }}`) or a directory (`dist/${{ matrix.os }}`) doesn't. A step that sets `$GITHUB_WORKSPACE`,
   `$RUNNER_TEMP` or GitHub's output files is refused. Writes are an allow-list too: a write may be to `$GITHUB_OUTPUT`
   and its kin (quoted or not), a device (`/dev/null`, `/dev/stdout`, `/dev/stderr`, `/dev/tty`, `/dev/fd/N`), or a log
@@ -933,7 +933,7 @@ __dir__)`). cigen follows the script either one names (unreleased, on main). A
   `cd $HOME` or a bare `cd`) or to an absolute path that isn't a temporary directory (`cd /etc`, `cd /tmp/../etc`), or in a
   `working-directory` or `defaults.run.working-directory` outside the project (`..`, `${{ runner.workspace }}`). A
   `cd` to a variable cigen can't see (`cd "$RUNNER_TOOL_CACHE"`) counts as leaving the project, and so does a later
-  `cd` out of a temporary directory (`cd /tmp && cd .. && curl -o x URL`) (unreleased, on main). A
+  `cd` out of a temporary directory (`cd /tmp && cd .. && curl -o x URL`). A
   package runner that fetches a package at whatever version the registry has makes the job always run too: `pnpm dlx`, `pnpx`, `yarn dlx`, `uvx`, `uv tool run` and `pipx run` of a package without
   an exact version (`create-vite@5.5.2`, `ruff==0.6.9` and `ruff@0.6.9` are exact; `@latest`, `^1` and a bare name
   aren't), a `uv run --with` of one, and `npx`, `npm exec`, `npm x`, `bunx` and `bun x` of one that
@@ -1070,13 +1070,23 @@ __dir__)`). cigen follows the script either one names (unreleased, on main). A
   holding one, wherever it stands, a template whose value cigen doesn't know (on CircleCI it's pasted in as text, so
   even `echo << pipeline.parameters.x >>` could hold `; cd tools`), an expression in single quotes (GitHub puts it in
   before the shell runs, quotes or not), `~+`, `~-` or `~name`, a move in a pipeline, a command word that expands
-  (`$GO tools`, `${{ matrix.cmd }}`, a glob), any other expression, a backslash escape outside quotes, any other write
+  (`$GO tools`, `${{ matrix.cmd }}`, a glob) or a quoted one without a `/` (`"cd"`), any other expression, a backslash escape outside quotes, any other write
   to either file, and the commands that change how later ones run or run other code (`eval`, `source`, `.`, `alias`,
-  `trap`, `shopt`, `mapfile`, `readarray`, `exec`, `command`, `builtin`, `kill`, `let`, `fc`, `history`, `enable`). On
+  `trap`, `shopt`, `mapfile`, `readarray`, `exec`, `command`, `builtin`, `kill`, `let`, `fc`, `history`, `enable`). A
+  quoted path as the program (`"./tools/x.sh"`, `"${{ github.action_path }}/x.sh"`) is read as the same path unquoted. On
   top of the grammar, a raw-text check for anything that could change directory (`cd` split by quotes, `$'…'`,
   `/dev/stdin`, `env -C`, `make -C`, `git -C`, `pnpm -C`, `docker run -w`) can only refuse a step the grammar would
   place, never place one it refuses. A PowerShell or cmd script is placed only when it is one plain command with literal
-  words, and single quotes holding `$`, `\` or a backtick, or a backslash in double quotes, are refused there. A
+  words, and single quotes holding `$`, `\` or a backtick, or a backslash in double quotes, are refused there.
+  `actions/github-script`'s `script` is JavaScript, so it isn't read as shell. Every name a
+  script uses, other than a member (`a.b`) or a key (`{ body: 'hi' }`), must be a keyword, a name the script declares,
+  or one of `github`, `context`, `core`, `JSON`, `Math`, `String`, `Number`, `Boolean`, `Array`, `Date`, `console`,
+  `Promise`, `Set`, `Map`, `parseInt`, `parseFloat`, `encodeURIComponent`, `decodeURIComponent` and `isNaN`.
+  `Object`, `Reflect`, `Proxy`, `Symbol`, `this`, `globalThis` and `fetch` are refused on purpose, and so is a script
+  that declares one of Node's globals. A computed member or key must be a digit (`commits[0]`; `payload['head']`,
+  `names[i]` and `{ [key]: 1 }` are refused). As a second guard, a script is refused when it holds text such as
+  `require`, `import`, `process`, `constructor`, `__`, `fs`, `exec`, `exportVariable` or `addPath` anywhere, comments
+  and strings included. An expression outside a string literal is refused too, since its value may add code. A
   `shell:` other than bash or sh with their usual options, or pwsh, powershell or cmd alone, makes cigen refuse the
   step, and so do `BASH_ENV`, `ENV`, `CDPATH`, `HOME`, `OLDPWD` or `PWD` set in an `env:` block or in a script. So does
   a directory cigen can't place: a variable or an expression (`${{ inputs.dir }}`, `cd "$APP_DIR"`,

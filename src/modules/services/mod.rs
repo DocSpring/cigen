@@ -269,7 +269,7 @@ impl Module for Services {
     }
 
     /// Each service's image, resolved to the digest its tag points to, so a job reruns when
-    /// `postgres:17` moves to a new image.
+    /// `postgres:17` moves to a new image. The lookup uses the service's `credentials`.
     fn floating(
         &self,
         _root: &Path,
@@ -278,7 +278,16 @@ impl Module for Services {
         Ok(self
             .services
             .iter()
-            .map(|service| crate::hashing::floating::FloatingPin::image(service.image.clone()))
+            .map(|service| {
+                let login = service.credentials.as_ref().map(|login| {
+                    crate::hashing::floating::WrittenLogin {
+                        username: login.username.clone(),
+                        password: login.password.clone(),
+                    }
+                });
+                crate::hashing::floating::FloatingPin::image(service.image.clone())
+                    .with_login(login)
+            })
             .collect())
     }
 

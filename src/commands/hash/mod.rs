@@ -55,6 +55,12 @@ pub fn hash_command(args: HashArgs) -> Result<()> {
                 })
             })
         })?;
+        // A pin whose tag moved off it fails the hash: the job would run an image other than
+        // the one its tag names (#952).
+        let stale = cigen::hashing::floating::take_stale_pins();
+        if !stale.is_empty() {
+            bail!("{}", stale.join("\n"));
+        }
         let job_hash = stand_in::with_skip_actions(job_hash, args.skip_actions.as_deref())?;
         if let Some(how) = args.export_env {
             export_env::export(how, &job_hash.command_env)?;
