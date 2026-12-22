@@ -35,14 +35,19 @@ pub fn nothing_planned(
         {
             continue;
         }
-        let planning = workflow_planning(&jobs, install_job(&jobs, install)?)?;
+        let install_id = install_job(&jobs, install)?;
+        let planning = workflow_planning(&jobs, install_id)?;
         if planning.reasons.values().any(Option::is_none) {
             continue;
         }
         let reasons: Vec<String> = planning
             .reasons
             .iter()
-            .filter_map(|(id, reason)| Some(format!("\n  - `{id}`: {}", (*reason)?)))
+            .filter_map(|(id, reason)| {
+                let job = jobs.iter().find(|job| &job.id == id)?;
+                let reason = super::reason_text((*reason)?, job, &jobs, install_id);
+                Some(format!("\n  - `{id}`: {reason}"))
+            })
             .collect();
         warnings.push(format!(
             "workflow `{name}` has `skip: planner`, but the planner can plan none of its jobs, so it gets no planner and every job runs every time:{}",
