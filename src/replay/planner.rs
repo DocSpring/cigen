@@ -13,11 +13,11 @@
 //! nothing changes.
 
 use super::commit::Pending;
+use super::hasher::Generated;
 use super::model::Outcome;
-use crate::planning::local::{Verdict, github_workflows, plan_workflow};
+use crate::planning::local::{Verdict, plan_workflow};
 use crate::schema::{CigenConfig, SkipMode};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 /// What the planner's rule changed at one commit, by run name.
 #[derive(Default)]
@@ -35,7 +35,7 @@ pub(super) struct Closure {
 /// generating it would fail too. A config without one is left as it is.
 pub(super) fn run_needs(
     config: &CigenConfig,
-    root: &Path,
+    generated: &Generated,
     runs: &mut [Pending],
     closure: &mut Closure,
 ) -> Result<(), String> {
@@ -48,8 +48,7 @@ pub(super) fn run_needs(
     if !config.workflows.keys().any(|name| planned(name)) {
         return Ok(());
     }
-    let workflows =
-        github_workflows(config, "cigen.yml", root).map_err(|error| format!("{error:#}"))?;
+    let workflows = generated.as_ref().map_err(Clone::clone)?;
     let ran: BTreeSet<&str> = runs
         .iter()
         .filter(|run| !matches!(run.outcome, Ok(Outcome::Skipped)))
@@ -57,7 +56,7 @@ pub(super) fn run_needs(
         .collect();
     let mut runs_now: BTreeSet<String> = BTreeSet::new();
     let mut unread: Option<String> = None;
-    for (name, jobs) in &workflows {
+    for (name, jobs) in workflows {
         let plan = match plan_workflow(
             name,
             jobs,

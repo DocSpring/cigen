@@ -37,8 +37,7 @@ pub(super) fn check(channels: &ReplayChannels) -> Result<()> {
 }
 
 /// The note for the channels the replay met, if any.
-pub(super) fn note(resolve: bool, channels: &ReplayChannels) -> Option<String> {
-    let seen = channels.seen();
+pub(super) fn note(resolve: bool, seen: &[String]) -> Option<String> {
     if seen.is_empty() {
         return None;
     }

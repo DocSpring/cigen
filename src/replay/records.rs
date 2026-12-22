@@ -7,22 +7,22 @@
 //! 51). Without this, replay would count those downloaders' next runs as skips (#285).
 
 use super::commit::Pending;
+use super::hasher::Generated;
 use super::model::{Outcome, PassStore};
-use crate::planning::local::{github_workflows, plan_workflow};
+use crate::planning::local::plan_workflow;
 use crate::planning::producers::records_when;
 use crate::schema::{CigenConfig, SkipMode};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 /// Records the pass of each run in `runs` that ran and may record, at `time`.
 pub(super) fn record(
     config: &CigenConfig,
-    root: &Path,
+    generated: &Generated,
     runs: &[Pending],
     store: &mut PassStore,
     time: i64,
 ) {
-    let held = held_back(config, root, runs);
+    let held = held_back(config, generated, runs);
     for run in runs {
         let Some(hash) = &run.hash else { continue };
         if run.outcome == Ok(Outcome::Ran) && !held.contains(&run.name) {
@@ -34,9 +34,9 @@ pub(super) fn record(
 /// The runs, by name, that ran but don't record. When cigen can't build a config's GitHub
 /// jobs, every run records, as before replay modelled downloaders; a `skip: planner` workflow
 /// the planner can't read records nothing (`super::planner` counts its runs as ran).
-fn held_back(config: &CigenConfig, root: &Path, runs: &[Pending]) -> BTreeSet<String> {
+fn held_back(config: &CigenConfig, generated: &Generated, runs: &[Pending]) -> BTreeSet<String> {
     let mut held = BTreeSet::new();
-    let Ok(workflows) = github_workflows(config, "cigen.yml", root) else {
+    let Ok(workflows) = generated else {
         return held;
     };
     let ran: BTreeSet<&str> = runs
@@ -45,7 +45,7 @@ fn held_back(config: &CigenConfig, root: &Path, runs: &[Pending]) -> BTreeSet<St
         .map(|run| run.name.as_str())
         .collect();
     let names: BTreeSet<&str> = runs.iter().map(|run| run.name.as_str()).collect();
-    for (name, jobs) in &workflows {
+    for (name, jobs) in workflows {
         // Replay names an instance of a cigen `matrix:` job by its generated name, and any other
         // job by its config id (`build/b`, `pre/setup`).
         let name_of = |id: &str| -> String {

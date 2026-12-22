@@ -377,7 +377,13 @@ What the code does today, checked against the code in December 2026. Where cigen
   listed with the commit. It assumes every run passed and one push per commit, models no pull requests, and its notes
   say which way each assumption moves the number. Progress goes to stderr every 10 commits or 30 s, with the time left
   at the pace so far, and `--records` writes each commit's `CommitResult` as a JSON line, flushed as it finishes
-  (`src/replay/progress.rs`). Ctrl-C or SIGTERM stops it between commits and removes the worktree; it still reports the
+  (`src/replay/progress.rs`). On GitHub it runs in two passes (#885, as CircleCI's does since #884): workers, one
+  worktree each and as many as the cores, check commits out and keep each one's config, every run's hash
+  (`src/replay/hasher.rs`, `Hasher::Live`, through the same `commit::runs` walk the decisions use) and the GitHub
+  jobs it generates; this thread decides each commit in order as its hashes arrive (`src/replay/github.rs`,
+  `Hasher::Kept`), so the planner and the records read the kept jobs, not a checkout. Workers run at most four
+  commits each ahead of the decisions, so memory holds only a few commits' jobs (`tests/replay_parallel.rs`).
+  Ctrl-C or SIGTERM stops it between commits and removes the worktrees; it still reports the
   commits it finished, with `interrupted`, and exits 130. A worktree left by a killed replay is removed when the next one
   starts. Each commit is loaded and hashed inside a `pathspec::Snapshot` (`src/pathspec/snapshot.rs`, opened after its
   checkout and dropped before the next), which reuses git's listings (`git ls-files` for a pattern, the submodule pins)
