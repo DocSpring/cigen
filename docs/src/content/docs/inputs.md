@@ -1511,7 +1511,7 @@ What holds for a trusted step:
   replaces a command (`docker() { ...; }`), so the step's own words no longer say what it reads. Only a `.` in
   command position sources a script: a `.` given to another command (`docker build -t "app:${TAG}" .`) is an
   argument.
-- A step that sources only scripts cigen reads in full reads as if it didn't source them (unreleased, on main), and each
+- A step that sources only scripts cigen reads in full reads as if it didn't source them, and each
   script is an input of the job. A file of version pins is the usual case:
 
   ```sh
@@ -1614,7 +1614,7 @@ then the project's), and the default is `true`.
 Setting aside is for text cigen can't read. A step cigen reads and knows runs a file it never saw makes the job run
 every time even then, and `cigen validate` (`job_never_skips`) and `cigen explain` name the file: one an earlier step
 or the same one wrote (`curl -o tools/dl.sh …`, then `sh tools/dl.sh`, or `apt-get -c` on a settings file it wrote), a
-build file the job wrote that a build tool reads without being told, as in `shuf a -o Makefile; make` (unreleased, on main), a
+build file the job wrote that a build tool reads without being told, as in `shuf a -o Makefile; make`, a
 path through a symbolic link the job made (`sh lnk/run.sh`), a script in a temporary directory (`sh /tmp/a.sh`), what
 a pipe hands a shell (`curl … | sh`), and a local action whose steps run a file an earlier step wrote. Commit the
 script or build file and run it from the project, or trust the step if what it runs is covered by the job's inputs.
