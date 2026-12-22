@@ -58,10 +58,14 @@ pub(crate) fn when_placed_args(context: &CircleciContext) -> String {
 }
 
 /// Runs the project's command to place jobs, before the jobs are hashed. With `force_default`
-/// set, or a command that fails, every job runs in its default form.
+/// set, or a command that fails, every job runs in its default form, but for each `when_placed`
+/// job's `forced` form (#964), which runs in a forced pipeline alone: no command places a job
+/// under it.
 pub(crate) fn place_step(context: &CircleciContext) -> Value {
     let schema = &context.schema;
-    let forms: String = forms(context)
+    let forced = cigen::config::placements::FORCED;
+    let placeable: String = forms(context)
+        .filter(|form| form.placement != forced)
         .map(|form| {
             format!(
                 " --form {}",
@@ -70,19 +74,27 @@ pub(crate) fn place_step(context: &CircleciContext) -> Value {
         })
         .collect();
     let place = format!(
-        "cigen plan --circleci-place {PLACED} --place-command {}{forms} \\\n    || {{ echo \"WARNING: cigen plan couldn't place jobs, so every job runs in its default form\"; : > {PLACED}; }}",
+        "cigen plan --circleci-place {PLACED} --place-command {}{placeable} \\\n    || {{ echo \"WARNING: cigen plan couldn't place jobs, so every job runs in its default form\"; : > {PLACED}; }}",
         shell_quote(&literal(&schema.placement_command))
     );
     let command = if schema.placement_force_default.is_empty() {
         format!("set -eu\nmkdir -p \"${{MOCKCI_TMP:-/tmp}}/cigen\"\n{place}\n")
     } else {
         let parameter = &schema.placement_force_default;
+        let lines: String = (forms(context).filter(|form| form.placement == forced))
+            .map(|form| format!("{}={forced}\\n", form.id))
+            .collect();
+        let write = if lines.is_empty() {
+            format!(": > {PLACED}")
+        } else {
+            format!("printf '{lines}' > {PLACED}")
+        };
         format!(
             "set -eu
 mkdir -p \"${{MOCKCI_TMP:-/tmp}}/cigen\"
 if [ \"<< pipeline.parameters.{parameter} >>\" = \"true\" ]; then
   echo \"{parameter} is set, so every job runs in its default form\"
-  : > {PLACED}
+  {write}
 else
   {place}
 fi

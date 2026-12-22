@@ -2,6 +2,28 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.6
+
+### Upgrading
+
+- With `strict_inputs: false`, a job whose build tool reads a build file the job wrote (`shuf a -o Makefile; make`,
+  `echo … > Cargo.toml` then `cargo build`) now runs every time, as a job that runs a script it wrote does. Such a step
+  was set aside before, so the job could skip. Commit the build file, or trust the step if what it writes is covered by
+  the job's inputs.
+
+### Skipping
+
+- A step that sources a script of version pins (`source scripts/versions.sh`) no longer hashes every file in the project
+  (#904). When every line of the script is a comment or `export NAME=value` with a plain value, cigen reads the step as
+  if it didn't source it, and the script becomes an input of the job. Any other script still hashes every file, as
+  since #903.
+
+### CircleCI
+
+- A `when_placed` job may have a `forced` form, which runs in a pipeline started with `force_default` under the job's
+  own name (#964). A watcher that starts the pipeline again with `force_default` and cancels its own job no longer
+  leaves that job's failed check red on the commit: the forced form's check replaces it.
+
 ## 0.13.5
 
 ### Upgrading

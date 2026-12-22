@@ -257,6 +257,10 @@ pub fn when_placed(
 ) -> BTreeSet<String> {
     let mut left_out = BTreeSet::new();
     for (job, placements) in waiting {
+        // In its `forced` form (#964), which runs in the job's place in a forced pipeline.
+        if chosen.contains_key(job) {
+            continue;
+        }
         let placed: Vec<&str> = (chosen.iter())
             .filter(|(_, placement)| placements.contains(*placement))
             .map(|(placed, _)| placed.as_str())

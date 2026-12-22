@@ -29,12 +29,12 @@ jobs:
       run: |
         cd "$GITHUB_WORKSPACE" || exit 1
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        ee5815cf705aa435af2a9979a7d5f3521256aa9809dc72981d8817941dcbc98c  .github/cigen/install.sh
+        719f0045ba9cf4757738f7ae04f007130dcca46477a0077f4fc5f03f198359c1  .github/cigen/install.sh
         E
       shell: bash
-    - name: Install cigen 0.13.5
+    - name: Install cigen 0.13.6
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.13.5
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.13.6
       shell: bash
     - name: Hash the planned jobs
       id: hashes
@@ -98,9 +98,9 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.13.5
+    - name: Install cigen 0.13.6
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.13.5
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.13.6
       shell: bash
     - name: Compute source hash
       id: compute_hash
@@ -145,9 +145,9 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.13.5
+    - name: Install cigen 0.13.6
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.13.5
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.13.6
       shell: bash
     - name: Compute source hash
       id: compute_hash
@@ -195,16 +195,16 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        d669b8e4048bb9f68e6aaf86b1a74dd8fd0af939543fb7db74de2ab03aea8956  .github/cigen/skip-start/action.yml
+        ea58502719f83ee51505533f60f15629c69eebaf04d3e247434ae023a1794b35  .github/cigen/skip-start/action.yml
         E
       shell: bash
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: lint
-        digest: fcded741f0ac1c3349aa3f6434188a8b651e36592764f8efd64d2c86027ec733
+        digest: e712a911a4e679c7c1b6f1c065d42826b3a1631874300c2b05ae44879e9a5b1c
         hash-args: --job lint --base-dir . --definition-digest 1f2d3ca14d47b3d9
-        cigen-version: 0.13.5
+        cigen-version: 0.13.6
     - run: ./src/lint.sh
       if: steps.cigen.outputs.run != 'false'
     - if: success() && steps.cigen.outputs.run != 'false'
@@ -230,10 +230,10 @@ jobs:
         echo "## Skipping was off" >> "$GITHUB_STEP_SUMMARY"
         echo "cigen_plan made no plan for this run (it failed, was cancelled, timed out or didn't run), so skipping was off and the plan skipped no job. This check still judges the jobs' own results. Look at the cigen_plan job to get skipping back." >> "$GITHUB_STEP_SUMMARY"
       shell: bash
-    - name: Install cigen 0.13.5
+    - name: Install cigen 0.13.6
       run: |
         set -eu
-        version=0.13.5
+        version=0.13.6
         base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
         system=$(uname -s)
         case "$system" in
