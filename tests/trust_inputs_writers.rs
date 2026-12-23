@@ -37,7 +37,9 @@ fn repo(config: &str) -> FixtureRepo {
         .write("src/lib.rs", "pub fn one() {}\n")
         .write(
             "tools/setenv.sh",
-            "echo \"COLOUR=blue\" >> \"$GITHUB_ENV\"\n",
+            // A write cigen can't read: a plain `echo` line would be read as the step's own
+            // (#586).
+            "cat tools/colour.env >> \"$GITHUB_ENV\"\n",
         )
         .write("tools/run_me.sh", "echo garden\n")
         .write(

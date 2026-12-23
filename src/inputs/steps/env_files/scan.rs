@@ -19,6 +19,10 @@ const RUNNER_KEY: &str = "\0runner:";
 /// the same file run (#780, #793).
 const MENTION_KEY: &str = "\0mention:";
 
+/// What the file a step names is held under when its own writes read as the step's (#586):
+/// searched for the files it leads to, apart from the same file searched whole.
+const OWN_KEY: &str = "\0own:";
+
 /// Whether `relative` is a Markdown file, by its extension alone (#780).
 pub(super) fn markdown(relative: &str) -> bool {
     let name = relative.rsplit('/').next().unwrap_or(relative);
@@ -57,6 +61,12 @@ pub(super) struct Scan<'r> {
     /// Files the step's own script only reads (#775): not followed from its text, though one a
     /// file it runs reaches still is.
     only_read: BTreeSet<String>,
+    /// The file the step names that the next [`Scan::reached`] reads with its own writes as
+    /// the step's (#586, `script_writes_read`): its mentions don't count, though what it leads
+    /// to still does. A file reached through it is searched whole.
+    own_next: Option<String>,
+    /// Whether a file's writes were read as the step's.
+    pub read_own: bool,
     /// How the last search that found a write got there: each file it went through, the last
     /// with why it counts (#658).
     trail: Vec<String>,
@@ -82,6 +92,8 @@ impl<'r> Scan<'r> {
                 .unwrap_or_default(),
             moved: BTreeSet::new(),
             only_read: BTreeSet::new(),
+            own_next: None,
+            read_own: false,
             trail: Vec::new(),
         }
     }
@@ -126,7 +138,28 @@ impl<'r> Scan<'r> {
     /// Whether the project file `relative` writes an environment file (`writes`), isn't text,
     /// or reaches one that does.
     pub fn file(&mut self, relative: &str) -> bool {
-        self.until_settled(|scan| scan.reached(relative, true, false, false))
+        self.until_settled(|scan| scan.reached_named(relative, true, false))
+    }
+
+    /// Whether `relative` is a text file whose mentions of an environment file are each a line
+    /// a step could write itself (#586).
+    fn own_writes(&self, relative: &str) -> bool {
+        !self.in_submodule(relative)
+            && crate::tree::read_to_string(self.root, Path::new(relative))
+                .ok()
+                .flatten()
+                .is_some_and(|text| {
+                    writes(&text) && crate::inputs::paths::script_writes_read(&text)
+                })
+    }
+
+    /// [`Scan::reached`] for a file the step itself names and runs or sources: one whose own
+    /// writes a step could make counts by what it leads to (#586).
+    fn reached_named(&mut self, relative: &str, named: bool, mentioned: bool) -> bool {
+        if !mentioned && self.own_writes(relative) {
+            self.own_next = Some(relative.to_string());
+        }
+        self.reached(relative, named, false, mentioned)
     }
 
     /// [`Scan::file`] for a file the step names (`named`) or one reached through another. A
@@ -151,7 +184,9 @@ impl<'r> Scan<'r> {
         through_runner: bool,
         mentioned: bool,
     ) -> bool {
+        let own = self.own_next.take().as_deref() == Some(relative);
         let key = match (through_runner, mentioned) {
+            _ if own => format!("{OWN_KEY}{relative}"),
             (_, true) => format!("{MENTION_KEY}{relative}"),
             (true, false) => format!("{RUNNER_KEY}{relative}"),
             (false, false) => relative.to_string(),
@@ -159,7 +194,7 @@ impl<'r> Scan<'r> {
         if !self.seen.insert(key.clone()) {
             return false;
         }
-        let facts = self.facts(relative);
+        let facts = self.facts(relative, own);
         self.moved.extend(facts.dirs.iter().cloned());
         let path = shown(relative).to_string();
         let mut leaf = |why: &str| {
@@ -175,6 +210,7 @@ impl<'r> Scan<'r> {
         if let Some(found) = cache::known(self.root, &self.context, &key) {
             return found && leaf("leads to one");
         }
+        self.read_own |= own;
         let found = (facts.writes
             && leaf(if facts.unread {
                 "cigen can't read"
@@ -203,13 +239,19 @@ impl<'r> Scan<'r> {
     }
 
     /// What `relative` says itself (read once per snapshot and set of step directories): each
-    /// way its bytes read as text (`views`) searched and its names gathered.
-    fn facts(&self, file: &str) -> Arc<Facts> {
+    /// way its bytes read as text (`views`) searched and its names gathered. With `own`, its
+    /// mentions of an environment file are the step's own writes (#586): its names are
+    /// gathered all the same, under a key of their own.
+    fn facts(&self, file: &str, own: bool) -> Arc<Facts> {
         // A `package.json` read for the scripts a command runs (`npm.rs`, #816).
         let (relative, selected) = super::npm::split(file);
         // A makefile read by a `make` that runs in a known directory (`runners.rs`).
         let (relative, curdir) = split_curdir(relative);
-        cache::facts(self.root, &self.context, file, || {
+        let key = match own {
+            true => format!("{OWN_KEY}{file}"),
+            false => file.to_string(),
+        };
+        cache::facts(self.root, &self.context, &key, || {
             if self.in_submodule(relative) {
                 return Facts {
                     writes: true,
@@ -248,7 +290,7 @@ impl<'r> Scan<'r> {
                 writes: true,
                 ..Facts::default()
             };
-            if views.iter().any(|text| writes(text)) {
+            if !own && views.iter().any(|text| writes(text)) {
                 return refused;
             }
             let (mut next, mut mentioned, mut runner_next, mut dirs) = (
@@ -343,7 +385,10 @@ impl<'r> Scan<'r> {
                 true
             }) || (next.iter()).any(|file| {
                 let mentioned = markdown(file) && !run.contains(file);
-                scan.reached(file, false, false, mentioned)
+                match nested {
+                    false => scan.reached_named(file, false, mentioned),
+                    true => scan.reached(file, false, false, mentioned),
+                }
             }) || (runners.iter()).any(|file| scan.reached(file, false, true, false))
         })
     }
