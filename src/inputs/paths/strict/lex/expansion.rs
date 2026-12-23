@@ -33,6 +33,23 @@ pub(in crate::inputs::paths::strict) fn token_expression(name: &str) -> bool {
         .any(|token| name.eq_ignore_ascii_case(token))
 }
 
+/// The class of `%%[!CLASS]*}` at the start of `after_name`, the text after a `${NAME`, when
+/// CLASS is a set of `0-9`, `A-Z`, `a-z`, `.`, `_` and `:`, with a `-` last: such a trim
+/// removes everything from the first character outside the class, so what it leaves holds no
+/// line break, `=`, `/`, quote or space (#586). A POSIX class (`[:digit:]`) depends on the locale.
+pub(in crate::inputs::paths::strict) fn trimmed_class(after_name: &str) -> Option<&str> {
+    let rest = after_name.strip_prefix("%%[!")?;
+    let class = &rest[..rest.find("]*}")?];
+    let body = class.strip_suffix('-').unwrap_or(class);
+    let mut parts = body;
+    while !parts.is_empty() {
+        parts = ["0-9", "A-Z", "a-z", ".", "_", ":"]
+            .iter()
+            .find_map(|part| parts.strip_prefix(part))?;
+    }
+    (!class.is_empty()).then_some(class)
+}
+
 impl Lexer<'_> {
     /// An expansion at a `$` or backtick, copied into `text` as written: a plain parameter
     /// (`$NAME`, `${NAME}`, `$?`), a default (`${NAME:-word}`, `${NAME-word}`, with a literal
@@ -111,6 +128,14 @@ impl Lexer<'_> {
                 // `${NAME}`, or a default that only reads: `:-` and `-` with a literal word. `:=`
                 // assigns, `?` exits, `+` and the rest transform.
                 let after_name = &inner[length..];
+                // A trim to a set of safe characters (#586): what it gives is a value cigen
+                // can't see, as `$NAME` is, wherever it stands.
+                if let Some(class) = trimmed_class(after_name) {
+                    let length = length + "%%[!".len() + class.len() + "]*".len() + 3;
+                    text.push_str(&rest[..length]);
+                    self.index += rest[..length].chars().count();
+                    return Ok(true);
+                }
                 let default = after_name
                     .strip_prefix(":-")
                     .or_else(|| after_name.strip_prefix('-'))

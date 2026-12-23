@@ -2780,7 +2780,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    (`set -- tests/*.rs`, #553; `$1` and `$@` stay values cigen can't see, and `sets_errexit` stops at `--`), `exit`,
    `cd`, `pushd` and `popd`, and
    `echo NAME=value` into `$GITHUB_ENV` or `$BASH_ENV` when NAME can't change how a later script starts or moves and the
-   value expands only runner directories (`strict/env_files.rs`), and a fixed `unset NAME...` (or `unset -v`) into
+   value expands only runner directories (`strict/env_files.rs`), or, into `$GITHUB_ENV`, a value starting with a
+   literal `http://` or `https://` whose other expansions are `${NAME%%[!CLASS]*}` with CLASS of `0-9`, `A-Z`, `a-z`,
+   `.`, `_`, `:` and a final `-` (`lex::trimmed_class`, `env_files::url_assignment`, #586; the lexer reads the trim
+   anywhere as a value cigen can't see, `tests/env_url_values.rs`), and a fixed `unset NAME...` (or `unset -v`) into
    `$BASH_ENV` of plain names `variable_changes_commands` doesn't hold, nor `LD_*` (#801; a compose variable it names
    is then a value cigen can't see, as any step text naming one makes it). Loops, `case`, `{ }` groups, functions and `&` are
    read in full and accepted only when nothing inside moves or sets an option (`strict/compound.rs`). Three common forms

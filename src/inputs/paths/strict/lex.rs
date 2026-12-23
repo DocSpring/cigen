@@ -229,6 +229,7 @@ impl Lexer<'_> {
 mod brace;
 mod expansion;
 pub(super) use expansion::token_expression;
+pub(in crate::inputs::paths::strict) use expansion::trimmed_class;
 pub(super) mod number;
 pub(in crate::inputs) use number::numbers_replaced;
 mod redirect;
