@@ -180,6 +180,7 @@ mod tests {
             "GITHUB_ENV=/tmp/x\n",
             "echo \"$HOME/bin\" >> \"$github_path\"\n",
             "open(os.environ['Github_Env'], 'a').write('A=1')\n",
+            "echo A=1 >> \"$GITHUB_ENV\"; echo B=2 >> \"$github_path\"\n",
         ] {
             assert!(!script_writes_read(text), "{text}");
         }

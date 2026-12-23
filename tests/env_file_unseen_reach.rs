@@ -218,3 +218,15 @@ fn a_name_in_another_case_and_a_lower_case_variable() {
         assert!(!moves_on(image, first, &quiet), "{first}: no write");
     }
 }
+
+/// A line that names one file in its own case and another in a different case: Windows reads
+/// `github_path` as `GITHUB_PATH`, so the line writes a file the step grammar didn't read.
+#[test]
+fn a_line_with_both_cases() {
+    let script = "echo A=1 >> \"$GITHUB_ENV\"; echo B=2 >> \"$github_path\"\n";
+    assert!(moves_on(
+        "windows-latest",
+        "bash tools/w.sh",
+        &[("tools/w.sh", script)]
+    ));
+}
