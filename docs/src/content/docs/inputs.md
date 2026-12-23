@@ -738,7 +738,7 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   one of the names is read alone as a step's own write, as in `echo "S3_DIR=$HOME/s3" >> "$GITHUB_ENV"`. Two more
   shapes read too, in a script and in a step: a guard, `if [ -n "${GITHUB_ENV:-}" ]; then`, and a brace group of such
   lines with one redirect, `{ echo A=1; echo B=2; } >> "$GITHUB_ENV"`. A script that defines an alias or a function
-  named `echo`, turns off a builtin, holds a heredoc or continues such a line onto the next is searched as before. So
+  named `echo`, turns off a builtin, holds a heredoc, continues such a line onto the next, uses an indirect expansion (`${!v}`), or names `RUNNER_TEMP` or `_runner_file_commands` is searched as before. So
   is any file the script leads to. A file the step only reads isn't searched: one
   named only as an argument of `cat`, `cp`, `grep`, `head`, `tail`, `wc`, `diff` or `cmp`, in a pipeline of those
   alone (`cp .env.test .env.development`). Any other use, a comment included, searches it. The search follows every

@@ -77,9 +77,14 @@ pub(in crate::inputs) fn env_file_shapes(text: &str) -> String {
 pub(in crate::inputs) fn script_writes_read(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     // A workflow command, a heredoc (whose lines aren't commands), a line break cigen doesn't
-    // split on, or a redefined `echo`.
+    // split on, or a redefined `echo`. A write on a line that doesn't name the file: through an
+    // indirect expansion (`v=GITHUB_EN; v=${v}V; echo … >> "${!v}"`), or under the directory the
+    // runner keeps the files in (#586 review).
     if lower.contains("::add-path::")
         || lower.contains("::set-env ")
+        || text.contains("${!")
+        || text.contains("RUNNER_TEMP")
+        || lower.contains("_runner_file_commands")
         || text.contains("<<")
         || text.contains('\r')
         || REDEFINES.is_match(text)
@@ -163,6 +168,11 @@ mod tests {
             "if [ -n \"${GITHUB_ENV:-}\" ]; then cat x >> \"$GITHUB_ENV\"; fi\n",
             "if [ -z \"${GITHUB_ENV:-}\" ]; then\n",
             "echo A=1 >> \"$GITHUB_ENV\"\r\n",
+            "echo A=1 >> \"$GITHUB_ENV\"\nv=GITHUB_EN; v=${v}V\necho B=2 >> \"${!v}\"\n",
+            "echo A=1 >> \"$GITHUB_ENV\"\necho \"B=$RUNNER_TEMP/b\" >> \"$GITHUB_ENV\"\n",
+            "echo A=1 >> \"$GITHUB_ENV\"\necho B=2 >> /home/runner/work/_temp/_runner_file_commands/set_env_x\n",
+            "export GITHUB_ENV=/tmp/x\necho A=1 >> \"$GITHUB_ENV\"\n",
+            "GITHUB_ENV=/tmp/x\n",
         ] {
             assert!(!script_writes_read(text), "{text}");
         }

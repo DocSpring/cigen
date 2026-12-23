@@ -86,6 +86,13 @@ fn any_other_mention_stays_refused() {
             "cp x \"$GITHUB_ENV\"\n",
             "echo() { printf '%s\\n' \"$X\"; }\necho A=1 >> \"$GITHUB_ENV\"\n",
             "cat <<EOF >> \"$GITHUB_ENV\"\nA=1\nEOF\n",
+            // A write on a line that doesn't name the file, or a file moved under later lines
+            // (#586 review).
+            "v=GITHUB_ENV\necho BASH_ENV=./x.sh >> \"${!v}\"\n",
+            "echo A=1 >> \"$GITHUB_ENV\"\nv=GITHUB_EN; v=${v}V\necho LD_PRELOAD=./x.so >> \"${!v}\"\n",
+            "echo A=1 >> \"$GITHUB_ENV\"\np=$RUNNER_TEMP/_runner_file_commands\necho LD_PRELOAD=./x.so >> \"$p/set_env_x\"\n",
+            "export GITHUB_ENV=/tmp/env\necho A=1 >> \"$GITHUB_ENV\"\n",
+            "GITHUB_ENV=/tmp/env\necho A=1 >> \"$GITHUB_ENV\"\n",
             // A file it runs in turn that writes one.
             "echo A=1 >> \"$GITHUB_ENV\"\nsh tools/more.sh\n",
         ] {

@@ -2872,8 +2872,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    that mentions one sets `Carried::env_file` (unless it's a file the step names whose every mentioning line reads alone
    as a step's own write, `strict/script_writes.rs`, `Scan::reached_named`, #586: its names are still followed, a guard
    `if [ -n "${GITHUB_ENV:-}" ]; then` and a one-line brace group with one redirect read in steps too through
-   `env_file_shapes` in `guard::normalize`, and an alias, an `echo` function, `enable`, a heredoc or a continued line
-   keep the search; `env_file_mentioned` is set, `tests/script_env_writes.rs`), after which later steps read as after an unseen write,
+   `env_file_shapes` in `guard::normalize`, and an alias, an `echo` function, `enable`, a heredoc, a continued line, `${!` or a mention of `RUNNER_TEMP` or `_runner_file_commands` keep the search; `env_file_mentioned` is set, `tests/script_env_writes.rs`), after which later steps read as after an unseen write,
    `Why::AfterScriptEnv`, #523, `steps/env_files.rs`, `tests/script_env_files.rs`: a text search of the files a step
    names for the three names (leaving out one the step's script names only as an argument of a read-only command,
    `strict/read_only.rs`, #775: `cat`, `cp`, `grep`, `head`, `tail`, `wc`, `diff`, `cmp` in a pipeline of those alone,
