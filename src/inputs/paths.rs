@@ -65,6 +65,10 @@ pub(super) struct Rules {
     /// The names of the job's command inputs with `name:` (#806): an image reference made of
     /// them is one the hash fills in.
     pub(super) command_inputs: std::collections::BTreeSet<String>,
+    /// The values the step's literal `env:` gives variables, for a database client's SQL only
+    /// (#980): `Walk::sql_env` keeps only those nothing may have changed by the time the step's
+    /// text runs.
+    pub(super) sql_env: std::collections::BTreeMap<String, String>,
 }
 
 impl Rules {
@@ -91,6 +95,7 @@ impl Rules {
             circleci,
             container: false,
             command_inputs: Default::default(),
+            sql_env: Default::default(),
         }
     }
 

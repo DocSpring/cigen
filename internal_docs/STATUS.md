@@ -2992,7 +2992,10 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    compares and is read as before), a
    database client's option or SQL outside a short list (`strict/wrapped/sql.rs`: no backslash, no line starting with
    `.`, no `COPY`, `PROGRAM`, `system`, `pager`, `tee`, `source`, `OUTFILE`, `edit`, `writefile`, and only common
-   options in full, so `psql -f`, `psql -o` and `sqlite3 -init` are refused; mysql's `-p` takes no separate value), an
+   options in full, so `psql -f`, `psql -o` and `sqlite3 -init` are refused; mysql's `-p` takes no separate value; a
+   double-quoted `$NAME` in the client's words takes the value of a plain literal in the most specific `env:`, on a
+   GitHub-only config, before any action or step naming `$GITHUB_ENV` or `$BASH_ENV`, when the step's text names it only
+   as an expansion: `steps/sql_env.rs`, `Rules::sql_env`, `sql::known_word`, #980, `tests/sql_env_values.rs`), an
    option of tar, rsync, ssh, scp or sftp outside a list (`strict/writers/options.rs`: `--to-command`,
    `--checkpoint-action`, `-I`, `rsync -e` but `ssh`, ssh's options after the host too, an `-o` key outside a short
    list, `-F`, `-I`, `scp -S`, `-D`, `sftp -b`), a wrapper's long option abbreviated or outside its list

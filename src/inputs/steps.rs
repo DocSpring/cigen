@@ -56,6 +56,7 @@ mod restored;
 mod runners;
 mod scripts;
 mod shells;
+mod sql_env;
 pub mod step_patterns;
 mod text;
 mod through_links;
@@ -170,6 +171,15 @@ pub(super) struct Walk<'a> {
     /// mentions it outside a blanked reread. Sourcing the file again may then do something, so
     /// no later step's reread is blanked (#918).
     bash_env_unread: bool,
+    /// Each variable the job's `env:` blocks set (the top-level `github:`, the workflow's, the
+    /// job's, its `env:`, the most specific last), with its value when that is plain text a
+    /// database client's SQL may hold (`sql_env::plain`), None otherwise (#980).
+    job_sql_env: BTreeMap<String, Option<String>>,
+    /// [`Walk::job_sql_env`] with the step's own `env:` over it.
+    step_sql_env: BTreeMap<String, Option<String>>,
+    /// A step read so far names `$GITHUB_ENV` or `$BASH_ENV`, so it may have set any variable
+    /// for the steps after it: none of the job's `env:` values is known after it (#980).
+    env_written: bool,
     /// An earlier step's raw text mentions an environment file (`$GITHUB_ENV`, `$BASH_ENV`),
     /// which may give a command input's variable another value (`docker::command_values`).
     env_file_mentioned: bool,
@@ -262,6 +272,9 @@ impl<'a> Walk<'a> {
             step_text: String::new(),
             bash_env_read: false,
             bash_env_unread: false,
+            job_sql_env: BTreeMap::new(),
+            step_sql_env: BTreeMap::new(),
+            env_written: false,
             env_file_mentioned: false,
             left_running: false,
             conditional: 0,
@@ -334,6 +347,9 @@ impl<'a> Walk<'a> {
             .filter_map(|input| input.name)
             .collect();
         self.matrix = matrix::values(job.github.as_ref());
+        self.job_sql_env = sql_env::of_job(config, job);
+        self.step_sql_env = self.job_sql_env.clone();
+        self.env_written = false;
         self.hosted = job.github_hosted(config.default_runs_on(job));
         self.checkout = super::checkout_path::checkout_dir(job);
         self.builder = docker::JobBuilder::of(config, job, commands);

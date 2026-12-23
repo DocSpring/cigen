@@ -2,7 +2,7 @@
 //! script runs.
 
 use super::shells::quoted;
-use super::{BASH_WITHOUT_ERREXIT, Starts, Walk};
+use super::{BASH_WITHOUT_ERREXIT, Starts, Walk, sql_env};
 use crate::inputs::paths::{Place, unquote};
 use anyhow::Result;
 use serde_json::Value;
@@ -46,6 +46,10 @@ impl Walk<'_> {
         // the job's working directory), so it starts from the root.
         let mut starts = starts.clone();
         let compose_before = self.compose_step_env(map);
+        // The step's own mapping: its `env:` decides over the job's for its SQL (#980).
+        if self.depth == 1 {
+            self.step_sql_env = sql_env::of_step(&self.job_sql_env, map.get("env"));
+        }
         if let Some(Value::Object(env)) = map.get("env") {
             self.env_vars(
                 env.iter()
