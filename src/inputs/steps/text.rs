@@ -66,6 +66,10 @@ impl Walk<'_> {
         if script && let Some(rest) = self.without_sourced(text, starts) {
             return self.read(&rest, starts, script, filled);
         }
+        self.rules.sql_env = self.sql_env_for(text);
+        if script && super::sql_env::names_env_files(text) {
+            self.env_written = true;
+        }
         let normalized = if filled {
             lines_joined(text)
         } else {

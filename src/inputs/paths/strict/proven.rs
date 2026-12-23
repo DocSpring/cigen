@@ -126,6 +126,8 @@ pub(super) fn known_place(words: &[Word], index: usize, known: &Known) -> bool {
 pub(super) struct Known<'a> {
     pub logs: &'a [String],
     pub inputs: &'a std::collections::BTreeSet<String>,
+    /// The step's literal `env:` values a database client's SQL may hold (#980).
+    pub sql_env: &'a std::collections::BTreeMap<String, String>,
 }
 
 impl Parser<'_> {
@@ -133,6 +135,7 @@ impl Parser<'_> {
         Known {
             logs: self.readable_logs(),
             inputs: &self.rules.command_inputs,
+            sql_env: &self.rules.sql_env,
         }
     }
 }
@@ -209,7 +212,17 @@ pub(super) fn temporary_name(word: &Word) -> Option<String> {
 /// The words of `rest`, the end of `words`, that aren't a [`known_place`].
 pub(super) fn unknown(words: &[Word], rest: &[Word], known: &Known) -> Vec<Word> {
     let offset = words.len() - rest.len();
+    // A database client's words, after any wrappers (`sudo -u postgres psql`), whose only
+    // expansions are literal `env:` values: `sql::check` reads their SQL with the values in.
+    let client_from = super::unwrap::unwrapped(&words[offset - 1].text, rest)
+        .filter(|(program, _)| super::wrapped::sql::is_client(program))
+        .map(|(_, args)| words.len() - args.len());
     (rest.iter().enumerate())
+        .filter(|(index, word)| {
+            let client = client_from.is_some_and(|from| offset + index >= from)
+                && super::wrapped::sql::known_word(word, known.sql_env);
+            !client
+        })
         .filter(|(index, _)| !known_place(words, offset + index, known))
         .map(|(_, word)| word.clone())
         .collect()

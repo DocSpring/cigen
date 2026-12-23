@@ -9,7 +9,7 @@
 //! `npm link`), read in `managers`: one is trusted only with a subcommand on its own table.
 
 mod managers;
-mod sql;
+pub(super) mod sql;
 
 use super::lex::Word;
 use super::{Parser, Refusal, expansions, programs, unwrap};
@@ -138,7 +138,7 @@ impl Parser<'_> {
         at: usize,
     ) -> Result<(), Refusal> {
         if sql::is_client(program) {
-            return sql::check(program, args, at);
+            return sql::check(program, args, at, &self.rules.sql_env);
         }
         if POWERSHELL.contains(&program)
             && args.iter().any(|word| {
