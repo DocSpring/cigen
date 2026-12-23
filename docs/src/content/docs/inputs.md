@@ -1014,7 +1014,7 @@ __dir__)`). cigen follows the script either one names. A
   self-hosted or larger runner, a runner group or an expression may be a machine where an earlier job left files in
   `/tmp`, so there the script is refused. Any
   other action after the download, another download into the same directory, a write there or a path with `..` in it
-  makes it refused again (unreleased, on main). After an `actions/cache` or
+  makes it refused again. After an `actions/cache` or
   `actions/download-artifact` step restores into a temporary directory (`path: /tmp/d`), so does any later word naming
   a path under it, however it runs (`nohup /tmp/d/x`); a restore elsewhere (`~/.cache/d`) isn't checked. A `path:`
   relative to the workspace counts when it leads into the runner's temporary directory (`../../_temp/d`,
@@ -1111,8 +1111,7 @@ __dir__)`). cigen follows the script either one names. A
   with its own values, as it runs (from 0.3.0), so `cd ${{ matrix.dir }}` is followed into each instance's directory,
   `cargo +${{ matrix.toolchain }} test` is a literal argument, and only an instance whose own directory can't be placed
   is refused; a GitHub `strategy.matrix` is read once per value when every value is a plain word or empty. A key that
-  only `include:` entries set is read with each entry's value, and empty where a combination may not set it (unreleased,
-  on main). An expression that
+  only `include:` entries set is read with each entry's value, and empty where a combination may not set it. An expression that
   picks between string literals, `${{ matrix.project == 'webkit' && '--workers=1' || '' }}` (or a chain,
   `a && 'x' || b && 'y' || 'z'`), is read once with each literal when each is a plain word or empty: GitHub puts the
   expression's value in before the shell runs, so its `&&` and `||` never reach the shell, and
@@ -1547,7 +1546,7 @@ What holds for a trusted step:
   needs no `trust_inputs`.
 
 - A script sourced in that form that holds more than literal exports is read where its `source` line stands, as if the
-  step had its text there (unreleased, on main). cigen reads it the same way it reads the step itself: a `cd` in it
+  step had its text there. cigen reads it the same way it reads the step itself: a `cd` in it
   moves the commands after it, a script it runs by path is hashed, and anything cigen refuses in a step is refused
   there. The script is an input too. This needs the step to start in one directory, and the script to hold no
   `return` (which would stop it partway), no `source` or `.` of its own, and no `eval`. The script must also be
