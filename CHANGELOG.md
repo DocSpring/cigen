@@ -2,6 +2,22 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.9
+
+### Skipping
+
+- After a step that may install git hooks, `npm run verify`, `yarn verify` and `npm view react version` no longer
+  make the job always run (#574). Any npm word starting `vers` or `veri` counted as `npm version`, which commits and
+  runs the hooks. That word now counts only where it could be npm's command, so a script name after `run`, or the
+  words after `view`, don't. With yarn only `version` itself counts. `npm version patch`, `npm --prefix . version`
+  and `corepack yarn version` still count, and so does any command where cigen can't tell which word is npm's
+  command.
+- A database client's SQL is now read with the values the job's `env:` gives its variables (#980). One example is
+  `sudo -u postgres psql -c "CREATE ROLE $PGUSER LOGIN SUPERUSER PASSWORD '$PGPASSWORD';"` with `PGUSER` and
+  `PGPASSWORD` set in `env:`. It was refused as a value cigen can't see, so the job always ran. cigen now checks the
+  SQL with the values in, and SQL that would run a program is still refused. The value must be plain text from the
+  most specific `env:`, in a job whose `container:` sets no `env:`, and no earlier action or step that names `$GITHUB_ENV` or `$BASH_ENV` may have changed it.
+
 ## 0.13.8
 
 ### Skipping

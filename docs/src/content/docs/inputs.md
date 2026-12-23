@@ -867,8 +867,7 @@ __dir__)`). cigen follows the script either one names. A
   client command (a backslash, a line starting with `.`) and none of the words that run a program, write a file or
   read another file of commands (`COPY`, `PROGRAM`, `system`, `pager`, `tee`, `source`, `OUTFILE`, `edit`,
   `writefile`); any other (`psql -f`, `psql -o`, `sqlite3 -init`, `sqlite3 db '.sh …'`) makes cigen refuse the step.
-  A `$NAME` or `${NAME}` in double quotes in the client's words is read with the value an `env:` gives it (unreleased,
-  on main), so `psql -c "CREATE ROLE $PGUSER LOGIN;"` with `PGUSER: app` in the job's `env:` is read, and the SQL it
+  A `$NAME` or `${NAME}` in double quotes in the client's words is read with the value an `env:` gives it, so `psql -c "CREATE ROLE $PGUSER LOGIN;"` with `PGUSER: app` in the job's `env:` is read, and the SQL it
   checks is the SQL that runs. The value must be plain text, from the most specific `env:` (the step's over the job's,
   the job's over the workflow's), on a GitHub-only config, in a job whose `container:` sets no `env:`. No earlier step may be an action or name `$GITHUB_ENV` or
   `$BASH_ENV`, which may set variables for later steps. Anywhere but a database client's words, such a variable is
@@ -905,7 +904,7 @@ __dir__)`). cigen follows the script either one names. A
   `ref` is a full commit SHA. A remote pre-commit hook is pinned by the `rev` in its config. `npm version`
   and `yarn version` commit with hooks, so they count as git commands. With npm, pnpm and bun, so does any word starting
   `vers` or `veri`, since npm takes abbreviations. The exception is a command that runs a script (`npm run verify`) or
-  only looks a package up (`npm view react version`), with only options cigen knows before it (unreleased, on main).
+  only looks a package up (`npm view react version`), with only options cigen knows before it.
   yarn takes no abbreviation, so only `version` itself counts there, and `yarn verify` runs a script. git takes a long option abbreviated, so
   `--templ=` counts as `--template`, `ls-remote --exec` as `--upload-pack`, and each `git config` option is read against
   git's own list with the value it takes (`--comm get` is `--comment get`): one not on it is refused. A

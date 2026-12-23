@@ -25,7 +25,7 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        6ab7697093be4dc12c07f749cbb77046d698984ea8d2a3ef2ff57442f802ead1  .github/cigen/skip-start/action.yml
+        f8e41c567941df1e57f1fb3e6041937448f3fb758da99c4a8bc9cfb08039c99e  .github/cigen/skip-start/action.yml
         777346540efab69c55995ad87abc8eaa44c0b0ae133799553953d72748c7eb3e  .github/cigen/java-restore/action.yml
         78492b0a224b47519f9a45668e6370498d72d2153aba1ad8d04e06ebf7dd99da  .github/cigen/java-save/action.yml
         6995462fb0c08a07b3c99219637a1b4736fae85abd55da62f0c10e41962292bf  .github/cigen/steps/java-clean-b406222587a48880.sh
@@ -35,9 +35,9 @@ jobs:
       uses: ./.github/cigen/skip-start
       with:
         job: app
-        digest: 5c6ff20b8439192fbe035eae8c70230566a9d78746a854deda1c5423dcb769eb
+        digest: d68a8f291048e6d6e1679ea08330d1b16af66d25ea95292f1926791878198652
         hash-args: --job app --base-dir . --modules-digest 2ff87729d4b251ea --definition-digest 1a48ba834e158673 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.13.8
+        cigen-version: 0.13.9
     - name: Set up Java and restore Maven's caches
       uses: ./.github/cigen/java-restore
       with:
@@ -74,16 +74,16 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        6ab7697093be4dc12c07f749cbb77046d698984ea8d2a3ef2ff57442f802ead1  .github/cigen/skip-start/action.yml
+        f8e41c567941df1e57f1fb3e6041937448f3fb758da99c4a8bc9cfb08039c99e  .github/cigen/skip-start/action.yml
         6a4f923fadca3d4eb27f19bbcf786b14445def0e14580879b802b893f4134d29  .github/cigen/steps/java-clean-67a0a92b5ace0040.sh
         E
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: lib
-        digest: 5c6ff20b8439192fbe035eae8c70230566a9d78746a854deda1c5423dcb769eb
+        digest: d68a8f291048e6d6e1679ea08330d1b16af66d25ea95292f1926791878198652
         hash-args: --job lib --base-dir . --modules-digest 8b09d8beb28dc44a --definition-digest 3e085de9117b96c4 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.13.8
+        cigen-version: 0.13.9
     - name: Check whether this run saves Java's caches
       run: |
         echo save=true >> "$GITHUB_OUTPUT"
@@ -154,16 +154,16 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        6ab7697093be4dc12c07f749cbb77046d698984ea8d2a3ef2ff57442f802ead1  .github/cigen/skip-start/action.yml
+        f8e41c567941df1e57f1fb3e6041937448f3fb758da99c4a8bc9cfb08039c99e  .github/cigen/skip-start/action.yml
         6995462fb0c08a07b3c99219637a1b4736fae85abd55da62f0c10e41962292bf  .github/cigen/steps/java-clean-b406222587a48880.sh
         E
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: test
-        digest: 5c6ff20b8439192fbe035eae8c70230566a9d78746a854deda1c5423dcb769eb
+        digest: d68a8f291048e6d6e1679ea08330d1b16af66d25ea95292f1926791878198652
         hash-args: --job test --base-dir . --modules-digest 0a5f36e909b8b353 --definition-digest 1794c522d5fa61e5 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.13.8
+        cigen-version: 0.13.9
     - name: Check whether this run saves Java's caches
       run: |
         echo save=true >> "$GITHUB_OUTPUT"
