@@ -738,7 +738,13 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   to allow them on its own (its own environment) isn't seen. cigen doesn't read a script a step runs, so it searches the
   text of each file a step names for `GITHUB_PATH`, `GITHUB_ENV` and `BASH_ENV`: one that holds any of them (a script
   that writes one, `sh tools/setup_path.sh`), or that isn't text, makes cigen refuse the step that names it if a
-  later step runs a command. Write such lines in the step instead. A file the step only reads isn't searched: one
+  later step runs a command. Write such lines in the step instead, or make each of them a line the step could write
+  itself (unreleased, on main): a script the step names, runs or sources is read when every line of it that mentions
+  one of the names is read alone as a step's own write, as in `echo "S3_DIR=$HOME/s3" >> "$GITHUB_ENV"`. Two more
+  shapes read too, in a script and in a step: a guard, `if [ -n "${GITHUB_ENV:-}" ]; then`, and a brace group of such
+  lines with one redirect, `{ echo A=1; echo B=2; } >> "$GITHUB_ENV"`. A script that defines an alias or a function
+  named `echo`, turns off a builtin, holds a heredoc, continues such a line onto the next, uses an indirect expansion (`${!v}`), or names `RUNNER_TEMP` or `_runner_file_commands` is searched as before. So
+  is any file the script leads to. A file the step only reads isn't searched: one
   named only as an argument of `cat`, `cp`, `grep`, `head`, `tail`, `wc`, `diff` or `cmp`, in a pipeline of those
   alone (`cp .env.test .env.development`). Any other use, a comment included, searches it. The search follows every
   name a file holds, however deep, including a

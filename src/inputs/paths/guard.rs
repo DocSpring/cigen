@@ -23,7 +23,7 @@ pub(in crate::inputs) fn normalize(text: &str, circleci: bool) -> String {
     } else {
         text.into_owned()
     };
-    lines_joined(&text)
+    super::strict::env_file_shapes(&lines_joined(&text))
 }
 
 /// `text` with continued lines joined where the shell joins them: outside single quotes and
