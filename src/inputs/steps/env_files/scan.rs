@@ -33,10 +33,14 @@ const SCRIPTS: &[&str] = &[
     ".ps1",
 ];
 
-/// Whether `text` writes an environment file or prints a workflow command that changes one.
+/// Whether `text` writes an environment file or prints a workflow command that changes one. The
+/// names are matched in any letter case: Windows looks variables up that way, so a script that
+/// writes `os.environ["github_path"]` adds to the path there (#570).
 pub(super) fn writes(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
-    mentions_env_file(text) || lower.contains("::add-path::") || lower.contains("::set-env ")
+    mentions_env_file(&text.to_ascii_uppercase())
+        || lower.contains("::add-path::")
+        || lower.contains("::set-env ")
 }
 
 pub(super) struct Scan<'r> {
@@ -49,6 +53,9 @@ pub(super) struct Scan<'r> {
     context: String,
     /// Each part of the paths in the project (`cache::names`).
     names: Arc<Option<HashSet<String>>>,
+    /// Every listed path by its lower case (`cache::lowered`), read the first time a name isn't
+    /// a file as written.
+    lowered: std::cell::OnceCell<Arc<std::collections::HashMap<String, Vec<String>>>>,
     /// The project's submodules: cigen doesn't read inside one, so a file there may write
     /// anything.
     submodules: Vec<String>,
@@ -73,6 +80,7 @@ impl<'r> Scan<'r> {
             context: dirs.iter().cloned().collect::<Vec<_>>().join("\n"),
             dirs,
             names: cache::names(root),
+            lowered: std::cell::OnceCell::new(),
             submodules: crate::pathspec::submodule_pins(root)
                 .map(|pins| {
                     pins.keys()
@@ -125,6 +133,15 @@ impl<'r> Scan<'r> {
 
     /// Whether the project file `relative` writes an environment file (`writes`), isn't text,
     /// or reaches one that does.
+    /// The listed files whose path is `path` in another letter case (#570).
+    pub(super) fn case_matches(&self, path: &str) -> Vec<String> {
+        let lowered = self.lowered.get_or_init(|| cache::lowered(self.root));
+        (lowered.get(&path.to_lowercase()).into_iter().flatten())
+            .filter(|listed| listed.as_str() != path)
+            .cloned()
+            .collect()
+    }
+
     pub fn file(&mut self, relative: &str) -> bool {
         self.until_settled(|scan| scan.reached(relative, true, false, false))
     }
@@ -175,12 +192,13 @@ impl<'r> Scan<'r> {
         if let Some(found) = cache::known(self.root, &self.context, &key) {
             return found && leaf("leads to one");
         }
-        let found = (facts.writes
-            && leaf(if facts.unread {
-                "cigen can't read"
-            } else {
-                "names one"
-            }))
+        let found = (facts.unseen.is_some_and(&mut leaf))
+            || (facts.writes
+                && leaf(if facts.unread {
+                    "cigen can't read"
+                } else {
+                    "names one"
+                }))
             || (facts.computed
                 && !through_runner
                 && leaf("runs a script by a path cigen can't see"))
@@ -259,9 +277,11 @@ impl<'r> Scan<'r> {
             );
             let mut followed = BTreeSet::new();
             let mut computed = false;
+            let mut unseen = None;
             for text in &views {
                 // Each reading is put in its own directory's terms once, for both searches.
                 let text = &own_dirs_replaced(dir, text, Some(relative), curdir);
+                unseen = unseen.or_else(|| self::unseen::reach(Some(relative), text));
                 let code = mentions::code(relative, text);
                 // A script by a computed path, or a move to a computed directory: where it leads
                 // isn't known. What the text names literally is followed all the same.
@@ -299,6 +319,7 @@ impl<'r> Scan<'r> {
                 writes: false,
                 unread: false,
                 computed,
+                unseen,
                 next: next.into_iter().collect(),
                 mentioned: mentioned.into_iter().collect(),
                 runner_next: runner_next.into_iter().collect(),
@@ -327,6 +348,10 @@ impl<'r> Scan<'r> {
     /// script by a path built from a value cigen can't see (`. "$D/setup.sh"`).
     pub fn text(&mut self, dir: &str, text: &str, nested: bool) -> bool {
         let text = &own_dirs_replaced(dir, text, None, None);
+        if let Some(why) = unseen::reach(None, text) {
+            self.trail = vec![format!("a command that {why}")];
+            return true;
+        }
         let (moves, computed) = self.moves(dir, text, false, false);
         if computed {
             self.trail = vec!["a move to a directory cigen can't see".to_string()];
@@ -351,3 +376,4 @@ impl<'r> Scan<'r> {
 
 mod mentions;
 mod reach;
+mod unseen;

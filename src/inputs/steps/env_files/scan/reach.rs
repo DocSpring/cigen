@@ -48,7 +48,7 @@ impl Scan<'_> {
         code: bool,
         file: Option<&str>,
     ) -> (Vec<String>, Vec<String>, Vec<String>, bool) {
-        let words: HashSet<&str> = words_of(text).collect();
+        let words: HashSet<&str> = words_of(text).chain(quoted_with_space(text)).collect();
         let computed = nested
             && (words.iter())
                 .any(|word| word.contains('$') && SCRIPTS.iter().any(|ext| word.ends_with(ext)));
@@ -60,7 +60,8 @@ impl Scan<'_> {
                 .rsplit('/')
                 .next()
                 .unwrap_or_default();
-            (self.names.as_ref().as_ref()).is_none_or(|names| names.contains(last))
+            (self.names.as_ref().as_ref())
+                .is_none_or(|names| names.contains(last) || names.contains(&last.to_lowercase()))
         };
         // A path into a submodule passes too: git lists only the submodule itself, or a tracked
         // link to it. Either is a listed name, so the word's first part must be one; and with no
@@ -94,12 +95,20 @@ impl Scan<'_> {
             .map(|word| word.rsplit('/').next().unwrap_or(word))
             .filter(|word| RUNNERS.contains(word))
             .collect();
+        // A name in another letter case leads to each file it may be on a runner whose file
+        // system ignores case (#570).
         let next: Vec<String> = (named.iter())
-            .filter(|path| {
-                self.in_submodule(path)
-                    || crate::tree::is_file(self.root, Path::new(path)).unwrap_or(true)
+            .flat_map(|path| {
+                let exact = self.in_submodule(path)
+                    || crate::tree::is_file(self.root, Path::new(path)).unwrap_or(true);
+                let others = match exact {
+                    true => Vec::new(),
+                    false => self.case_matches(path),
+                };
+                exact.then(|| path.clone()).into_iter().chain(others)
             })
-            .cloned()
+            .collect::<BTreeSet<String>>()
+            .into_iter()
             .collect();
         // Fail closed: every name on a line that isn't a comment counts as run (#780). In `code`
         // (`mentions.rs`), only one on a line that holds a word that may run it (#793). Only a
@@ -155,6 +164,19 @@ fn words_of(text: &str) -> impl Iterator<Item = &str> {
                 .split(':')
         })
         .filter(|word| !word.is_empty() && !word.starts_with('-'))
+}
+
+/// Each quoted span of `text` that holds a blank and no expansion or escape
+/// (`"tools/my setup.sh"`): one name, which [`words_of`] splits (#570).
+fn quoted_with_space(text: &str) -> impl Iterator<Item = &str> {
+    static QUOTED: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#""([^"$`\\\n]* [^"$`\\\n]*)"|'([^'\n]* [^'\n]*)'"#)
+            .expect("a valid regex")
+    });
+    (QUOTED.captures_iter(text))
+        .filter_map(|found| found.get(1).or_else(|| found.get(2)))
+        .map(|span| span.as_str().trim())
+        .filter(|span| !span.is_empty() && !span.starts_with('-'))
 }
 
 /// Whether `line` is a comment line: after leading blanks, it starts with `#` or `//` (#780).
