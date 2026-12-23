@@ -82,6 +82,18 @@ fn a_scripts_own_directory_in_other_spellings() {
         ),
         ("pushd \"${0%/*}/../scripts\"; sh b.sh\n", "scripts/b.sh"),
         (". \"${D}/env\"\n", "tools/env"),
+        (". \"`pwd`/tools/env\"\n", "tools/env"),
+        (
+            "source `git rev-parse --show-toplevel`/tools/env\n",
+            "tools/env",
+        ),
+        // The own path through a variable, in zsh's spelling, and through `BASH_SOURCE`.
+        (
+            "me=\"$0\"\nd=$(dirname \"$me\")\nsh \"$d/b.sh\"\n",
+            "tools/b.sh",
+        ),
+        ("sh \"${0:A:h}/b.sh\"\n", "tools/b.sh"),
+        ("x=${BASH_SOURCE[0]}\nsh \"${x%/*}/b.sh\"\n", "tools/b.sh"),
         // A quoted name with a space, in a script the step runs.
         ("sh \"tools/my setup.sh\"\n", "tools/my setup.sh"),
     ] {
@@ -89,6 +101,23 @@ fn a_scripts_own_directory_in_other_spellings() {
             moves("sh tools/a.sh", &[("tools/a.sh", script), (b, &writer)]),
             "{script}"
         );
+    }
+    // A usage message names `$0` without leading anywhere, and a script that runs itself leads
+    // only to itself: the hash is stable.
+    let usage = "echo \"usage: $0 <dir>\"\nprintf '%s: bad\\n' \"$0\" >&2\nsh \"$0\" sub\n";
+    assert!(!moves(
+        "sh tools/a.sh",
+        &[("tools/a.sh", usage), ("tools/b.sh", &writer)]
+    ));
+}
+
+/// The step's own text sources a file by a variable it sets. The strict reader knows a literal
+/// `D` and reads the sourced file in place (#604); it refuses a computed one.
+#[test]
+fn a_step_sources_by_its_own_variable() {
+    let writer = format!("{WRITES}\n");
+    for first in ["D=tools; . \"$D/env\"", "D=$(pwd)/tools; . \"$D/env\""] {
+        assert!(moves(first, &[("tools/env", &writer)]), "{first}");
     }
 }
 
@@ -109,6 +138,10 @@ fn a_run_across_workspaces() {
         "turbo build",
         "npx nx build a",
         "pnpm exec turbo setup",
+        "env CI=1 nx build a",
+        "sudo turbo build",
+        "time lerna exec x",
+        "echo a | xargs nx build",
     ] {
         let files = [
             ("packages/a/package.json", package),
@@ -159,6 +192,16 @@ fn a_name_in_another_case_and_a_lower_case_variable() {
             "sh tools/a.sh",
             vec![
                 ("tools/a.sh", "sh tools/B.sh\n"),
+                ("tools/b.sh", writer.as_str()),
+            ],
+        ),
+        // git tracks both names; a macOS checkout holds one of them.
+        (
+            "macos-latest",
+            "sh tools/a.sh",
+            vec![
+                ("tools/a.sh", "sh tools/B.sh\n"),
+                ("tools/B.sh", "echo plain\n"),
                 ("tools/b.sh", writer.as_str()),
             ],
         ),

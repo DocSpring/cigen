@@ -16,28 +16,54 @@ static MAKE_INCLUDE: LazyLock<Regex> =
 static JUST_MOD: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^[ \t]*mod\??[ \t]+[A-Za-z_]").expect("a valid regex"));
 
-/// A script's own path (`$0`, `${0…}`, `BASH_SOURCE`) on a line that turns it into a directory.
+/// A line naming a script's own path (`$0`, `${0…}`, `BASH_SOURCE`).
 static OWN_PATH: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^.*(?:\$0(?-u:\b)|\$\{0|BASH_SOURCE).*$").expect("a valid regex")
 });
 
-/// `.` or `source` of a path with an expansion (`. "${D}/env"`), whatever its extension.
+/// `.` or `source` of a path with an expansion or a command (`. "${D}/env"`, `` . `pwd`/env ``),
+/// whatever its extension.
 static SOURCED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?m)(?:^|[;&|( \t])(?:\.|source)[ \t]+["']?([^ \t\n;&|]*\$[^ \t\n;&|]*)"#)
+    Regex::new(r#"(?m)(?:^|[;&|( \t])(?:\.|source)[ \t]+["']?([^ \t\n;&|]*[$`][^ \t\n;&|]*)"#)
         .expect("a valid regex")
 });
 
-/// A monorepo runner that runs a script in every workspace: `turbo run setup` anywhere, or
-/// `turbo`, `nx` or `lerna` as a command (`turbo build`, `npx nx build app`, a `package.json`
-/// script's `"turbo build"`).
+/// A monorepo runner that runs a script in every workspace: `turbo`, `nx` or `lerna` as a whole
+/// word followed by another, whatever comes before (`turbo build`, `env CI=1 nx build a`,
+/// `xargs nx build`). Prose such as "echo turbo mode" counts too.
 static WORKSPACES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)(?:^|[^A-Za-z0-9_-])(?:turbo|nx|lerna)[ \t]+[^ \t\n]").expect("a valid regex")
+});
+
+/// The script running itself (`sh "$0" path`, `"$0" sub`, `exec "$0"`): that leads only to a
+/// file the search already reads.
+static SELF_RUN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?m)(?:^|[;&|(/ \t])(?:turbo|nx|lerna)[ \t]+(?:run|run-many|exec|affected)(?-u:\b)",
-        r#"|(?:^|[;&|("'`])[ \t]*(?:(?:npx|bunx|yarn|pnpm(?:[ \t]+(?:exec|dlx))?|npm[ \t]+exec)[ \t]+)?"#,
-        r"(?:[^ \t\n;&|]*/)?(?:turbo|nx|lerna)(?:[ \t]|$)",
+        r#"(?:(?:^|[;&|( \t])(?:sh|bash|dash|zsh|exec)[ \t]+|(?:^|[;&|(])[ \t]*)"#,
+        r#"(?:"\$0"|\$0)(?:[ \t);&|]|$)"#,
     ))
     .expect("a valid regex")
 });
+
+/// Whether a line naming the script's own path only runs the script again (`SELF_RUN`), or
+/// only prints a message: a comment, or an `echo` or `printf` (to `>&2` or not) with nothing
+/// else on the line that runs or expands a command.
+fn message_line(line: &str) -> bool {
+    let rest = SELF_RUN.replace_all(line, " ");
+    if !["$0", "${0", "BASH_SOURCE"]
+        .iter()
+        .any(|own| rest.contains(own))
+    {
+        return true;
+    }
+    let line = line.replace(">&2", "");
+    let line = line.trim_start();
+    line.starts_with('#')
+        || ((line.starts_with("echo ") || line.starts_with("printf "))
+            && !["$(", "`", ";", "&", "|", "<(", ">("]
+                .iter()
+                .any(|runs| line.contains(runs)))
+}
 
 /// What `text` (from `file`, `None` for a step's own text, after `own_dirs_replaced`) does that
 /// may reach a file the search can't name, as the error says it.
@@ -73,13 +99,11 @@ pub(in super::super) fn reach(file: Option<&str>, text: &str) -> Option<&'static
         .any(|own| text.contains(own));
     if !file.is_empty()
         && own_path
-        && OWN_PATH.find_iter(text).any(|line| {
-            ["dirname", "readlink", "realpath", "%/*", "pushd", "cd "]
-                .iter()
-                .any(|turns| line.as_str().contains(turns))
-        })
+        && OWN_PATH
+            .find_iter(text)
+            .any(|line| !message_line(line.as_str()))
     {
-        return Some("finds files from its own path in a spelling cigen doesn't follow");
+        return Some("finds files from its own path in a way cigen doesn't follow");
     }
     let outside = |path: &str| {
         let path = path.trim_start_matches(['"', '\'']);
@@ -140,15 +164,39 @@ mod tests {
             assert!(reach(None, first).is_some(), "{first}");
         }
         assert!(reach(Some("package.json"), "\"setup\": \"turbo build\"").is_some());
-        assert!(reach(None, "echo nx and turbo").is_none());
+        for text in [
+            "env CI=1 nx build a",
+            "sudo turbo build",
+            "time lerna exec x",
+            "xargs nx build",
+            "echo turbo mode",
+        ] {
+            assert!(reach(None, text).is_some(), "{text}");
+        }
+        for (file, text) in [
+            ("tools/a.sh", "me=\"$0\"\n"),
+            ("tools/a.sh", "sh \"${0:A:h}/b.sh\"\n"),
+            ("tools/a.sh", "x=${BASH_SOURCE[0]}\n"),
+            ("tools/a.sh", "echo \"$0\"; sh \"${0%/*}/b\"\n"),
+            ("tools/a.sh", ". \"`pwd`/env\"\n"),
+            ("tools/a.sh", "source `git rev-parse --show-toplevel`/env\n"),
+        ] {
+            assert!(reach(Some(file), text).is_some(), "{file}: {text}");
+        }
         for (file, text) in [
             ("Makefile", "include common.mk\n"),
             ("tools/a.sh", "echo \"usage: $0 <dir>\"\n"),
+            ("tools/a.sh", "printf '%s: bad\\n' \"$0\" >&2\n"),
+            ("tools/a.sh", "# Run as: $0\n"),
+            (
+                "tools/a.sh",
+                "PATH=\"$(sh \"$0\" path shellcheck):$PATH\"\n",
+            ),
+            ("tools/a.sh", "exec \"$0\" again\n"),
             ("tools/a.sh", ". \"$HOME/.cargo/env\"\n"),
             ("tools/a.sh", ". tools/env\n"),
             ("justfile", "build:\n    cargo build\n"),
             ("Rakefile", "files = Dir['app/**/*.rb']\n"),
-            ("tools/a.sh", "echo turbo mode\n"),
         ] {
             assert!(reach(Some(file), text).is_none(), "{file}: {text}");
         }

@@ -816,11 +816,13 @@ __dir__)`). cigen follows the script either one names. A
   meson, `cmake --build`, `cmake -S` and `cmake -C`'s initial-cache script). Where a file reaches more files by a
   route cigen can't name, the step counts as one that writes, so the job's later steps always run (#570). Those
   routes are make's `$(MAKE) -C sub` and an `include` by a pattern or a variable, a `Rakefile`'s own `Dir[...]`, just's
-  `mod`, and a run across workspaces (`pnpm -r`, `--workspaces`, `yarn workspaces foreach`, `turbo`, `nx`, `lerna`).
-  A script that finds files from its own path (`dirname`, `readlink`, `realpath`, `${0%/*}`) is one too, as is a
-  script that sources a file by a path holding a variable (`. "${D}/env"`, though `$HOME/` is outside the project).
+  `mod`, and a run across workspaces (`pnpm -r`, `--workspaces`, `yarn workspaces foreach`, and any `turbo`, `nx` or
+  `lerna` followed by another word).
+  A script line that names the script's own path (`$0`, `${0%/*}`, `BASH_SOURCE`) is one too, unless the line only
+  prints a message (`echo "usage: $0 <dir>"`). So is a script that sources a file by a path holding a variable or a
+  command (`. "${D}/env"`, ``. "`pwd`/env"``, though `$HOME/` is outside the project).
   `GITHUB_ENV`, `GITHUB_PATH` and `BASH_ENV` match in any letter case (Windows reads `github_path`). A file name in
-  another case leads to each project file it may open on a runner whose file system ignores case. A variable
+  another case leads to every project file with that name in any case on a runner whose file system ignores case. A variable
   that makes a program run another one or load files
   (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`, `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`,
   `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`,

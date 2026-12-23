@@ -101,10 +101,8 @@ impl Scan<'_> {
             .flat_map(|path| {
                 let exact = self.in_submodule(path)
                     || crate::tree::is_file(self.root, Path::new(path)).unwrap_or(true);
-                let others = match exact {
-                    true => Vec::new(),
-                    false => self.case_matches(path),
-                };
+                // git can track both `B.sh` and `b.sh`, and a macOS checkout holds one of them.
+                let others = self.case_matches(path);
                 exact.then(|| path.clone()).into_iter().chain(others)
             })
             .collect::<BTreeSet<String>>()
