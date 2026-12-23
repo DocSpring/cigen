@@ -2,6 +2,30 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.10
+
+### Skipping
+
+- The environment-file search now fails closed where a file reaches more files by a route cigen can't name (#570).
+  The step then counts as one that may write `$GITHUB_ENV`, so the job's later steps always run. This covers a
+  makefile's `include` by a pattern or a variable and a `Rakefile`'s `Dir[...]` load. It also covers just's `mod` and a
+  run across workspaces (`turbo`, `nx` and `lerna`). A script line that names the script's own path (`$0`,
+  `BASH_SOURCE`) counts unless it only prints a message. A script that sources a file by a path cigen can't see
+  (`. "${D}/env"`, ``. "`pwd`/env"``) counts too.
+- The search matches `GITHUB_ENV`, `GITHUB_PATH` and `BASH_ENV` in any letter case. A file name in another case
+  leads to each project file it may open on a runner whose file system ignores case. A quoted name that holds a
+  space (`sh "tools/my setup.sh"`) is followed too.
+- A `$GITHUB_ENV` line may now hand later steps a URL built from a computed value, when the value is trimmed to safe
+  characters (#586). One example is `echo "S3=http://127.0.0.1:${port%%[!0-9]*}" >> "$GITHUB_ENV"`. A plain `$port`
+  is still refused, because it could hold a line break that sets any variable for later steps. The URL must start
+  with a literal `http://` or `https://`, and the class may hold only `0-9`, `A-Z`, `a-z`, `.`, `_`, `:` and a final
+  `-`.
+- A script a step runs or sources may now write `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` when each line that
+  mentions one is a line the step could write itself, as in `echo "S3_DIR=$HOME/s3" >> "$GITHUB_ENV"` (#586). Later
+  steps are then read instead of refused. Any file the script leads to is still searched as before.
+- A guard, `if [ -n "${GITHUB_ENV:-}" ]; then`, and a brace group of such lines with one redirect,
+  `{ echo A=1; echo B=2; } >> "$GITHUB_ENV"`, now read in a step and in such a script.
+
 ## 0.13.9
 
 ### Skipping
