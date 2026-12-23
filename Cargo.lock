@@ -458,7 +458,7 @@ dependencies = [
 
 [[package]]
 name = "cigen"
-version = "0.13.9"
+version = "0.13.10"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -560,7 +560,7 @@ dependencies = [
 
 [[package]]
 name = "cigen-provider-circleci"
-version = "0.13.9"
+version = "0.13.10"
 dependencies = [
  "anyhow",
  "cigen",
@@ -572,7 +572,7 @@ dependencies = [
 
 [[package]]
 name = "cigen-provider-github"
-version = "0.13.9"
+version = "0.13.10"
 dependencies = [
  "anyhow",
  "cigen",

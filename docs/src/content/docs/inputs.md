@@ -722,7 +722,7 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   `$PWD`, `$GITHUB_WORKSPACE`, `$HOME` and `$RUNNER_TEMP`, and NAME isn't one that changes how a later script starts or
   where it goes (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `SHELLOPTS`, `CDPATH`, `HOME` and the like). In
   `$GITHUB_ENV`, a value that starts with a literal `http://` or `https://` may also hold a variable trimmed to a set
-  of safe characters, as in `echo "S3=http://127.0.0.1:${port%%[!0-9]*}" >> "$GITHUB_ENV"` (unreleased, on main).
+  of safe characters, as in `echo "S3=http://127.0.0.1:${port%%[!0-9]*}" >> "$GITHUB_ENV"`.
   GitHub reads the file line by line, so a plain `$port` could hold a line break and set any variable for later steps.
   The trim leaves only characters from its class. The class may hold only `0-9`, `A-Z`, `a-z`, `.`, `_`, `:` and a
   final `-`. An `unset` of one
@@ -739,7 +739,7 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   text of each file a step names for `GITHUB_PATH`, `GITHUB_ENV` and `BASH_ENV`: one that holds any of them (a script
   that writes one, `sh tools/setup_path.sh`), or that isn't text, makes cigen refuse the step that names it if a
   later step runs a command. Write such lines in the step instead, or make each of them a line the step could write
-  itself (unreleased, on main): a script the step names, runs or sources is read when every line of it that mentions
+  itself: a script the step names, runs or sources is read when every line of it that mentions
   one of the names is read alone as a step's own write, as in `echo "S3_DIR=$HOME/s3" >> "$GITHUB_ENV"`. Two more
   shapes read too, in a script and in a step: a guard, `if [ -n "${GITHUB_ENV:-}" ]; then`, and a brace group of such
   lines with one redirect, `{ echo A=1; echo B=2; } >> "$GITHUB_ENV"`. A script that defines an alias or a function
