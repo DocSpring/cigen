@@ -5,6 +5,7 @@ mod guard;
 mod moves;
 mod shell;
 mod strict;
+pub(in crate::inputs) use strict::complete;
 pub(in crate::inputs) use strict::folders;
 pub(in crate::inputs) use strict::only_read;
 

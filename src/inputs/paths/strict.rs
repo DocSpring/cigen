@@ -11,6 +11,8 @@ mod carried;
 pub(in crate::inputs) use carried::folders;
 mod checks;
 mod checksums;
+mod complete;
+pub(in crate::inputs) use complete::complete;
 mod compound;
 mod counters;
 mod env_files;
