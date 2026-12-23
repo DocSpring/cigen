@@ -13,12 +13,17 @@ use std::collections::BTreeMap;
 
 /// Each variable the job's `env:` blocks set, the most specific last: the top-level `github:`,
 /// the workflow's, the job's `github:` and its own `env:`. Only on a config whose every provider
-/// is GitHub, which resolves them so; on any other, none.
+/// is GitHub, which resolves them so; on any other, and for a job whose `container:` sets an
+/// `env:` of its own, none.
 pub(super) fn of_job(config: &CigenConfig, job: &Job) -> BTreeMap<String, Option<String>> {
     let mut env = BTreeMap::new();
     let github_only = !config.providers.is_empty()
         && config.providers.iter().all(|provider| provider == "github");
-    if !github_only {
+    // The steps run in the container, with its `env:` too, combined in a way not to rely on.
+    let container_env = (job.github.as_ref())
+        .and_then(|block| block.get("container"))
+        .is_some_and(|container| container.get("env").is_some());
+    if !github_only || container_env {
         return env;
     }
     let workflow = (job.workflow.as_ref()).and_then(|name| config.workflows.get(name));

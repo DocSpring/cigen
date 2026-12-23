@@ -110,6 +110,23 @@ fn the_steps_env_decides() {
     }
 }
 
+/// A job's `container:` with an `env:` of its own runs the steps with that too: no `env:` value
+/// is known there.
+#[test]
+fn a_container_env_makes_every_value_unknown() {
+    let job = format!(
+        "{ENV}github:\n  container:\n    image: ruby:3.4\n    env:\n      \
+         PGUSER: \"x; COPY t FROM PROGRAM 'sh tools/x.sh'\"\n"
+    );
+    assert!(repo("", &job, &[&run(CREATE)]).try_generate().is_err());
+    // A container with no `env:` leaves the job's values known.
+    let job = format!("{ENV}github:\n  container:\n    image: ruby:3.4\n");
+    let repo = repo("", &job, &[&run(CREATE)]);
+    if let Err(error) = repo.try_generate() {
+        panic!("{error}");
+    }
+}
+
 /// A value anything may have changed by the time the step runs, or one that isn't plain text,
 /// stays a value cigen can't see.
 #[test]

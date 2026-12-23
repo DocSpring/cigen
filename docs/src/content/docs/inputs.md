@@ -870,7 +870,7 @@ __dir__)`). cigen follows the script either one names. A
   A `$NAME` or `${NAME}` in double quotes in the client's words is read with the value an `env:` gives it (unreleased,
   on main), so `psql -c "CREATE ROLE $PGUSER LOGIN;"` with `PGUSER: app` in the job's `env:` is read, and the SQL it
   checks is the SQL that runs. The value must be plain text, from the most specific `env:` (the step's over the job's,
-  the job's over the workflow's), on a GitHub-only config. No earlier step may be an action or name `$GITHUB_ENV` or
+  the job's over the workflow's), on a GitHub-only config, in a job whose `container:` sets no `env:`. No earlier step may be an action or name `$GITHUB_ENV` or
   `$BASH_ENV`, which may set variables for later steps. Anywhere but a database client's words, such a variable is
   still a value cigen can't see.
   tar's, rsync's, ssh's, scp's and sftp's options are read from a list too: `tar --to-command`, `--checkpoint-action`,
