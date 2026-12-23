@@ -63,7 +63,7 @@ impl Walk<'_> {
     /// `dirs` are where the step runs: a script it names finds relative names and its task
     /// runners' files there.
     pub(super) fn notes_env_file(
-        &self,
+        &mut self,
         script: bool,
         root: &Path,
         relative: &str,
@@ -74,6 +74,9 @@ impl Walk<'_> {
         }
         let mut scan = Scan::new(root, dirs.iter().map(String::as_str));
         let found = scan.file(relative);
+        // Writes read as the step's own (#586): what reads a value a later step may hold
+        // treats it as written here.
+        self.env_file_mentioned |= scan.read_own;
         if scan.finish(found) {
             self.wrote_env_file(scan.trail());
         }
@@ -81,7 +84,12 @@ impl Walk<'_> {
 
     /// Notes for later steps that a task runner the step's `script` runs (from `start`, the root
     /// or a directory it names) reads a file that may write an environment file (#529).
-    pub(super) fn notes_runner_env_file(&self, start: &str, dirs: &BTreeSet<String>, script: &str) {
+    pub(super) fn notes_runner_env_file(
+        &mut self,
+        start: &str,
+        dirs: &BTreeSet<String>,
+        script: &str,
+    ) {
         let Some(root) = self.root else {
             return;
         };
@@ -93,6 +101,7 @@ impl Walk<'_> {
         let dirs = dirs.iter().map(String::as_str).chain([start]);
         let mut scan = Scan::new(root, dirs).only_reading(only_read);
         let found = scan.text(start, script, false);
+        self.env_file_mentioned |= scan.read_own;
         if scan.finish(found) {
             self.wrote_env_file(scan.trail());
         }

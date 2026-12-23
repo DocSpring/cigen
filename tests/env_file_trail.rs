@@ -33,7 +33,8 @@ fn refusal(first: &str, files: &[(&str, &str)]) -> String {
     stderr
 }
 
-const WRITER: (&str, &str) = ("tools/env.sh", "echo \"V=1\" >> \"$GITHUB_ENV\"\n");
+/// A write cigen can't read: a plain `echo` line would be read as the step's own (#586).
+const WRITER: (&str, &str) = ("tools/env.sh", "cat tools/v.env >> \"$GITHUB_ENV\"\n");
 
 #[test]
 fn the_refusal_names_the_writer_and_how_the_step_reaches_it() {
