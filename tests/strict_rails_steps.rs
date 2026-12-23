@@ -72,6 +72,9 @@ fn the_rows_cigen_can_read_leave_the_job_skipping() {
         // 7: an allocator outside the project and a one-line print.
         "LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libjemalloc.so.2 ruby --disable=gems -v -e \
          'puts \"YJIT: #{RubyVM::YJIT.enabled?}\"'\nsh tools/run_me.sh",
+        // 8: an allocator outside the project and a script given a literal spec directory.
+        "LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libjemalloc.so.2 sh tools/run_me.sh \
+         --use-runtime-info spec/system",
         // 10: an expression whose value is a plain token, in a copy's target. A command after a
         // copy in the same step is refused on its own, so the copy comes last.
         "sh tools/run_me.sh\ncp tmp/report.json tmp/report-a-${{ job.check_run_id }}.json",
