@@ -720,7 +720,12 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   `echo NAME=value >> "$GITHUB_ENV"` (on `$BASH_ENV`, `export NAME=value` and a fixed `unset NAME...` of plain names
   too), where the value's only expansions are
   `$PWD`, `$GITHUB_WORKSPACE`, `$HOME` and `$RUNNER_TEMP`, and NAME isn't one that changes how a later script starts or
-  where it goes (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `SHELLOPTS`, `CDPATH`, `HOME` and the like). An `unset` of one
+  where it goes (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `SHELLOPTS`, `CDPATH`, `HOME` and the like). In
+  `$GITHUB_ENV`, a value that starts with a literal `http://` or `https://` may also hold a variable trimmed to a set
+  of safe characters, as in `echo "S3=http://127.0.0.1:${port%%[!0-9]*}" >> "$GITHUB_ENV"` (unreleased, on main).
+  GitHub reads the file line by line, so a plain `$port` could hold a line break and set any variable for later steps.
+  The trim leaves only characters from its class. The class may hold only `0-9`, `A-Z`, `a-z`, `.`, `_`, `:` and a
+  final `-`. An `unset` of one
   of those, of `PATH` or of an `LD_` variable is refused too, as are `unset -f` and a name with an expansion. `PATH` may gain only
   runner directories (`$HOME`, `$RUNNER_TEMP`, `$RUNNER_TOOL_CACHE`, or an absolute path under a system or home
   directory), whether the step sets it, writes it to `$GITHUB_ENV` or `$BASH_ENV`, or adds a line to `$GITHUB_PATH`
