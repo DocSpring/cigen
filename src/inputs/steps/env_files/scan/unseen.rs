@@ -78,6 +78,12 @@ pub(in super::super) fn reach(file: Option<&str>, text: &str) -> Option<&'static
     {
         return Some("includes makefiles by a pattern or a variable");
     }
+    if makefile(file)
+        && (text.contains("shell") || text.contains("file") || text.contains("!="))
+        && super::make_shell::runs_shell_value(file, text)
+    {
+        return Some("runs a value make takes from a command or a file");
+    }
     let just = matches!(name, "justfile" | "Justfile" | ".justfile") || name.ends_with(".just");
     if just && text.contains("mod") && JUST_MOD.is_match(text) {
         return Some("loads a just module");
