@@ -2,6 +2,29 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.8
+
+### Skipping
+
+- A `${{ matrix.<key> }}` in a step is read when only GitHub's `include:` entries set the key, or when a value is empty
+  (#606). cigen reads the step once with each entry's value. It also reads the step with the key empty wherever a
+  combination may not set it, as GitHub does. This holds for a matrix given through `github: strategy`. Such a step was
+  refused before, so the job never skipped.
+- A step can run a script from an artifact that a job in `needs` uploads, when the artifact was downloaded into a
+  directory of its own under `/tmp` (`path: /tmp/dist`) (#605). That job's hash is in this one's, so the step is read.
+  It was refused before, so the job never skipped. This holds only when every run of the job is on a GitHub-hosted
+  runner, a new machine each time. A self-hosted runner may hold an earlier job's file there. A download into `/tmp`
+  itself, by pattern, from another run, or followed by another action, is still refused.
+- The refusals for a script run from a temporary directory, and for a path under one a cache or artifact restored, no
+  longer quote a placeholder command before the step's own.
+- A step that sources a committed script by a literal path before it runs anything else, as in `source tools/env`, is
+  now read with the script's text in place of that line (#604). The strict reader judges the text as it judges the
+  step's own: a `cd` in the script moves the commands after it, and anything cigen refuses in a step is refused there.
+  The script is an input too. Before, only a script of literal exports was read, and any other made the step refused.
+  A script that holds `return`, sources another script or runs `eval` is still refused. So is one that isn't
+  complete on its own, such as a last line ending in `\` or an `if` it doesn't close. A trusted or set-aside
+  step that sources such a script still hashes every file.
+
 ## 0.13.7
 
 ### Skipping
