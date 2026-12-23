@@ -2900,7 +2900,9 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    searched by their own text, not followed; an unknown key or one that isn't JSON is followed
    (`tests/env_file_mentions.rs`). Since #816 a package manager's `package.json` (`runners.rs`) is read for the
    scripts the text's commands run (`npm.rs::select`: `exec`, `dlx` and `npx` none, `run x` x and its hooks, the
-   lifecycle subcommands theirs, anything else and `-r`, `--filter` or `-C` every script), marked on the path
+   lifecycle subcommands theirs, a run in every member theirs too (#570: pnpm's `-r`, npm's `--workspaces`, `yarn
+   workspaces foreach` with its flags and `run`), anything else and `--filter`, `-C` or bun's `-r` every script),
+   marked on the path
    (`npm::with_selection`, held apart in the cache) and narrowed in `Scan::facts` (`npm::narrowed`: a script a kept
    one runs by name is added; `file:` or `link:` dependencies, a script that isn't a string or a runner cigen can't
    name read it whole). In JSON only a string value is read as a command (`npm::select_in`), and a
@@ -2940,7 +2942,8 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    (`env_files/scan/unseen.rs`, #570: make's pattern `include`, a Rakefile's `Dir[]`, just's `mod`, turbo, nx and
    lerna as a word before another, any script line naming `$0`/`${0`/`BASH_SOURCE` but a comment or a plain
    `echo`/`printf` message, a `.`/`source` of a path with `$` or a backtick outside `$HOME/`;
-   a makefile value from `$(shell)`, `$(file <)` or `!=` a recipe may run, `scan/make_shell.rs`, #992; `$(MAKE) -C` and npm/pnpm/yarn workspace runs were already refused). Names match
+   a makefile value from `$(shell)`, `$(file <)` or `!=` a recipe may run, `scan/make_shell.rs`, #992;
+   `$(MAKE) -C sub` is followed to `sub`'s makefile, `tests/env_file_followed_runs.rs`). Names match
    in any letter case, and a file name in another case leads to each case match (`Scan::case_matches`, the `lowered`
    map in `cache.rs`); a quoted name holding a space is followed in `reach.rs`; `tests/env_file_unseen_reach.rs`), a change
    to `PATH` or a `$GITHUB_PATH` line that may name a project directory
