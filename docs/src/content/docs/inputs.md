@@ -903,7 +903,10 @@ __dir__)`). cigen follows the script either one names. A
   hook's `entry`, lefthook's `run` commands and its `.lefthook/` directory. The files lefthook's `extends:` names count
   too. A lefthook `remotes:` entry fetches another repository's config, so the job always runs unless every remote's
   `ref` is a full commit SHA. A remote pre-commit hook is pinned by the `rev` in its config. `npm version`
-  and `yarn version` commit with hooks, so they count as git commands. git takes a long option abbreviated, so
+  and `yarn version` commit with hooks, so they count as git commands. With npm, pnpm and bun, so does any word starting
+  `vers` or `veri`, since npm takes abbreviations. The exception is a command that runs a script (`npm run verify`) or
+  only looks a package up (`npm view react version`), with only options cigen knows before it (unreleased, on main).
+  yarn takes no abbreviation, so only `version` itself counts there, and `yarn verify` runs a script. git takes a long option abbreviated, so
   `--templ=` counts as `--template`, `ls-remote --exec` as `--upload-pack`, and each `git config` option is read against
   git's own list with the value it takes (`--comm get` is `--comment get`): one not on it is refused. A
   write while a command sent to the background may still run is refused (add `wait` first) unless it's to a log or

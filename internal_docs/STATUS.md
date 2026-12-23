@@ -3007,7 +3007,9 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    arguments (`flock`, `taskset`; `strict/hooks.rs`, `Carried::hooks`, `wrapped.rs`, #533: `pre-commit install`,
    `husky`, `lefthook install`, `simple-git-hooks`, through `npx`, `uvx`, `poetry run` and others, any package manager
    command but `--ignore-scripts` installs; the node module's install, a local action's steps, `pnpm/action-setup`
-   `run_install`; `npm version` and `yarn version` count as git; not a script or Makefile that installs, a third-party
+   `run_install`; `npm version` and `yarn version` count as git (npm, pnpm and bun: any `vers`/`veri` word, unless the
+   command word after options of known arity is `run`, `run-script`, `rum`, `urn`, `view`, `v`, `info` or `show`;
+   yarn: the word `version`; `hooks::command_word`, #574); not a script or Makefile that installs, a third-party
    action that commits, a release tool that runs git itself, or `cargo-husky`; `tests/git_hooks_installed.rs`),
    a `git config` option outside its own table (each resolved, abbreviations and the
    value it takes included, so `--comm get` is `--comment get`), a `git config` or `git -c` key outside a short list

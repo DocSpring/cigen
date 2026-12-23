@@ -103,12 +103,53 @@ fn runs_hooks(command: &[&str]) -> bool {
         // `npm version` commits and tags, running hooks even with `--no-commit-hooks` (only
         // `--no-verify`), and a later flag undoes an earlier one. npm takes its alias `verison`
         // and any unique abbreviation (`vers`, `veri`), wherever the word stands (`npm --prefix
-        // . version`), so each such word counts.
-        "npm" | "pnpm" | "yarn" | "bun" => {
-            (rest.iter()).any(|word| word.starts_with("vers") || word.starts_with("veri"))
+        // . version`), so each such word counts, unless the command is one that runs a named
+        // script or only looks a package up (#574): `npm run verify`, `npm view react version`.
+        "npm" | "pnpm" | "bun" => {
+            let command = command_word(rest);
+            !command.is_some_and(|command| NOT_VERSION.contains(&command))
+                && (rest.iter()).any(|word| word.starts_with("vers") || word.starts_with("veri"))
         }
+        // yarn takes no abbreviation: only `version` itself (`yarn workspace a version`) bumps
+        // and commits, and `yarn verify` runs a script.
+        "yarn" => rest.contains(&"version"),
         _ => false,
     }
+}
+
+/// npm's commands after which no word is its own `version`: those that run a script the project
+/// names (`run` and its aliases) and those that only look a package up (`view` and its aliases).
+const NOT_VERSION: &[&str] = &[
+    "run",
+    "run-script",
+    "rum",
+    "urn",
+    "view",
+    "v",
+    "info",
+    "show",
+];
+
+/// Switches npm takes before its command that take no value.
+const SWITCHES: &[&str] = &["-s", "--silent", "-q", "--quiet", "-d", "-dd", "--no-color"];
+
+/// The command word of a package manager's `args`, when only options cigen knows the arity of
+/// stand before it: a `--name=value`, one of [`VALUED`] with its value, or one of [`SWITCHES`].
+/// None after any other option, which may take the next word as its value (`--loglevel silent
+/// version`), so the command could be any word after it.
+fn command_word<'a>(args: &[&'a str]) -> Option<&'a str> {
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        if !word.starts_with('-') {
+            return Some(word);
+        }
+        if VALUED.contains(word) {
+            words.next()?;
+        } else if !(word.starts_with("--") && word.contains('=')) && !SWITCHES.contains(word) {
+            return None;
+        }
+    }
+    None
 }
 
 /// The program a launcher runs and its arguments: `npx husky`, `pnpm exec husky`, `uvx
