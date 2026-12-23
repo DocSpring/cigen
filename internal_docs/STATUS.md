@@ -2935,10 +2935,14 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    (Discourse's `lib/tasks/autospec.rake` ran a dev script that `cd`s to a computed directory, and every `bin/rake`
    step was refused; `env_files/scan.rs` caches that reading apart from the strict one,
    `tests/env_file_task_runner.rs`); an interpreter's own move (`os.chdir`, `process.chdir`) isn't
-   seen; compressed files and UTF-32 aren't searched, names match case-sensitively (#570); it misses a built name, a
-   glob, an interpreter's import by
-   name, the runners the docs list and their own reach: `$(MAKE) -C`, make's glob `include`, a Rakefile's `Dir[]`,
-   just's `mod`, workspace runs, #570), a change to `PATH` or a `$GITHUB_PATH` line that may name a project directory
+   seen; compressed files and UTF-32 aren't searched; it misses a built name, a glob, an interpreter's import by
+   name and the runners the docs list; a route to more files it can't name counts as a write
+   (`env_files/scan/unseen.rs`, #570: make's pattern `include`, a Rakefile's `Dir[]`, just's `mod`, turbo, nx and
+   lerna as a word before another, any script line naming `$0`/`${0`/`BASH_SOURCE` but a comment or a plain
+   `echo`/`printf` message, a `.`/`source` of a path with `$` or a backtick outside `$HOME/`; `$(MAKE) -C` and npm/pnpm/yarn workspace runs were already refused). Names match
+   in any letter case, and a file name in another case leads to each case match (`Scan::case_matches`, the `lowered`
+   map in `cache.rs`); a quoted name holding a space is followed in `reach.rs`; `tests/env_file_unseen_reach.rs`), a change
+   to `PATH` or a `$GITHUB_PATH` line that may name a project directory
    (only runner directories and absolute paths under a system or home directory may join it, read with `.` and `//`
    dropped, never a `work` under a home directory or a `_work`, `strict/path_var.rs`; `PATH=tools:$PATH`,
    `printf -v PATH`),

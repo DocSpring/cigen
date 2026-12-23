@@ -93,8 +93,13 @@ pub(in crate::inputs) fn script_writes_read(text: &str) -> bool {
     }
     let lines: Vec<&str> = text.lines().collect();
     lines.iter().enumerate().all(|(index, line)| {
-        if !super::env_files::mentions(line) {
+        if !super::env_files::mentions(&line.to_ascii_uppercase()) {
             return true;
+        }
+        // A name in another letter case (`github_path`, which Windows reads) isn't a write the
+        // step grammar reads (#570).
+        if !super::env_files::mentions(line) {
+            return false;
         }
         // A line continued from the last, or onto the next, isn't a line alone.
         let continued = index > 0 && lines[index - 1].ends_with('\\');
@@ -173,6 +178,8 @@ mod tests {
             "echo A=1 >> \"$GITHUB_ENV\"\necho B=2 >> /home/runner/work/_temp/_runner_file_commands/set_env_x\n",
             "export GITHUB_ENV=/tmp/x\necho A=1 >> \"$GITHUB_ENV\"\n",
             "GITHUB_ENV=/tmp/x\n",
+            "echo \"$HOME/bin\" >> \"$github_path\"\n",
+            "open(os.environ['Github_Env'], 'a').write('A=1')\n",
         ] {
             assert!(!script_writes_read(text), "{text}");
         }

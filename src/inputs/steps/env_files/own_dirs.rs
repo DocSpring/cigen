@@ -76,7 +76,7 @@ pub(super) fn makefile(file: &str) -> bool {
 }
 
 /// Whether `file` is Ruby, where `__dir__` is the file's own directory.
-fn ruby(file: &str) -> bool {
+pub(super) fn ruby(file: &str) -> bool {
     let name = file.rsplit('/').next().unwrap_or(file);
     matches!(name, "Rakefile" | "rakefile" | "Rakefile.rb")
         || name.ends_with(".rake")
