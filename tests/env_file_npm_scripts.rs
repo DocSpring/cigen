@@ -56,6 +56,8 @@ const PACKAGE: &str =
 fn a_script_the_command_doesnt_run_isnt_followed() {
     for first in [
         "pnpm exec eslint .",
+        "pnpm -r exec eslint .",
+        "pnpm -r run lint",
         "pnpm run lint",
         "npm run --silent lint",
         "yarn run lint && pnpm exec tsc",
@@ -86,7 +88,6 @@ fn a_script_the_command_runs_is_followed() {
 #[test]
 fn what_cigen_cant_place_reads_every_script() {
     for first in [
-        "pnpm -r exec eslint .",
         "pnpm --filter web run lint",
         "pnpm run \"$TASK\"",
         "pnpm eslint .",

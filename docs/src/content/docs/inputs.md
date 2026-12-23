@@ -799,12 +799,15 @@ __dir__)`). cigen follows the script either one names. A
   other key, such as `scripts`, `main`, `bin` or a tool's settings, is followed. A package
   manager's command reads only the scripts it runs: none for `pnpm exec`, `npx` and `dlx`, `build`
   with `prebuild` and `postbuild` for `pnpm run build`, the lifecycle scripts for `install` or `ci`, and `test`,
-  `start`, `pack`, `publish` and `version` likewise. A script those run that runs another by name (`npm run setup`,
+  `start`, `pack`, `publish` and `version` likewise. A run in every workspace member (`pnpm -r run setup`,
+  `npm run setup --workspaces`, `yarn workspaces foreach -A run setup`) reads `setup` and its hooks in each member's
+  `package.json` (#570). A script those run that runs another by name (`npm run setup`,
   `run-s a b`, `concurrently "npm:a"`) adds that one. A subcommand cigen doesn't know, a script name built from a
   variable or a pattern, a script runner such as `turbo` or `nx`, and a dependency on a project folder (`file:`,
   `link:`) read every script, as before. So does any option but the few known to leave the package alone (`--silent`,
   `--if-present`, `--frozen-lockfile`, `--prefer-offline`, `--prod`, `--ignore-scripts`, `--reporter`, `--loglevel`
-  and `--no-` ones): `-r`, `--filter`, `-C` and an abbreviation npm expands (`--pref` for `--prefix`) among them. npm
+  and `--no-` ones): `--filter`, `-C`, bun's `-r` (which preloads a module)
+  and an abbreviation npm expands (`--pref` for `--prefix`) among them. npm
   runs `server.js` for `start` without a `start` script, and `node-gyp`, which reads `binding.gyp`, for `install`
   without an `install` or `preinstall` script, so those files are followed then. The workspace's member packages are
   read with the same scripts, and `.npmrc`, `.pnpmfile.cjs`, `.yarnrc.yml` and `pnpm-workspace.yaml` are followed
@@ -821,9 +824,8 @@ __dir__)`). cigen follows the script either one names. A
   runners it doesn't read (mise, tox, nox, `deno task`, composer, `cargo make`, invoke, poe, `uv run`, gradlew, ninja,
   meson, `cmake --build`, `cmake -S` and `cmake -C`'s initial-cache script). Where a file reaches more files by a
   route cigen can't name, the step counts as one that writes, so the job's later steps always run (#570). Those
-  routes are make's `$(MAKE) -C sub` and an `include` by a pattern or a variable, a `Rakefile`'s own `Dir[...]`, just's
-  `mod`, and a run across workspaces (`pnpm -r`, `--workspaces`, `yarn workspaces foreach`, and any `turbo`, `nx` or
-  `lerna` followed by another word).
+  routes are make's `include` by a pattern or a variable, a `Rakefile`'s own `Dir[...]`, just's `mod`, and any
+  `turbo`, `nx` or `lerna` followed by another word. make's `$(MAKE) -C sub` leads to `sub`'s makefile.
   A script line that names the script's own path (`$0`, `${0%/*}`, `BASH_SOURCE`) is one too, unless the line only
   prints a message (`echo "usage: $0 <dir>"`). So is a script that sources a file by a path holding a variable or a
   command (`. "${D}/env"`, ``. "`pwd`/env"``, though `$HOME/` is outside the project).
