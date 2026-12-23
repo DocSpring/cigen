@@ -42,7 +42,7 @@ runs:
       run: |
         cd "$GITHUB_WORKSPACE" || exit 1
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        ab13a97c715f3bdf6ed173c10f3cd691581039182a5426523a24393cdacb32bc  .github/cigen/install.sh
+        64ec8ad7ffddbc6f901d998e6d4267eaa8e64b268870373183f617b3263bc2a5  .github/cigen/install.sh
         E
         sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" "$CIGEN_VERSION"
     - name: Compute source hash
