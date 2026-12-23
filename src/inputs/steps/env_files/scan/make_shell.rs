@@ -1,17 +1,23 @@
-//! A make variable whose value comes from a command or a file (#570): `$(shell ...)`,
+//! A make variable whose value comes from a command or a file (#570, #992): `$(shell ...)`,
 //! `$(file <...)` or `NAME != command`. Its value, a program to run or a path, exists only when
-//! make runs, so the search can't name what a recipe using it runs. A makefile counts as such a
-//! route when one of these values may reach a command:
+//! make runs, so the search can't name what make runs with it. A value is tainted when it comes
+//! from one of those, or when it uses a tainted value (`RUN = $(TOOL) --x`, a `define` block).
+//! A makefile counts as such a route when one of these holds:
 //!
-//! - a line uses one (or `$(shell ...)` itself), unless the line is a comment, a conditional
-//!   (`ifeq ($(UNAME),Darwin)`) or a recipe's plain `echo` or `printf`;
-//! - one is exported, to every recipe's environment;
-//! - the makefile includes another or may be included (a `.mk` file), where another file's
-//!   recipes may use it.
+//! - A line uses a tainted value, a computed name (`$($(N))`) or `$(shell ...)` itself, unless
+//!   the line is a comment, a conditional (`ifeq ($(UNAME),Darwin)`) or a recipe's plain `echo`
+//!   or `printf`.
+//! - A command run with a tainted value, wherever it is: in a conditional or a recipe's
+//!   message (`ifeq ($(shell sh $(TOOL)),y)`), or in an assignment, whatever its operator
+//!   (`X := $(shell sh $(TOOL))`, `X != sh $(TOOL)`). An immediate one (`:=`, `!=`) runs as
+//!   make reads it, and a deferred one (`=`) wherever it's expanded, even in a message.
+//! - A tainted value is exported, to every recipe's environment.
+//! - The makefile includes another or may be included (a `.mk` file), where another file's
+//!   recipes may use the value.
 //!
-//! A variable whose value uses such a variable is one too (`RUN = $(TOOL) --x`), as is a
-//! `define` block that uses one. Names are matched as whole words anywhere on a line, so a
-//! call (`$(call RUN)`) or a single-letter reference (`$T`) counts.
+//! Names are matched as whole words anywhere on a line, so a call (`$(call RUN)`) or a
+//! single-letter reference (`$T`) counts. A literal command (`$(shell uname)`) isn't a route:
+//! the search reads the names in it like any other text.
 
 use regex::Regex;
 use std::collections::BTreeSet;
@@ -29,41 +35,71 @@ static ASSIGNMENT: LazyLock<Regex> = LazyLock::new(|| {
 /// The functions whose value comes from outside the makefile.
 const SOURCES: [&str; 4] = ["$(shell", "${shell", "$(file", "${file"];
 
+/// A variable's assignment, or a `define` block.
+struct Value<'t> {
+    name: &'t str,
+    value: &'t str,
+    export: bool,
+    /// Runs a command or reads a file (`$(shell`, `$(file`, `!=`).
+    runs: bool,
+}
+
+/// Whether `text` holds a source function.
+fn sources(text: &str) -> bool {
+    SOURCES.iter().any(|source| text.contains(source))
+}
+
+/// Whether `text` expands a computed variable name (`$($(N))`).
+fn computed(text: &str) -> bool {
+    text.contains("$($") || text.contains("${$")
+}
+
 /// Whether `text`, a makefile `file`'s, uses a value from a command or a file where it may run.
 pub(in super::super) fn runs_shell_value(file: &str, text: &str) -> bool {
     let joined = text.replace("\\\r\n", " ").replace("\\\n", " ");
-    let lines: Vec<&str> = joined.lines().collect();
-    let mut values: Vec<(String, String, bool)> = Vec::new();
+    let mut values: Vec<Value> = Vec::new();
     let mut uses: Vec<&str> = Vec::new();
+    let mut expanded: Vec<&str> = Vec::new();
     let mut exports: Vec<&str> = Vec::new();
-    let mut block: Option<(String, String)> = None;
+    let mut block: Option<(&str, usize)> = None;
     let mut includes = false;
-    for line in &lines {
+    let mut at = 0;
+    for line in joined.split_inclusive('\n') {
+        let start = at;
+        at += line.len();
+        let line = line.trim_end_matches(['\n', '\r']);
         let trimmed = line.trim_start();
-        if let Some((name, body)) = block.as_mut() {
+        if let Some((name, from)) = block {
             if trimmed.starts_with("endef") {
-                values.push((std::mem::take(name), std::mem::take(body), false));
+                let value = &joined[from..start];
+                values.push(Value {
+                    name,
+                    value,
+                    export: false,
+                    runs: sources(value),
+                });
                 block = None;
-            } else {
-                body.push_str(line);
-                body.push('\n');
             }
             continue;
         }
         if let Some(rest) = define(trimmed) {
             let name = rest.split([' ', '\t', '=', ':', '?', '+', '!']).next();
-            block = Some((name.unwrap_or_default().to_string(), String::new()));
+            block = Some((name.unwrap_or_default(), at));
             continue;
         }
         if !line.starts_with('\t') {
+            if trimmed.starts_with('#') {
+                continue;
+            }
             if let Some(found) = ASSIGNMENT.captures(line) {
-                let source = &found[3] == "!=" || SOURCES.iter().any(|s| found[4].contains(s));
-                let value = if source {
-                    format!("{}$(shell)", &found[4])
-                } else {
-                    found[4].to_string()
-                };
-                values.push((found[2].to_string(), value, found[1].contains("export")));
+                let (name, op, value) = (found.get(2), &found[3], found.get(4));
+                let value = value.map_or("", |value| value.as_str());
+                values.push(Value {
+                    name: name.map_or("", |name| name.as_str()),
+                    value,
+                    export: found[1].contains("export"),
+                    runs: op == "!=" || sources(value),
+                });
                 continue;
             }
             let word = trimmed.split([' ', '\t']).next().unwrap_or_default();
@@ -74,38 +110,75 @@ pub(in super::super) fn runs_shell_value(file: &str, text: &str) -> bool {
                 exports.push(line);
             }
         }
-        if !exempt(line) {
+        if exempt(line) {
+            expanded.push(line);
+        } else {
             uses.push(line);
         }
     }
-    if let Some((name, body)) = block {
-        values.push((name, body, false));
+    if let Some((name, from)) = block {
+        let value = &joined[from.min(joined.len())..];
+        values.push(Value {
+            name,
+            value,
+            export: false,
+            runs: sources(value),
+        });
     }
-    let mut tainted: BTreeSet<&str> = BTreeSet::new();
-    loop {
-        let before = tainted.len();
-        for (name, value, _) in &values {
-            if value.contains("$(shell)") || tainted.iter().any(|t| names(value, t)) {
-                tainted.insert(name.as_str());
+    let fixed = |grows: &dyn Fn(&Value, &BTreeSet<&str>) -> bool| {
+        let mut set: BTreeSet<&str> = BTreeSet::new();
+        loop {
+            let before = set.len();
+            for value in &values {
+                if grows(value, &set) {
+                    set.insert(value.name);
+                }
+            }
+            if set.len() == before {
+                return set;
             }
         }
-        if tainted.len() == before {
-            break;
-        }
+    };
+    let named = |text: &str, set: &BTreeSet<&str>| set.iter().any(|name| names(text, name));
+    // In its own value a name counts only as a reference: `VERSION := $(shell cat VERSION)`
+    // reads a file of that name.
+    let refers = |value: &Value, set: &BTreeSet<&str>| {
+        (set.iter()).any(|name| {
+            if *name == value.name {
+                [format!("$({name}"), format!("${{{name}")]
+                    .iter()
+                    .any(|reference| {
+                        names(value.value, &reference[2..])
+                            && value.value.contains(reference.as_str())
+                    })
+            } else {
+                names(value.value, name)
+            }
+        })
+    };
+    let tainted = fixed(&|value, set| value.runs || refers(value, set));
+    if tainted.is_empty() {
+        return (uses.iter()).any(|line| sources(line));
     }
+    // A command run with a tainted value. An assignment that runs one counts whatever its
+    // operator, so a deferred variable that would run one again where it's expanded has
+    // already counted.
+    let runs_tainted = |text: &str| named(text, &tainted) || computed(text);
+    let value_runs =
+        |value: &Value| value.runs && (refers(value, &tainted) || computed(value.value));
     let included = includes
         || !matches!(
             file.rsplit('/').next(),
             Some("Makefile" | "makefile" | "GNUmakefile")
         );
-    let exported = (values.iter())
-        .any(|(name, _, export)| *export && tainted.contains(name.as_str()))
-        || (exports.iter()).any(|line| {
-            line.contains(".EXPORT_ALL_VARIABLES") || tainted.iter().any(|t| names(line, t))
-        });
-    (uses.iter()).any(|line| {
-        SOURCES.iter().any(|s| line.contains(s)) || tainted.iter().any(|t| names(line, t))
-    }) || (!tainted.is_empty() && (included || exported))
+    let exported = (values.iter()).any(|value| value.export && tainted.contains(value.name))
+        || (exports.iter())
+            .any(|line| line.contains(".EXPORT_ALL_VARIABLES") || named(line, &tainted));
+    included
+        || exported
+        || (uses.iter()).any(|line| sources(line) || runs_tainted(line))
+        || (expanded.iter()).any(|line| (sources(line) && runs_tainted(line)) || computed(line))
+        || (values.iter()).any(|value| value_runs(value) || computed(value.value))
 }
 
 /// What follows `define` (or `override define`, `export define`) on a line that opens a block.
@@ -122,7 +195,8 @@ fn define(trimmed: &str) -> Option<&str> {
     (after.starts_with([' ', '\t'])).then(|| after.trim_start())
 }
 
-/// Whether `line` can't run a value: a comment, a conditional or a recipe's plain message.
+/// Whether `line` can't run a value itself: a comment, a conditional or a recipe's plain message.
+/// make still expands it, so a value whose expansion runs a command counts there.
 fn exempt(line: &str) -> bool {
     let trimmed = line.trim_start();
     if trimmed.starts_with('#') {
@@ -179,6 +253,18 @@ mod tests {
             "s: ; $(shell cat .tool)\n",
             "s:\n\t@echo $(shell sh .tool)\n",
             "$(eval TOOL := $(shell cat .tool))\n",
+            "TOOL := $(shell cat .tool)\nX := $(shell sh tools/$(TOOL))\n",
+            "TOOL := $(shell cat .tool)\nX = $(shell sh tools/$(TOOL))\nifeq ($(X),y)\nendif\n",
+            "TOOL := $(shell cat .tool)\nX = $(shell sh tools/$(TOOL))\ns:\n\t@echo $(X)\n",
+            "TOOL := $(shell cat .tool)\nX = $(shell sh tools/$(TOOL))\ns:\n\t# $(X)\n",
+            "TOOL := $(shell cat .tool)\nX = $(shell sh $(TOOL))\nY = $(X)\nZ := $(Y)\n",
+            "TOOL := $(shell cat .tool)\nX != sh tools/$(TOOL)\n",
+            "TOOL := $(shell cat .tool)\nifeq ($(shell sh tools/$(TOOL)),y)\nendif\n",
+            "T != cat .tool\nifeq ($(shell sh tools/$(T)),)\nendif\n",
+            "TOOL := $(shell cat .tool)\nN = TOOL\ns:\n\tsh tools/$($(N))\n",
+            "TOOL := $(shell cat .tool)\nN = TOOL\ns:\n\t@echo ${$(N)}\n",
+            "TOOL := $(shell cat .tool)\nN = $(subst x,,TOxOL)\ns:\n\tsh tools/$($(N))\n",
+            "TOOL := $(shell cat .tool)\ndefine X\n$(shell sh $(TOOL))\nendef\ns:\n\t@echo $(X)\n",
         ] {
             assert!(runs_shell_value("Makefile", text), "{text}");
         }
@@ -194,6 +280,10 @@ mod tests {
             "TOOLS = tools/a.sh\ns:\n\tsh $(TOOLS)\n",
             "UNAME := $(shell uname)\nNAME = $(UNAME)-x\n",
             "TOOL := $(shell cat .tool)\ns:\n\techo TOOLS\n",
+            "VERSION = $(shell git describe)\ns:\n\t@echo $(VERSION)\n",
+            "UNAME := $(shell uname)\nOS := $(UNAME)-x\nifeq ($(OS),Linux-x)\nendif\n",
+            "UNAME := $(shell uname)\n# $(shell sh $(UNAME))\n",
+            "N = TOOL\ns:\n\techo $($(N))\n",
         ] {
             assert!(!runs_shell_value("Makefile", text), "{text}");
         }

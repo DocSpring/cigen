@@ -2942,7 +2942,8 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    (`env_files/scan/unseen.rs`, #570: make's pattern `include`, a Rakefile's `Dir[]`, just's `mod`, turbo, nx and
    lerna as a word before another, any script line naming `$0`/`${0`/`BASH_SOURCE` but a comment or a plain
    `echo`/`printf` message, a `.`/`source` of a path with `$` or a backtick outside `$HOME/`;
-   a makefile value from `$(shell)`, `$(file <)` or `!=` a recipe may run, `scan/make_shell.rs`, #992;
+   a makefile value from `$(shell)`, `$(file <)` or `!=` a recipe or a command may run, or a computed
+   name with one, `scan/make_shell.rs`, #992;
    `$(MAKE) -C sub` is followed to `sub`'s makefile, `tests/env_file_followed_runs.rs`). Names match
    in any letter case, and a file name in another case leads to each case match (`Scan::case_matches`, the `lowered`
    map in `cache.rs`); a quoted name holding a space is followed in `reach.rs`; `tests/env_file_unseen_reach.rs`), a change

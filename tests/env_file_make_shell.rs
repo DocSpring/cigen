@@ -58,6 +58,11 @@ fn a_recipe_runs_a_variable_set_by_a_command() {
         "TOOL := $(shell cat .tool)\nRUN = sh tools/$(TOOL)\ns:\n\tcd src && $(RUN)\n",
         "export TOOL := $(shell cat .tool)\ns:\n\tsh \"tools/$$TOOL\"\n",
         "s:\n\tsh tools/$(shell cat .tool)\n",
+        "TOOL := $(shell cat .tool)\nX := $(shell sh tools/$(TOOL))\ns:\n\techo plain\n",
+        "TOOL := $(shell cat .tool)\nX = $(shell sh tools/$(TOOL))\nifeq ($(X),y)\nendif\ns:\n\techo plain\n",
+        "TOOL := $(shell cat .tool)\nX = $(shell sh tools/$(TOOL))\ns:\n\t@echo $(X)\n",
+        "T != cat .tool\nifeq ($(shell sh tools/$(T)),)\nendif\ns:\n\techo plain\n",
+        "TOOL := $(shell cat .tool)\nN = $(subst x,,TOxOL)\ns:\n\tsh tools/$($(N))\n",
     ] {
         assert!(moves(&[("Makefile", makefile)]), "{makefile}");
     }

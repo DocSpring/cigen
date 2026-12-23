@@ -831,8 +831,10 @@ __dir__)`). cigen follows the script either one names. A
   command (`. "${D}/env"`, ``. "`pwd`/env"``, though `$HOME/` is outside the project).
   So is a makefile variable whose value make takes from a command or a file (`TOOL := $(shell cat .tool)`,
   `$(file <.tool)`, `TOOL != cat .tool`) when a recipe may run it (unreleased, on main). A recipe may run the value
-  when any line but a comment, a conditional or a plain `echo` uses it. An exported value counts, and so does any
-  such value in a makefile that includes another or is a `.mk` file.
+  when any line but a comment, a conditional or a plain `echo` uses it. A command run with the value counts
+  anywhere, even in a conditional (`ifeq ($(shell sh tools/$(TOOL)),y)`) or an assignment no recipe uses. So does a
+  computed name (`$($(N))`). An exported value counts, and so does any such value in a makefile that includes another
+  or is a `.mk` file.
   `GITHUB_ENV`, `GITHUB_PATH` and `BASH_ENV` match in any letter case (Windows reads `github_path`). A file name in
   another case leads to every project file with that name in any case on a runner whose file system ignores case. A variable
   that makes a program run another one or load files
