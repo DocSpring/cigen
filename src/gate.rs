@@ -277,11 +277,35 @@ pub struct JobOutcome {
 
 impl JobOutcome {
     /// Its rule and which skips of its needs explain its own, in this run: a job whose own `if`
-    /// may be false, and was true in this run, is judged as a planned job, or one the planner
-    /// leaves out, and runs past skipped needs when its `if` is true after one.
-    fn effective(&self) -> (SkipRule, NeedSkips) {
+    /// may be false, and was true in the case this run's needs gave it, is judged as a planned
+    /// job, or one the planner leaves out, and runs past skipped needs when its `if` is true
+    /// after one. The case is read from the jobs `before_with` names for the job's rule: one
+    /// failed or was cancelled, else one skipped, else all passed.
+    fn effective<'a>(
+        &'a self,
+        by_name: &BTreeMap<&'a str, &'a JobOutcome>,
+    ) -> (SkipRule, NeedSkips) {
+        let was_true = |own: OwnValues| {
+            let needs = before_with(self, self.rule.need_skips, by_name);
+            let any = |results: &[&str]| {
+                needs.iter().any(|need| {
+                    by_name
+                        .get(need)
+                        .is_some_and(|need| results.iter().any(|result| result_is(need, result)))
+                })
+            };
+            // After a failed need the skip is explained through that need whatever this says;
+            // the case is read for its own sake, as GitHub would.
+            if any(&["failure", "cancelled"]) {
+                own.need_failed
+            } else if any(&["skipped"]) {
+                own.need_skipped
+            } else {
+                own.needs_passed
+            }
+        };
         match (self.rule.rule, self.own) {
-            (SkipRule::If, Some(own)) if own.needs_passed => (
+            (SkipRule::If, Some(own)) if was_true(own) => (
                 if self.planned {
                     SkipRule::Plan
                 } else {
@@ -332,7 +356,7 @@ fn why<'a>(
     if !visiting.insert(name) {
         return Why::Unexplained;
     }
-    let (rule, need_skips) = job.effective();
+    let (rule, need_skips) = job.effective(by_name);
     let reason = if rule == SkipRule::If {
         Why::Condition
     } else if rule == SkipRule::Plan && job.plan.eq_ignore_ascii_case("skip") {
@@ -423,7 +447,7 @@ pub fn judge(jobs: &[JobOutcome], planner: &str) -> Vec<String> {
             "skipped" => {
                 if why(name, planner, &by_name, &mut whys, &mut BTreeSet::new()) == Why::Unexplained
                 {
-                    problems.push(unexplained(job));
+                    problems.push(unexplained(job, &by_name));
                 }
             }
             other => problems.push(format!(
@@ -435,7 +459,7 @@ pub fn judge(jobs: &[JobOutcome], planner: &str) -> Vec<String> {
     problems
 }
 
-fn unexplained(job: &JobOutcome) -> String {
+fn unexplained<'a>(job: &'a JobOutcome, by_name: &BTreeMap<&'a str, &'a JobOutcome>) -> String {
     let name = &job.name;
     if job.rule.rule == SkipRule::StandIn {
         return format!(
@@ -443,7 +467,7 @@ fn unexplained(job: &JobOutcome) -> String {
              skipped, and reports in that job's place"
         );
     }
-    let (rule, need_skips) = job.effective();
+    let (rule, need_skips) = job.effective(by_name);
     let why = match rule {
         SkipRule::Plan => format!(
             "the plan for it was {}",

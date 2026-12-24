@@ -299,8 +299,8 @@ cigen adds two jobs to the workflow, both on `ubuntu-latest`:
   `&&` and `||`: one it can't see into, such as `failure() == false`, is a config error. A job skipped because a job it
   needs failed fails the gate through that need. The gate evaluates a job's own `if` again in its run (unreleased, on
   main), with each status function set to what it returns when every need passed, when one skipped and when one
-  failed. An `if` that was true when every need passed doesn't explain the job's skip, which then needs the plan or a
-  job it needs. One that was true after a skipped need runs the job past that skip, and one that was true after a
+  failed, and reads the value for what the jobs it needs did in that run. An `if` that was true there doesn't explain
+  the job's skip, which then needs the plan or a job it needs. One that was true after a skipped need runs the job past that skip, and one that was true after a
   failed need runs it past a failed planner. Only an `if` that reads `github` (but `github.job` and `github.action*`),
   `vars`, `inputs` and the `needs` of the jobs the gate checks is evaluated again, with no `[...]` index. Any other
   `if` that may be false explains any skip, as before. Any other skip, of a job whose plan was `run` or of a job the planner

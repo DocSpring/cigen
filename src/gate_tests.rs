@@ -79,6 +79,30 @@ fn an_own_if_true_after_a_skipped_need_runs_past_it() {
     assert!(problems[0].contains("`report` was skipped"), "{problems:?}");
 }
 
+/// The case the run's needs gave the job decides: an `if` false with every need passed but true
+/// after a skipped one (`!success() && github.ref == 'refs/heads/main'`) explains no skip in a
+/// run where a need skipped, and one false there explains it whatever it is otherwise.
+#[test]
+fn the_case_the_needs_gave_decides_the_own_if() {
+    let skipped = outcome("build", "plan", "skipped", "skip");
+    let passed = outcome("build", "plan", "success", "run");
+    let failed = outcome("build", "plan", "failure", "run");
+    let deploy = |own: &str| with_own("deploy", "if:build", "skipped", "run", true, own);
+    // True after the skip: nothing explains it (a `skip` plan of a need explains nothing for a
+    // guarded job's own skip, as `build`'s plan skip isn't an `if`).
+    let problems = judged(&[skipped.clone(), deploy("ftf")]);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("`deploy` was skipped"), "{problems:?}");
+    // False after the skip: its `if` explains it, though it was true with every need passed.
+    assert!(judged(&[skipped, deploy("tff")]).is_empty());
+    // Every need passed: the first letter decides.
+    assert!(judged(&[passed.clone(), deploy("ftf")]).is_empty());
+    assert_eq!(judged(&[passed, deploy("tff")]).len(), 1);
+    // A failed need fails the gate through it, and its letter is the third.
+    let problems = judged(&[failed, deploy("fft")]);
+    assert_eq!(problems, ["`build` failed"], "{problems:?}");
+}
+
 /// Known problem 50's third case: a failed planner explained the skip of a job whose own `if`
 /// runs it past skipped jobs, though `always()` and `!cancelled()` run it then anyway.
 #[test]

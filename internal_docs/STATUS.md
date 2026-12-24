@@ -3906,8 +3906,9 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     which part of the job's condition was false. The gate's check step now gets each job's own `if` as GitHub
     expressions evaluated in its run (`CIGEN_GATE_OWN`, `gate_own.rs`, rendered in `planner/gate.rs`): one per case,
     every need passed, a need skipped, a need failed, with the status functions set to match and `success() &&`
-    first for an `if` with none. `JobOutcome::effective` judges a job whose `if` was true when every need passed as a
-    planned job or one the planner leaves out. Its needs count as `*` unless guarded, or as `!` when the `if` was true
+    first for an `if` with none. `JobOutcome::effective` reads the value for the case the run gave the job (a need
+    failed or was cancelled, else one skipped, else all passed, over the jobs `before_with` names), and judges a job
+    whose `if` was true there as a planned job or one the planner leaves out. Its needs count as `*` unless guarded, or as `!` when the `if` was true
     after a skipped need. A failed planner explains no skip of a job whose `if` was true after a failed need
     (`always()`). Only an `if` that reads `github` (but `github.job` and `github.action*`), `vars`, `inputs` and the
     gate's checked jobs' `needs`, with no `[...]` index, is evaluated again; any other one explains any skip, as
