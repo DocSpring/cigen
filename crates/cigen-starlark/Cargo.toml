@@ -3,7 +3,7 @@
 # (tests/serde_json_features.rs). Its version is cigen's: cigen refuses any other.
 [package]
 name = "cigen-starlark"
-version = "0.13.12"
+version = "0.13.13"
 edition = "2024"
 authors = ["Nathan Broadbent / DocSpring Inc"]
 description = "Evaluates the .star files of a cigen config, for cigen"
