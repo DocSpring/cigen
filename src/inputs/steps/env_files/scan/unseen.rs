@@ -121,6 +121,11 @@ pub(in super::super) fn reach(file: Option<&str>, text: &str) -> Option<&'static
     if !file.is_empty() && sources && SOURCED.captures_iter(text).any(|found| !outside(&found[1])) {
         return Some("sources a file by a path cigen can't see");
     }
+    if !file.is_empty() && super::computed_runs::runs_computed(file, text) {
+        return Some(
+            "runs content cigen can't see (a pipe into a shell, computed stdin, `eval` or a substitution)",
+        );
+    }
     let workspaces = ["turbo", "nx", "lerna"]
         .iter()
         .any(|runner| text.contains(runner));
