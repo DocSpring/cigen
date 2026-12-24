@@ -78,6 +78,10 @@ pub fn run_step_printing(
         .env("CIGEN_NODE_DIST_URL", super::node_dist_url())
         .env("CIGEN_RUST_DIST_URL", super::rust_dist_url())
         .env("CIGEN_IMAGE_DIGESTS", super::image_digests_url())
+        // Action refs and files from the same stand-ins as `support::cigen`, so a planned job
+        // that uses an action hashes alike in both, and no test asks github.com (#1005).
+        .env("CIGEN_ACTION_REFS_FILE", super::action_refs_url())
+        .env("CIGEN_ACTION_FILES", super::action_files_url())
         .env("GITHUB_ENV", env_file.path())
         .env("CIGEN_COMMAND_OUTPUTS_FILE", super::command_outputs_url())
         .envs(env.iter().cloned());
