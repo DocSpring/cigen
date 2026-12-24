@@ -414,3 +414,80 @@ fn a_trusted_link_under_a_literal_folder_counts_there() {
         assert!(explained.contains(RUNS), "{run}: {explained}");
     }
 }
+
+/// #999's review: `ln` with one operand links that operand's name in the step's directory; a
+/// target folder in any spelling is where a copy lands; and `cp -s` makes links whether or not
+/// one exists to copy, in a step cigen reads too.
+#[test]
+fn every_spelling_of_where_a_link_lands_counts() {
+    let run = |steps: &[(&str, bool)], with_link: bool| {
+        let steps: String = (steps.iter())
+            .map(|(command, trusted)| {
+                let trust = if *trusted {
+                    "            trust_inputs: covered by the inputs\n"
+                } else {
+                    ""
+                };
+                format!("{}{trust}", step(&format!("'{command}'")))
+            })
+            .collect();
+        let repo = fixture("", "", &steps);
+        if with_link {
+            std::os::unix::fs::symlink("../..", repo.path().join("tools/sub/up")).unwrap();
+            repo.commit("a link up");
+        }
+        explained(&repo)
+    };
+    for (steps, with_link) in [
+        (
+            vec![("ln -s \"$D\"", true), ("echo hi > bin/x", false)],
+            false,
+        ),
+        (
+            vec![("ln -s /opt/tool/bin", true), ("echo hi > bin/x", false)],
+            false,
+        ),
+        (
+            vec![
+                ("cp -a --target-directory=plugins tools/sub \"$X\"", true),
+                ("echo hi > plugins/sub/up/q.log", false),
+            ],
+            true,
+        ),
+        (
+            vec![
+                ("cp -atplugins tools/sub \"$X\"", true),
+                ("echo hi > plugins/sub/up/q.log", false),
+            ],
+            true,
+        ),
+        (
+            vec![("cp -s \"$X\" h", true), ("echo hi > h/q.log", false)],
+            false,
+        ),
+        (
+            vec![("cp -rs \"$X\" h", true), ("echo hi > h/q.log", false)],
+            false,
+        ),
+        (
+            vec![("ln -s /etc/hosts h", false), ("echo x > h", false)],
+            false,
+        ),
+        (
+            vec![("cp -s /etc/hosts h", false), ("echo x > h", false)],
+            false,
+        ),
+        (
+            vec![("cp -s ../.. up4", false), ("echo hi > up4/x.log", false)],
+            false,
+        ),
+    ] {
+        let explained = run(&steps, with_link);
+        assert!(explained.contains(RUNS), "{steps:?}: {explained}");
+    }
+    let explained = run(
+        &[("ln -s /opt/tool/bin", true), ("sh tools/check.sh", false)],
+        false,
+    );
+    assert!(!explained.contains(RUNS), "{explained}");
+}

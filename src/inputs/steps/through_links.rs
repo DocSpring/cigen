@@ -50,12 +50,20 @@ impl Walk<'_> {
         let through = |path: &str, made: &BTreeSet<String>| {
             dirs.iter().any(|dir| pops_a_link(root, dir, path, made))
         };
+        // A word that names a link an earlier step made reads or writes where it leads
+        // (`ln -s /etc/hosts h`, then `echo x > h`; #999's review). Within the step that made it
+        // nothing may follow the write, and its own words name it.
+        let names_a_link = |path: &str| {
+            dirs.iter().any(|dir| {
+                (resolve_each(dir, path).iter()).any(|name| earlier.contains(&name.to_lowercase()))
+            })
+        };
         let path = (links.iter().map(String::as_str))
             .find(|path| through(path, &earlier))
             .or_else(|| {
                 (targets.iter().map(|target| target.as_str()))
                     .chain(words(text).flat_map(|word| std::iter::once(word).chain(attached(word))))
-                    .find(|path| through(path, &made_links))
+                    .find(|path| through(path, &made_links) || names_a_link(path))
             })?;
         let why = if through(path, &BTreeSet::new()) {
             "a `..` after a symbolic link"
