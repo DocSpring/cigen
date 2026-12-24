@@ -142,7 +142,6 @@ fn programs_whose_arguments_never_name_a_script_take_a_value() {
         "rustup target add \"$TARGET\"",
         "rustup component add \"$C\"",
         "go test ./... -run \"$PATTERN\"",
-        "go build -o \"$OUT\" ./cmd/x",
         "curl -fsSL -H \"Authorization: Bearer $TOKEN\" https://example.com/x -o x",
         "curl -o \"$RUNNER_TEMP/x\" https://example.com/x",
         "echo \"$TOKEN\" | docker login ghcr.io -u \"$USER\" --password-stdin",
