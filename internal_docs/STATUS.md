@@ -3226,8 +3226,14 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    Each link a step makes (`writers/links.rs::made`: the destination, or `-t` folder and name, under both readings) is
    kept as a project path, read from each directory the step may be in, in `Carried::made_links`; a path that goes on
    through one, in that step or a later one, is refused (`steps/through_links.rs`, `pops_a_link`), and so is a link
-   text through one an earlier step made. A `cp`, `mv`, `rsync` or hard `ln` is recorded too (`Made::Copy`,
-   `writers/copies.rs`, #580): where each source lands becomes a link when the source is one (the job's, or the
+   text through one an earlier step made. A `cp`, `mv`, `git mv`, `rsync`, `ditto` or hard `ln` is recorded too
+   (`Made::Copy`, `writers/copies.rs`, #580, #588), and so is any other write that may make a link
+   (`writers/extracts.rs`, `Made::Extract`): where an archive lands (`tar`'s `-C`, `unzip -d`, `ditto -x`, `7z -o`,
+   `unar -o`), a clone's or worktree's folder, or `paths::ANYWHERE` for the root, a folder `copies::unquoted` can't
+   place, or a writer not on `NO_LINKS` (git forms that write only HEAD's files are listed in `extracts::git`).
+   ANYWHERE reaches only later steps, and only project paths: never an absolute path outside the project, `~` or an
+   option word, though a short option's attached value is read as a word (`through_links::attached`). A needed
+   job's artifact (`across::extracts_artifact`) and a step whose refusals are notes record no extraction. For a copy: where each source lands becomes a link when the source is one (the job's, or the
    checkout's by `tree::is_link`; a failed question counts), and each link under a source folder, the job's or the
    checkout's (`tree::links_under`, from the index, so sparse-safe), lands under the destination, under both readings of
    a destination that may be a folder. Made links are stored and matched lowercased, as a disk that ignores case reads
