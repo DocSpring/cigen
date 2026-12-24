@@ -66,6 +66,18 @@ impl Simulator {
         self
     }
 
+    /// Lands every job on a self-hosted label set that names no architecture
+    /// (`[self-hosted, linux]`) on an `arch` machine (`"X64"` or `"ARM64"`; `"X64"` until set),
+    /// as a pool that serves both picks one: `runner.arch` and `RUNNER_ARCH` say so.
+    pub fn pool_arch(&mut self, arch: &'static str) -> &mut Self {
+        assert!(
+            matches!(arch, "X64" | "ARM64"),
+            "pool_arch takes X64 or ARM64"
+        );
+        self.pool_arch = arch;
+        self
+    }
+
     /// The `vars` context of a job in `environment` (none: the repository's variables), whose
     /// variables replace the repository's of the same name, as on GitHub.
     pub(crate) fn vars_context(&self, environment: Option<&str>) -> Value {
