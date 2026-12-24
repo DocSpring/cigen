@@ -1035,7 +1035,7 @@ __dir__)`). cigen follows the script either one names. A
   cigen refuse the step, since the system follows the link where cigen can't. So does a path through a copy, move or hard link
   of a link (`cp -P`, `cp -a`, `mv`, `git mv`, `rsync -a`, macOS's `ditto`, `ln`), the checkout's or the job's, or
   through a copy of a folder that holds one. An archive may hold links cigen can't see, so a path under where one is
-  extracted counts too (unreleased, on main): `tar x -C x` and `unzip -d x` make `x/…` count. So does any other
+  extracted counts too: `tar x -C x` and `unzip -d x` make `x/…` count. So does any other
   write that may make a link, such as a patch, `git clone` (under its folder), or `git checkout` or `git pull` of
   another tree. One whose folder cigen can't tell, one into the project's root, and one by a program cigen doesn't
   know makes every later path with a folder in it count, in the job's later steps. Writes known to make no link don't
