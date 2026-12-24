@@ -11,11 +11,41 @@ use serde_yaml::Value;
 /// The contexts a `runs-on` may read for its value to be evaluated in another job.
 const SHARED: [&str; 3] = ["github", "vars", "inputs"];
 
+/// The contexts GitHub lets a `runs-on` read, which a step of the same job can read too.
+const IN_JOB: [&str; 6] = ["github", "needs", "strategy", "matrix", "vars", "inputs"];
+
+/// [`runs_on_value`] for the job's own hash step, where `needs`, `strategy` and `matrix` are
+/// what the runner saw as well (STATUS known problem 46). `Err` when an expression reads
+/// anything else, which GitHub doesn't give a `runs-on`, so the step can't evaluate it as the
+/// runner was picked.
+pub fn runs_on_value_in_job(runs_on: Option<&Value>, image: &str) -> Result<String, String> {
+    value_reading(runs_on, image, |expression| {
+        reads(expression).into_iter().find(|name| {
+            let context = name.split('.').next().unwrap_or(name);
+            !IN_JOB.contains(&context)
+        })
+    })
+}
+
 /// The expression for the job's resolved runner, given its `runs-on` (or, without one, its
 /// `image`, which becomes the runner): `${{ toJSON(<expr>) }}` when the runner is one
 /// expression, else the runner as JSON, whose expressions GitHub fills in where they stand.
 /// `Err` with the reason when an expression reads what the planner can't see.
 pub fn runs_on_value(runs_on: Option<&Value>, image: &str) -> Result<String, String> {
+    value_reading(runs_on, image, unshared).map_err(|context| {
+        format!(
+            "its runner reads `{context}`, which the planner can't evaluate, so it checks its own pass"
+        )
+    })
+}
+
+/// The runner's value expression, or `Err` with the first thing `refused` finds an expression
+/// reading.
+fn value_reading(
+    runs_on: Option<&Value>,
+    image: &str,
+    refused: impl Fn(&str) -> Option<String>,
+) -> Result<String, String> {
     let runner = runs_on
         .cloned()
         .unwrap_or_else(|| Value::String(image.to_string()));
@@ -23,10 +53,8 @@ pub fn runs_on_value(runs_on: Option<&Value>, image: &str) -> Result<String, Str
     strings(&runner, &mut texts);
     for text in &texts {
         for expression in expressions(text) {
-            if let Some(context) = unshared(expression) {
-                return Err(format!(
-                    "its runner reads `{context}`, which the planner can't evaluate, so it checks its own pass"
-                ));
+            if let Some(context) = refused(expression) {
+                return Err(context);
             }
         }
     }

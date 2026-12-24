@@ -16,8 +16,9 @@ pub mod warnings;
 
 pub use downloads::{downloads_across_after, downloads_artifacts, may_pass_on_nothing};
 pub use install::{
-    cigen_from, install_job, on_hosted_linux, on_hosted_macos, on_hosted_windows, runner_platforms,
-    runs_in_container, runs_on_value, stated_runner_reads_vars,
+    cigen_from, expression_runner_values, install_job, on_hosted_linux, on_hosted_macos,
+    on_hosted_windows, runner_platforms, runner_reads_vars, runs_in_container, runs_on_value,
+    stated_runner_reads_vars,
 };
 pub use matrix::runs_github_matrix;
 pub use os::{HOSTED_WINDOWS_CHECKOUT, WINDOWS_EOL_REASON, WINDOWS_REASON};
