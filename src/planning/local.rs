@@ -104,6 +104,12 @@ pub fn plan_workflow(
             {
                 needs.push(install);
             }
+            // And each job it downloads from only across an `after`, as `--needs` gives it.
+            for producer in super::downloads_across_after(job, jobs) {
+                if !needs.contains(&producer) {
+                    needs.push(producer);
+                }
+            }
             (job.id.as_str(), needs)
         })
         .collect();
