@@ -835,6 +835,10 @@ __dir__)`). cigen follows the script either one names. A
   anywhere, even in a conditional (`ifeq ($(shell sh tools/$(TOOL)),y)`) or an assignment no recipe uses. So does a
   computed name (`$($(N))`). An exported value counts, and so does any such value in a makefile that includes another
   or is a `.mk` file.
+  A shell line that runs content cigen can't see counts too (unreleased, on main), in a shell script, a makefile, a
+  justfile or a `package.json` script. That's a pipe into a shell (`| sh`, `| source /dev/stdin`, `xargs sh`), an
+  `eval` of anything but literal text, or a command substitution where a command or a script goes
+  (`sh "$(find tools -name 'w*')"`, `"$(cat .tool)"`).
   `GITHUB_ENV`, `GITHUB_PATH` and `BASH_ENV` match in any letter case (Windows reads `github_path`). A file name in
   another case leads to every project file with that name in any case on a runner whose file system ignores case. A variable
   that makes a program run another one or load files
