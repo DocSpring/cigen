@@ -1192,7 +1192,7 @@ __dir__)`). cigen follows the script either one names. A
   `git ls-files` and `docker push` (or `docker image push`) take a quoted argument too, so `docker push "$IMAGE"` is
   read. Any other docker command is refused with such a value: `docker tag "$IMAGE" app:test`
   would give an image cigen can't see a name a later `docker run` or `FROM` reads. Build output or a download to a
-  path built from a value counts too (unreleased, on main), since it may land somewhere else on each run:
+  path built from a value counts too, since it may land somewhere else on each run:
   `go build -o "$OUT/x"`, `cargo build --target-dir "$X"` and `curl -o "$X"` make the job always run. A literal path
   under `$RUNNER_TEMP` is the same place on each run, so `go build -o "$RUNNER_TEMP/x"`,
   `cargo build --target-dir "$RUNNER_TEMP/target"` and `curl -o "$RUNNER_TEMP/x"` are read. An unquoted value splits into
