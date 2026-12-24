@@ -3233,7 +3233,14 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    place, or a writer not on `NO_LINKS` (git forms that write only HEAD's files are listed in `extracts::git`).
    ANYWHERE reaches only later steps, and only project paths: never an absolute path outside the project, `~` or an
    option word, though a short option's attached value is read as a word (`through_links::attached`). A needed
-   job's artifact (`across::extracts_artifact`) and a step whose refusals are notes record no extraction. For a copy: where each source lands becomes a link when the source is one (the job's, or the
+   job's artifact (`across::extracts_artifact`) and a step whose refusals are notes record no extraction. A trusted
+   step cigen couldn't read records `Made::Unread` when its words run `ln`, `link` or `cp -s` (`text.rs`, `LINKERS`), or
+   `cp`, `mv`, `rsync` or `ditto` (`COPIERS`) while the checkout holds a link (`tree::links_under` of the root) or
+   the job made one (#999): the literal folder each destination starts with (`unread_places`, `destination`, which
+   reads every spelling of `-t` and `ln`'s one-operand form, and `literal_folder`, which stops at a quote too), or
+   anywhere for none, for one that resolves to the root, or in a step with a `cd`. `cp -s` is read as `ln -s`
+   (`copies::symbolic_copy`), and a word that names a link an earlier step made counts as through it
+   (`through_links::through_a_link`). For a copy: where each source lands becomes a link when the source is one (the job's, or the
    checkout's by `tree::is_link`; a failed question counts), and each link under a source folder, the job's or the
    checkout's (`tree::links_under`, from the index, so sparse-safe), lands under the destination, under both readings of
    a destination that may be a folder. Made links are stored and matched lowercased, as a disk that ignores case reads
