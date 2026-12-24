@@ -12,6 +12,7 @@
 pub(super) mod buckets;
 mod copies;
 pub(super) mod downloads;
+mod extracts;
 mod fetches;
 mod links;
 pub(in crate::inputs) mod runners;
@@ -163,10 +164,11 @@ impl Parser<'_> {
         }
         // A copy, move or hard link of a link is another link (#580).
         self.made.extend(copies::copy(name, &texts));
-        // An archive may hold links cigen can't see (#588), unless it's a needed job's
-        // artifact, whose files that job's hash covers (#579).
+        // An archive may hold links cigen can't see, and so may another tree or a patch: any
+        // write that may make a link (#588), unless it's a needed job's artifact extracted,
+        // whose files that job's hash covers (#579).
         if !self.extracts_artifact(name, args) {
-            self.made.extend(copies::extracted(name, &texts));
+            self.made.extend(extracts::extracted(name, &texts));
         }
         let outside = match &links {
             // Each read with the operand it comes from: one that expands names nothing.

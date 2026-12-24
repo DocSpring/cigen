@@ -1035,10 +1035,14 @@ __dir__)`). cigen follows the script either one names. A
   cigen refuse the step, since the system follows the link where cigen can't. So does a path through a copy, move or hard link
   of a link (`cp -P`, `cp -a`, `mv`, `git mv`, `rsync -a`, macOS's `ditto`, `ln`), the checkout's or the job's, or
   through a copy of a folder that holds one. An archive may hold links cigen can't see, so a path under where one is
-  extracted counts too (unreleased, on main): `tar x -C x` and `unzip -d x` make `x/…` count, and one extracted
-  into the project's root, or by `unrar` or `cpio -i`, makes any path with a folder in it count. A needed job's artifact
-  is the exception: the needed job's hash covers its files. A source under a link or a submodule, or one holding a submodule, counts as holding
-  links. Links are matched in any case, as a macOS or Windows disk reads them.
+  extracted counts too (unreleased, on main): `tar x -C x` and `unzip -d x` make `x/…` count. So does any other
+  write that may make a link, such as a patch, `git clone` (under its folder), or `git checkout` or `git pull` of
+  another tree. One whose folder cigen can't tell, one into the project's root, and one by a program cigen doesn't
+  know makes every later path with a folder in it count, in the job's later steps. Writes known to make no link don't
+  count: a download, a compressor, `sed -i`, and git commands that write only HEAD's own files (`git restore`,
+  `git checkout -- path`, `git submodule update`). A needed job's artifact is the exception too, since the needed
+  job's hash covers its files. A path given as an option's value (`--output=x/up/q.log`, `-ox/up/q.log`) counts as
+  one given alone. A source under a link or a submodule, or one holding a submodule, counts as holding links. Links are matched in any case, as a macOS or Windows disk reads them.
   The exceptions are anything but a dotfile in or under `/tmp` or `$RUNNER_TEMP` (`/tmp/junit.xml`,
   `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or
   report (the extensions above) directly in the home directory (`~/test.log`). On CircleCI, a `persist_to_workspace`

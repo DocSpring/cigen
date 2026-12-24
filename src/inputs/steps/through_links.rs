@@ -33,8 +33,13 @@ impl Walk<'_> {
             let found = made_by(root, dirs, entry, &outside.made_links);
             outside.made_links.extend(found);
         }
-        let made_links = outside.made_links.clone();
+        let mut made_links = outside.made_links.clone();
         drop(outside);
+        // Anywhere reaches the job's later steps: within this one nothing may follow a write
+        // (#500), and the step's own words (the copy's source, a URL) were read before it.
+        if !earlier.contains(ANYWHERE) {
+            made_links.remove(ANYWHERE);
+        }
         let through = |path: &str, made: &BTreeSet<String>| {
             dirs.iter().any(|dir| pops_a_link(root, dir, path, made))
         };
@@ -42,7 +47,7 @@ impl Walk<'_> {
             .find(|path| through(path, &earlier))
             .or_else(|| {
                 (targets.iter().map(|target| target.as_str()))
-                    .chain(words(text))
+                    .chain(words(text).flat_map(|word| std::iter::once(word).chain(attached(word))))
                     .find(|path| through(path, &made_links))
             })?;
         let why = if through(path, &BTreeSet::new()) {
@@ -52,6 +57,15 @@ impl Walk<'_> {
         };
         Some(format!("`{path}`, {why}"))
     }
+}
+
+/// The value a short option may hold after its letter (`-oup4/q.log`), which may be a path; a
+/// long option's value after `=` is a word of its own ([`words`]).
+fn attached(word: &str) -> Option<&str> {
+    word.strip_prefix('-')
+        .filter(|rest| !rest.starts_with('-'))
+        .and_then(|rest| rest.char_indices().nth(1))
+        .map(|(at, _)| &word[1 + at..])
 }
 
 /// The links one entry of `Carried::made` leaves, as lowercased project paths, read from each
@@ -116,6 +130,13 @@ fn made_by(
                         under.push(String::new());
                     }
                     if under.is_empty() {
+                        continue;
+                    }
+                    if [onto, into]
+                        .iter()
+                        .any(|place| place.as_deref() == Some(ANYWHERE))
+                    {
+                        found.push(ANYWHERE.to_string());
                         continue;
                     }
                     let name = source.rsplit('/').next().unwrap_or(&source);

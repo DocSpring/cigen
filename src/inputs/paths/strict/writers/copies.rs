@@ -3,7 +3,7 @@
 //! -a`, macOS's `ditto`, GNU `ln` hard-linking the link itself), whose text reads from its new
 //! place. cigen can't tell here which sources are links, so it records each copy for the step
 //! walk, which knows the job's links and the checkout's. An archive may hold links cigen can't
-//! see (#588), so an extraction records where it lands: any path under it may go through one.
+//! see (#588), so an extraction records where it lands ([`super::extracts`]).
 
 /// A link a step makes, as written from the command's directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,9 +19,13 @@ pub(in crate::inputs) enum Made {
         into: Option<String>,
     },
     /// An archive extracted into a folder (`""` for the command's own), or anywhere (`None`):
-    /// any path under it may go through a link the archive held.
+    /// any path under it may go through a link the archive held. Any other write that may make
+    /// a link, at a place cigen can't tell, is anywhere too ([`super::extracts`]).
     Extract(Option<String>),
 }
+
+/// Where a copy lands when cigen can't place its destination: anywhere.
+use crate::inputs::paths::ANYWHERE;
 
 /// Short options that take a value, by program.
 fn value_letters(name: &str) -> &'static str {
@@ -58,11 +62,10 @@ const VALUE_LONG: &[&str] = &[
 /// for another program or a symbolic `ln` (its text is no copy: [`super::links::made`]).
 pub(super) fn copy(name: &str, args: &[String]) -> Option<Made> {
     if name == "git" {
-        // `git mv`, after git's own options (any that takes a value is refused before this).
-        let at = args.iter().position(|word| !word.starts_with('-'))?;
-        return (args[at] == "mv")
-            .then(|| copy("mv", &args[at + 1..]))
-            .flatten();
+        // `git mv`, after git's own options: `-c` and `--config-env` take a value, and any other
+        // that does is refused before this (`git_writes`).
+        let (subcommand, rest) = super::extracts::git_subcommand(args)?;
+        return (subcommand == "mv").then(|| copy("mv", rest)).flatten();
     }
     if name == "ditto" {
         return ditto(args);
@@ -70,9 +73,29 @@ pub(super) fn copy(name: &str, args: &[String]) -> Option<Made> {
     if !matches!(name, "cp" | "mv" | "rsync" | "ln" | "link") {
         return None;
     }
+    // Words read as the shell reads them. A source cigen can't place may be any link, so the
+    // copy may leave one anywhere; a destination it can't place is where a link lands, which
+    // is anywhere only when a source is one ([`ANYWHERE`] there).
+    let last = args.len().saturating_sub(1);
+    let mut plain = Vec::new();
+    for (at, word) in args.iter().enumerate() {
+        match unquoted(word) {
+            Some(word) => plain.push(word),
+            None if at == last
+                || args.get(at.wrapping_sub(1)).is_some_and(|before| {
+                    matches!(before.as_str(), "-t" | "--target-directory")
+                })
+                || word.starts_with("--target-directory=") =>
+            {
+                plain.push(ANYWHERE.to_string())
+            }
+            None => return Some(Made::Extract(None)),
+        }
+    }
+    let args = plain.as_slice();
     let mut target_dir = None;
     let mut operands = Vec::new();
-    let mut words = args.iter().map(|word| word.trim_matches(['"', '\'']));
+    let mut words = args.iter().map(String::as_str);
     let mut options_end = false;
     while let Some(word) = words.next() {
         if options_end || !word.starts_with('-') || word == "-" {
@@ -148,13 +171,44 @@ pub(super) fn copy(name: &str, args: &[String]) -> Option<Made> {
     Some(made)
 }
 
+/// `word` as the shell reads it, quotes removed, or None where cigen can't tell: a quote of one
+/// kind inside the other or left open, or anything the shell expands (`$`, a backtick, a glob,
+/// a brace, a backslash). A word outside the project (`$HOME/x`, `"$RUNNER_TEMP"`) reads as
+/// `~`, which names no project path.
+pub(super) fn unquoted(word: &str) -> Option<String> {
+    if word.contains('\'') && word.contains('"') {
+        return None;
+    }
+    if word.matches(['\'', '"']).count() % 2 == 1 {
+        return None;
+    }
+    let bare: String = word.chars().filter(|c| !matches!(c, '\'' | '"')).collect();
+    for home in [
+        "$HOME",
+        "${HOME}",
+        "$RUNNER_TEMP",
+        "${RUNNER_TEMP}",
+        "$RUNNER_TOOL_CACHE",
+        "${RUNNER_TOOL_CACHE}",
+    ] {
+        if let Some(rest) = bare.strip_prefix(home)
+            && (rest.is_empty() || rest.starts_with('/'))
+            && !rest.contains(['$', '`'])
+            && !rest.split('/').any(|part| part == "..")
+        {
+            return Some(format!("~{rest}"));
+        }
+    }
+    (!bare.contains(['$', '`', '*', '?', '[', ']', '{', '}', '\\'])).then_some(bare)
+}
+
 /// macOS's `ditto`: a copy of each source's contents into the destination (`ditto a/b x` makes
 /// `x/up` of `a/b/up`), or of each source by name with `--keepParent`. `-c` makes an archive,
-/// and `-x` extracts one (see [`extracted`]).
+/// and `-x` extracts one ([`super::extracts::extracted`]).
 fn ditto(args: &[String]) -> Option<Made> {
     let mut operands = Vec::new();
     let mut keep_parent = false;
-    let mut words = args.iter().map(|word| word.trim_matches(['"', '\'']));
+    let mut words = args.iter().map(String::as_str);
     while let Some(word) = words.next() {
         match word {
             "--keepParent" => keep_parent = true,
@@ -185,163 +239,9 @@ fn ditto(args: &[String]) -> Option<Made> {
     })
 }
 
-/// `tar` options that take a value: in a cluster, the rest of it or the next word.
-const TAR_VALUED: &str = "fbCgHKLNTVX";
-
-/// `tar` long options that take the next word as their value, unless written with `=`.
-const TAR_VALUE_LONG: &[&str] = &[
-    "--file",
-    "--directory",
-    "--exclude",
-    "--transform",
-    "--files-from",
-    "--owner",
-    "--group",
-    "--mode",
-    "--strip-components",
-    "--use-compress-program",
-];
-
-/// Where an archive `name` with `args` is extracted, if it extracts one: `tar x` (`-C`,
-/// `--directory`), `unzip` (`-d`), `ditto -x`, `7z x` (`-o`), `unar` (`-o`), or `unrar` and
-/// `cpio -i`, read as anywhere. Listing, testing or making an archive extracts nothing.
-pub(super) fn extracted(name: &str, args: &[String]) -> Vec<Made> {
-    let args: Vec<&str> = args
-        .iter()
-        .map(|word| word.trim_matches(['"', '\'']))
-        .collect();
-    let into = |dirs: Vec<String>| {
-        if dirs.is_empty() {
-            vec![Made::Extract(Some(String::new()))]
-        } else {
-            dirs.into_iter()
-                .map(|dir| Made::Extract(Some(dir)))
-                .collect()
-        }
-    };
-    match name {
-        "tar" | "bsdtar" | "gtar" => match tar(&args) {
-            Some((true, dirs)) => into(dirs),
-            Some((false, _)) => Vec::new(),
-            None => vec![Made::Extract(None)],
-        },
-        "unzip" => {
-            let mut dirs = Vec::new();
-            let mut words = args.iter().copied();
-            while let Some(word) = words.next() {
-                let Some(letters) = word.strip_prefix('-').filter(|l| !l.starts_with('-')) else {
-                    continue;
-                };
-                if letters.contains(['l', 't', 'Z', 'p', 'c', 'v']) && !letters.contains('d') {
-                    return Vec::new();
-                }
-                if let Some(at) = letters.find('d') {
-                    let rest = &letters[at + 1..];
-                    match rest {
-                        "" => dirs.extend(words.next().map(str::to_string)),
-                        rest => dirs.push(rest.to_string()),
-                    }
-                }
-            }
-            into(dirs)
-        }
-        "ditto" if args.contains(&"-x") => {
-            let operands: Vec<&str> = args
-                .iter()
-                .copied()
-                .filter(|word| !word.starts_with('-'))
-                .collect();
-            match operands.as_slice() {
-                [_, .., destination] => into(vec![destination.to_string()]),
-                _ => vec![Made::Extract(None)],
-            }
-        }
-        "7z" | "7za" | "7zz" if matches!(args.first(), Some(&("x" | "e"))) => into(
-            (args.iter())
-                .filter_map(|word| word.strip_prefix("-o"))
-                .map(str::to_string)
-                .collect(),
-        ),
-        "unar" => {
-            let at = (args.iter()).position(|word| matches!(*word, "-o" | "-output-directory"));
-            into(
-                at.and_then(|at| args.get(at + 1))
-                    .map(|dir| vec![dir.to_string()])
-                    .unwrap_or_default(),
-            )
-        }
-        "unrar" if matches!(args.first(), Some(&("x" | "e"))) => vec![Made::Extract(None)],
-        "cpio"
-            if args.iter().any(|word| {
-                *word == "--extract"
-                    || word
-                        .strip_prefix('-')
-                        .is_some_and(|l| !l.starts_with('-') && l.contains('i'))
-            }) =>
-        {
-            vec![Made::Extract(None)]
-        }
-        _ => Vec::new(),
-    }
-}
-
-/// Whether `tar` with `args` extracts, and the folders it extracts into (`-C`, `--directory`),
-/// or None where cigen can't read its options.
-fn tar(args: &[&str]) -> Option<(bool, Vec<String>)> {
-    let mut extract = false;
-    let mut dirs = Vec::new();
-    let mut words = args.iter().copied().enumerate();
-    while let Some((index, word)) = words.next() {
-        if let Some(long) = word.strip_prefix("--") {
-            let (option, value) = long
-                .split_once('=')
-                .map_or((long, None), |(o, v)| (o, Some(v)));
-            let option = format!("--{option}");
-            if matches!(option.as_str(), "--extract" | "--get") {
-                extract = true;
-            }
-            let value = match value {
-                Some(value) => Some(value.to_string()),
-                None if TAR_VALUE_LONG.contains(&option.as_str()) => {
-                    Some(words.next()?.1.to_string())
-                }
-                None => None,
-            };
-            if option == "--directory" {
-                dirs.push(value?);
-            }
-        } else if word.starts_with('-') && word.len() > 1 || index == 0 && !word.starts_with('-') {
-            // A cluster (`-xzf a.tgz`, `-Cdir`), or old style as the first word (`xzf a.tgz`),
-            // where each letter that takes a value takes the next word in turn.
-            let old = !word.starts_with('-');
-            let letters = word.trim_start_matches('-');
-            for (at, letter) in letters.char_indices() {
-                if letter == 'x' {
-                    extract = true;
-                }
-                if TAR_VALUED.contains(letter) {
-                    let rest = &letters[at + letter.len_utf8()..];
-                    let value = if rest.is_empty() || old {
-                        words.next()?.1.to_string()
-                    } else {
-                        rest.to_string()
-                    };
-                    if letter == 'C' {
-                        dirs.push(value);
-                    }
-                    if !old {
-                        break;
-                    }
-                }
-            }
-        }
-    }
-    Some((extract, dirs))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Made, copy, extracted};
+    use super::{Made, copy};
 
     fn of(name: &str, line: &str) -> Option<Made> {
         copy(
@@ -401,55 +301,29 @@ mod tests {
             made(&["a/b/up"], Some("up4"), Some("up4"))
         );
         assert_eq!(of("git", "--no-pager status"), None);
+        assert_eq!(
+            of("git", "-c user.name=x mv a/b/up up4"),
+            made(&["a/b/up"], Some("up4"), Some("up4"))
+        );
+        assert_eq!(
+            of("cp", "-P a/b/up \"out\""),
+            made(&["a/b/up"], Some("out"), Some("out"))
+        );
+        assert_eq!(
+            of("cp", "-P a/b/up \"$X\""),
+            made(&["a/b/up"], Some("\u{0}"), Some("\u{0}"))
+        );
+        assert_eq!(of("cp", "-P \"$X\" up4"), Some(Made::Extract(None)));
+        assert_eq!(of("curl", "-H \"A:$X\" https://example.com"), None);
+        assert_eq!(
+            of("mv", "--target-directory=\"dist\" a/up"),
+            made(&["a/up"], None, Some("dist"))
+        );
         assert_eq!(of("ditto", "-V a/b x"), made(&["a/b"], Some("x"), None));
         assert_eq!(
             of("ditto", "--keepParent a/b x"),
             made(&["a/b"], None, Some("x"))
         );
         assert_eq!(of("ditto", "-c -k a out.zip"), None);
-    }
-
-    fn extracts(name: &str, line: &str) -> Vec<Made> {
-        extracted(
-            name,
-            &line.split(' ').map(str::to_string).collect::<Vec<_>>(),
-        )
-    }
-
-    fn into(dirs: &[&str]) -> Vec<Made> {
-        dirs.iter()
-            .map(|dir| Made::Extract(Some(dir.to_string())))
-            .collect()
-    }
-
-    #[test]
-    fn an_extraction_names_where_it_lands() {
-        assert_eq!(
-            extracts("tar", "xf t.tar -C x --strip-components=2"),
-            into(&["x"])
-        );
-        assert_eq!(extracts("tar", "xCf x t.tar"), into(&["x"]));
-        assert_eq!(extracts("tar", "-xzf t.tgz --directory=x"), into(&["x"]));
-        assert_eq!(
-            extracts("tar", "--extract --file t.tar --directory x"),
-            into(&["x"])
-        );
-        assert_eq!(extracts("tar", "-x -f t.tar -Cx -C y"), into(&["x", "y"]));
-        assert_eq!(extracts("tar", "xf t.tar"), into(&[""]));
-        assert_eq!(extracts("tar", "-xf"), vec![Made::Extract(None)]);
-        assert_eq!(extracts("tar", "tf t.tar"), vec![]);
-        assert_eq!(extracts("tar", "-czf t.tgz a"), vec![]);
-        assert_eq!(extracts("unzip", "-q t.zip -d x"), into(&["x"]));
-        assert_eq!(extracts("unzip", "-qdx t.zip"), into(&["x"]));
-        assert_eq!(extracts("unzip", "t.zip"), into(&[""]));
-        assert_eq!(extracts("unzip", "-l t.zip"), vec![]);
-        assert_eq!(extracts("ditto", "-x -k t.zip x"), into(&["x"]));
-        assert_eq!(extracts("ditto", "-c -k a t.zip"), vec![]);
-        assert_eq!(extracts("7z", "x t.7z -ox"), into(&["x"]));
-        assert_eq!(extracts("7z", "l t.7z"), vec![]);
-        assert_eq!(extracts("unar", "-o x t.rar"), into(&["x"]));
-        assert_eq!(extracts("unrar", "x t.rar"), vec![Made::Extract(None)]);
-        assert_eq!(extracts("cpio", "-id"), vec![Made::Extract(None)]);
-        assert_eq!(extracts("cpio", "-o"), vec![]);
     }
 }
