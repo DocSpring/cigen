@@ -165,7 +165,8 @@ fn uvs_required_version_in_a_folder_above_path_picks_uv() {
     assert!(output.status.success(), "{output:?}");
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.contains("0.12.9"), "{text}");
-    assert!(!text.contains("0.13.13"), "{text}");
+    // The resolved release, in parentheses: the version cigen itself reports may match.
+    assert!(!text.contains("(0.13.13"), "{text}");
     // A `pyproject.toml` with no `[tool.uv]` between them doesn't stop the search.
     moves("the root uv.toml", &repo, &|repo| {
         repo.write("uv.toml", "required-version = \"==0.13.13\"\n");
