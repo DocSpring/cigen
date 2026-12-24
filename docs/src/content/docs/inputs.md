@@ -835,7 +835,7 @@ __dir__)`). cigen follows the script either one names. A
   anywhere, even in a conditional (`ifeq ($(shell sh tools/$(TOOL)),y)`) or an assignment no recipe uses. So does a
   computed name (`$($(N))`). An exported value counts, and so does any such value in a makefile that includes another
   or is a `.mk` file.
-  A shell line that runs content cigen can't see counts too (unreleased, on main), in a shell script, a makefile, a
+  A shell line that runs content cigen can't see counts too, in a shell script, a makefile, a
   justfile or a `package.json` script. That's a pipe into a shell or an interpreter (`| sh`, `| python3`,
   `| source /dev/stdin`, `xargs sh`), or an interpreter reading computed stdin (`sh <<< "$(cat x)"`,
   `bash < <(cat x)`, a here-document that expands something). An `eval` of anything but literal text counts, and so
