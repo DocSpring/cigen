@@ -3902,16 +3902,17 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     looks a pass up before the job has a runner, so the key can't name the architecture the job lands on. The fix is
     to name the architecture in the labels or `runner_platform` (`linux-x64`). CircleCI hashes the `resource_class`,
     so only a self-hosted resource class served by both architectures has the same problem there.
-50. **A job whose own `if` may be false is excused whatever skipped it.** The gate can't tell which part of a job's
-    condition was false. A job with an `if` of its own that may be false (a main-only deploy) passes the gate when it
-    skips, even when a generated part of its condition went wrong and skipped it on a run where its own `if` was true.
-    So are the jobs that skip after it. A fix could evaluate the job's own `if` again in the gate, through an
-    environment variable, where the contexts it reads are the gate's too (`github`, `vars`), and excuse the skip only
-    when it was false. The same holds for a job whose `if` may be true or false after a job before it skipped
-    (`success() || failure() || github.event_name == 'push'`): after such a skip, the gate excuses its skip, though on
-    a push GitHub runs it. And a failed planner excuses the skip of any job whose own `if` runs it past skipped jobs
-    (`!`) with a planned job before it, though only `!failure()` and its kin skip then: `always()` and `!cancelled()`
-    run anyway.
+50. Resolved (#1009): a job whose own `if` may be false was excused whatever skipped it. The gate couldn't tell
+    which part of the job's condition was false. The gate's check step now gets each job's own `if` as GitHub
+    expressions evaluated in its run (`CIGEN_GATE_OWN`, `gate_own.rs`, rendered in `planner/gate.rs`): one per case,
+    every need passed, a need skipped, a need failed, with the status functions set to match and `success() &&`
+    first for an `if` with none. `JobOutcome::effective` reads the value for the case the run gave the job (a need
+    failed or was cancelled, else one skipped, else all passed, over the jobs `before_with` names), and judges a job
+    whose `if` was true there as a planned job or one the planner leaves out. Its needs count as `*` unless guarded, or as `!` when the `if` was true
+    after a skipped need. A failed planner explains no skip of a job whose `if` was true after a failed need
+    (`always()`). Only an `if` that reads `github` (but `github.job` and `github.action*`), `vars`, `inputs` and the
+    gate's checked jobs' `needs`, with no `[...]` index, is evaluated again; any other one explains any skip, as
+    before.
 51. On GitHub, a downloader whose download may pass on nothing (`continue-on-error`, an `if`, a `pattern`...) behind a
     job that checks its own pass in the job and that it can't read never records its pass: a GitHub `strategy.matrix`
     producer (its instances share one set of outputs, so `cigen_ran` says nothing), or, for a downloader that checks

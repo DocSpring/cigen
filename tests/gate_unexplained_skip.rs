@@ -110,10 +110,39 @@ fn a_left_out_job_that_skips_unexplained_fails_the_gate() {
         &report,
         &["`images` was skipped, but it should have run: the planner leaves it out"],
     );
+    // `deploy` has an `if` of its own, which the gate evaluates again in the case this run gave
+    // it: `images` skipped, so GitHub's `success()` before it is false, and its `if` explains
+    // its skip. `images` is the job named.
     let log = &report.job("cigen_gate").step("Check the jobs' results").log;
     assert!(
         !log.contains("`deploy` was skipped"),
-        "deploy has its own `if`\n{report}"
+        "deploy's own `if` is false after a skip\n{report}"
+    );
+}
+
+/// Known problem 50: `deploy`'s own `if` is true on a push to main, and every job it needs
+/// passed, but a part cigen generated (here, its whole rendered `if`, rewritten to `false`)
+/// skipped it. The gate evaluates `deploy`'s own `if` again, finds it true, and fails. Before,
+/// any `if` of its own that may be false excused the skip, and the gate was green with `deploy`
+/// never run.
+#[test]
+fn a_job_skipped_while_its_own_if_was_true_fails_the_gate() {
+    let (repo, mut sim) = started();
+    let workflow = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
+    let block = &workflow[workflow.find("\n  deploy:\n").expect("a deploy job")..];
+    let line = (block.lines())
+        .find(|line| line.starts_with("    if: "))
+        .expect("deploy's if");
+    let sha = break_planner(&repo, &format!("{line}\n"), "    if: ${{ false }}\n");
+    let report = run(&mut sim, &push(&sha));
+    assert_eq!(report.job("images").result, Outcome::Success, "{report}");
+    assert_eq!(report.job("deploy").result, Outcome::Skipped, "{report}");
+    gate_failed_with(
+        &report,
+        &[
+            "`deploy` was skipped, but it should have run: the planner leaves it out, so it runs \
+           on every commit, its own `if` was true in this run",
+        ],
     );
 }
 

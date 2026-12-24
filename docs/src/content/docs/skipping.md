@@ -297,7 +297,13 @@ cigen adds two jobs to the workflow, both on `ubuntu-latest`:
   such as a test report's `success() || failure()`, skips with any job up its chain that skipped, as GitHub's
   `success()` does, a job the plan skipped included. The gate reads a status function only on its own, joined by `!`,
   `&&` and `||`: one it can't see into, such as `failure() == false`, is a config error. A job skipped because a job it
-  needs failed fails the gate through that need. Any other skip, of a job whose plan was `run` or of a job the planner
+  needs failed fails the gate through that need. The gate evaluates a job's own `if` again in its run (unreleased, on
+  main), with each status function set to what it returns when every need passed, when one skipped and when one
+  failed, and reads the value for what the jobs it needs did in that run. An `if` that was true there doesn't explain
+  the job's skip, which then needs the plan or a job it needs. One that was true after a skipped need runs the job past that skip, and one that was true after a
+  failed need runs it past a failed planner. Only an `if` that reads `github` (but `github.job` and `github.action*`),
+  `vars`, `inputs` and the `needs` of the jobs the gate checks is evaluated again, with no `[...]` index. Any other
+  `if` that may be false explains any skip, as before. Any other skip, of a job whose plan was `run` or of a job the planner
   leaves out, means a condition went wrong and the job never ran, so the gate fails and names it. The planner failing or
   timing out never fails the gate: with no plan, every job runs, and the gate judges them. GitHub's `failure()` and
   `success()` read the planner too, so a job after a planned one whose `if` GitHub reads as written (`!failure()`,
