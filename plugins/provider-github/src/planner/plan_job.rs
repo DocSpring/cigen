@@ -231,7 +231,15 @@ fn decide_step(planning: &Planning, context: &Context) -> Mapping {
             .ok()
             .flatten()
             .is_some_and(|own| runs_only_on_failure_or_cancel(&own));
-        for need in planning.needs(job).into_iter().filter(|_| !failure_only) {
+        let mut needs = planning.needs(job);
+        // A job it downloads from only across an `after` runs with it, as a need does: skipped,
+        // it would upload nothing (known problem 48 before).
+        for producer in cigen::planning::downloads_across_after(job, planning.jobs) {
+            if !needs.contains(&producer) {
+                needs.push(producer);
+            }
+        }
+        for need in needs.into_iter().filter(|_| !failure_only) {
             args.push(format!(
                 "--needs {}",
                 shell_quote(&format!("{}={need}", job.id))
