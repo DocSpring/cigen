@@ -2,7 +2,9 @@
 //! where it leads, not from its name, and a link the job made may lead anywhere (#560 review).
 
 use super::Walk;
-use crate::inputs::paths::{Made, pops_a_link, resolve_each, words};
+use crate::inputs::paths::{
+    ANYWHERE, Made, ROOT, pops_a_link, resolve_dir_each, resolve_each, words,
+};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -24,11 +26,20 @@ impl Walk<'_> {
         // A link text is read where its link lives, which this step's links don't reach.
         let earlier = outside.made_links.clone();
         for entry in made {
+            // A trusted step's extraction is what its `trust_inputs` reason vouches for.
+            if matches!(entry, Made::Extract(_)) && self.lenient() {
+                continue;
+            }
             let found = made_by(root, dirs, entry, &outside.made_links);
             outside.made_links.extend(found);
         }
-        let made_links = outside.made_links.clone();
+        let mut made_links = outside.made_links.clone();
         drop(outside);
+        // Anywhere reaches the job's later steps: within this one nothing may follow a write
+        // (#500), and the step's own words (the copy's source, a URL) were read before it.
+        if !earlier.contains(ANYWHERE) {
+            made_links.remove(ANYWHERE);
+        }
         let through = |path: &str, made: &BTreeSet<String>| {
             dirs.iter().any(|dir| pops_a_link(root, dir, path, made))
         };
@@ -36,7 +47,7 @@ impl Walk<'_> {
             .find(|path| through(path, &earlier))
             .or_else(|| {
                 (targets.iter().map(|target| target.as_str()))
-                    .chain(words(text))
+                    .chain(words(text).flat_map(|word| std::iter::once(word).chain(attached(word))))
                     .find(|path| through(path, &made_links))
             })?;
         let why = if through(path, &BTreeSet::new()) {
@@ -46,6 +57,15 @@ impl Walk<'_> {
         };
         Some(format!("`{path}`, {why}"))
     }
+}
+
+/// The value a short option may hold after its letter (`-oup4/q.log`), which may be a path; a
+/// long option's value after `=` is a word of its own ([`words`]).
+fn attached(word: &str) -> Option<&str> {
+    word.strip_prefix('-')
+        .filter(|rest| !rest.starts_with('-'))
+        .and_then(|rest| rest.char_indices().nth(1))
+        .map(|(at, _)| &word[1 + at..])
 }
 
 /// The links one entry of `Carried::made` leaves, as lowercased project paths, read from each
@@ -62,6 +82,26 @@ fn made_by(
     for dir in dirs {
         match entry {
             Made::Link(name) => found.extend(resolve_each(dir, name)),
+            // Anything under where an archive lands may be a link it held (#588); the root, or
+            // a place cigen can't tell, is anywhere.
+            // One outside the project (`-C /tmp/u`) makes no project path a link.
+            Made::Extract(Some(into))
+                if (into.starts_with('/') && !into.starts_with(ROOT)) || into.starts_with('~') => {}
+            Made::Extract(into) => {
+                let places = into.as_ref().map(|into| resolve_dir_each(dir, into));
+                match places {
+                    Some(places) if !places.is_empty() => {
+                        found.extend((places.into_iter()).map(|place| {
+                            if place.is_empty() {
+                                ANYWHERE.to_string()
+                            } else {
+                                place
+                            }
+                        }))
+                    }
+                    _ => found.push(ANYWHERE.to_string()),
+                }
+            }
             Made::Copy {
                 sources,
                 onto,
@@ -90,6 +130,13 @@ fn made_by(
                         under.push(String::new());
                     }
                     if under.is_empty() {
+                        continue;
+                    }
+                    if [onto, into]
+                        .iter()
+                        .any(|place| place.as_deref() == Some(ANYWHERE))
+                    {
+                        found.push(ANYWHERE.to_string());
                         continue;
                     }
                     let name = source.rsplit('/').next().unwrap_or(&source);

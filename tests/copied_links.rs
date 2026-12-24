@@ -171,3 +171,170 @@ fn a_copy_of_a_submodule_always_runs() {
         assert!(explained.contains(RUNS), "{copy}: {explained}");
     }
 }
+
+/// Runs the two steps (`copy`, then `write`) on the fixture with `tools/sub/up -> ../..`
+/// committed, and returns `cigen explain`'s text.
+fn explained_with_checked_out_link(copy: &str, write: &str) -> String {
+    let steps = format!(
+        "{}{}",
+        step(&format!("'{copy}'")),
+        step(&format!("'{write}'"))
+    );
+    let repo = fixture("", "", &steps);
+    std::os::unix::fs::symlink("../..", repo.path().join("tools/sub/up")).unwrap();
+    repo.write("t.tar", "an archive\n")
+        .write("t.zip", "an archive\n");
+    repo.commit("a link up");
+    explained(&repo)
+}
+
+/// #588: `git mv` moves a link as `mv` does, and macOS's `ditto` copies one as `cp -a` does.
+#[test]
+fn a_link_moved_by_git_or_copied_by_ditto_always_runs() {
+    for (copy, write) in [
+        ("git mv tools/sub/up up4", "echo hi > up4/x.log"),
+        ("git mv tools/sub x", "echo hi > x/up/q.log"),
+        ("git -C tools mv sub/up up4", "echo hi > tools/up4/x.log"),
+        ("ditto tools/sub/up up4", "echo hi > up4/x.log"),
+        ("ditto tools/sub x", "echo hi > x/up/q.log"),
+        ("ditto -V tools/sub x", "echo hi > x/up/q.log"),
+        ("ditto --keepParent tools/sub x", "echo hi > x/sub/up/q.log"),
+        (
+            "git -c user.name=x mv tools/sub/up up4",
+            "echo hi > up4/x.log",
+        ),
+        (
+            "git --git-dir=.git --work-tree=. mv tools/sub/up up4",
+            "echo hi > up4/x.log",
+        ),
+    ] {
+        let explained = explained_with_checked_out_link(copy, write);
+        assert!(explained.contains(RUNS), "{copy}: {explained}");
+    }
+}
+
+/// #588: an archive may hold links, and cigen can't see which, so a path under where one is
+/// extracted may go through one.
+#[test]
+fn a_path_under_an_extracted_archive_always_runs() {
+    for (extract, write) in [
+        (
+            "tar xf t.tar -C x --strip-components=2",
+            "echo hi > x/up/q.log",
+        ),
+        ("tar -xzf t.tar --directory=x", "echo hi > x/up/q.log"),
+        (
+            "tar --extract --file t.tar --directory x",
+            "echo hi > x/up/q.log",
+        ),
+        ("tar -x -f t.tar -Cx", "echo hi > x/up/q.log"),
+        ("tar xf t.tar", "echo hi > a/up/q.log"),
+        ("bsdtar -xf t.tar -C x", "echo hi > x/up/q.log"),
+        ("unzip -q t.zip -d x", "echo hi > x/up/q.log"),
+        ("unzip t.zip", "echo hi > a/up/q.log"),
+        ("ditto -x -k t.zip x", "echo hi > x/up/q.log"),
+        ("7z x t.zip -ox", "echo hi > x/up/q.log"),
+        ("cd x && tar xf ../t.tar", "echo hi > x/up/q.log"),
+        ("unrar x t.rar", "echo hi > a/up/q.log"),
+        ("cpio -id < t.tar", "echo hi > a/up/q.log"),
+    ] {
+        let explained = explained_with_checked_out_link(extract, write);
+        assert!(explained.contains(RUNS), "{extract}: {explained}");
+    }
+}
+
+/// A path outside where an archive is extracted, or an archive only listed or made, adds no
+/// link.
+#[test]
+fn a_path_beside_an_extracted_archive_is_read() {
+    for (extract, read) in [
+        ("tar xf t.tar -C x", "cat tools/sub/README.md"),
+        ("tar xf t.tar -C /tmp/u", "echo hi > tools/sub/x.log"),
+        ("unzip -o t.zip -d ~/u", "echo hi > tools/sub/x.log"),
+        ("tar xf t.tar", "echo hi > /tmp/u/x.log"),
+        ("unzip -o t.zip", "echo hi > ~/x.log"),
+        ("tar tf t.tar", "cat tools/sub/README.md"),
+        ("tar cf out.tar tools/check.sh", "cat tools/sub/README.md"),
+        ("unzip -l t.zip", "cat tools/sub/README.md"),
+        (
+            "ditto -c -k tools/check.sh out.zip",
+            "cat tools/sub/README.md",
+        ),
+    ] {
+        let steps = format!(
+            "{}{}",
+            step(&format!("'{extract}'")),
+            step(&format!("'{read}'"))
+        );
+        let explained = explained(&fixture("", "", &steps));
+        assert!(
+            !explained.contains("symbolic link"),
+            "{extract}: {explained}"
+        );
+    }
+}
+
+/// #588's review: a path given as an option's value (`--output=up4/q.log`, `-oup4/q.log`) goes
+/// through a made link as one given as its own word does.
+#[test]
+fn an_option_value_through_a_made_link_always_runs() {
+    for (copy, write) in [
+        ("tar xf t.tar", "sort --output=a/up/q.log tools/check.sh"),
+        ("tar xf t.tar", "sort -oa/up/q.log tools/check.sh"),
+        (
+            "cp -P tools/sub/up up4",
+            "sort --output=up4/q.log tools/check.sh",
+        ),
+        ("cp -P tools/sub/up up4", "sort -oup4/q.log tools/check.sh"),
+    ] {
+        let explained = explained_with_checked_out_link(copy, write);
+        assert!(explained.contains(RUNS), "{copy}; {write}: {explained}");
+    }
+}
+
+/// #588's review: a folder written in quotes is the folder, and one cigen can't place is
+/// anywhere.
+#[test]
+fn a_quoted_or_unplaceable_folder_always_runs() {
+    for (extract, write) in [
+        ("7z x t.zip -o\"out\"", "echo hi > out/up/q.log"),
+        ("tar xf t.tar --directory=\"out\"", "echo hi > out/up/q.log"),
+        ("tar xf t.tar -C \"$OUT\"", "echo hi > out/up/q.log"),
+        ("python3 -m tarfile -e t.tar", "echo hi > a/up/q.log"),
+        ("patch -p1 -i t.zip", "echo hi > a/up/q.log"),
+        ("cp -P tools/sub/up \"$X\"", "echo hi > a/up/q.log"),
+        ("cp -a tools/sub \"$X\"", "echo hi > a/up/q.log"),
+        ("cd tools && cp -P sub/up \"$X\"", "echo hi > a/up/q.log"),
+    ] {
+        let explained = explained_with_checked_out_link(extract, write);
+        assert!(explained.contains(RUNS), "{extract}: {explained}");
+    }
+}
+
+/// A trusted copy of a link may still leave one, at a place cigen can name or anywhere:
+/// `trust_inputs` sets aside the write, not a link the copy carries (#580).
+#[test]
+fn a_trusted_copy_of_a_link_to_an_unnamed_place_always_runs() {
+    for (copy, write) in [
+        ("cp -P tools/sub/up up4", "echo hi > up4/q.log"),
+        (
+            "cp -a tools/sub \"x-${{ job.check_run_id }}\"",
+            "echo hi > a/up/q.log",
+        ),
+        (
+            "cp -P tools/sub/up \"x-${{ job.check_run_id }}\"",
+            "echo hi > a/up/q.log",
+        ),
+    ] {
+        let steps = format!(
+            "{}            trust_inputs: covered by the inputs\n{}",
+            step(&format!("'{copy}'")),
+            step(&format!("'{write}'"))
+        );
+        let repo = fixture("", "", &steps);
+        std::os::unix::fs::symlink("../..", repo.path().join("tools/sub/up")).unwrap();
+        repo.commit("a link up");
+        let explained = explained(&repo);
+        assert!(explained.contains(RUNS), "{copy}: {explained}");
+    }
+}
