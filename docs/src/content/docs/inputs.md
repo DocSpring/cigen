@@ -830,7 +830,7 @@ __dir__)`). cigen follows the script either one names. A
   prints a message (`echo "usage: $0 <dir>"`). So is a script that sources a file by a path holding a variable or a
   command (`. "${D}/env"`, ``. "`pwd`/env"``, though `$HOME/` is outside the project).
   So is a makefile variable whose value make takes from a command or a file (`TOOL := $(shell cat .tool)`,
-  `$(file <.tool)`, `TOOL != cat .tool`) when a recipe may run it (unreleased, on main). A recipe may run the value
+  `$(file <.tool)`, `TOOL != cat .tool`) when a recipe may run it. A recipe may run the value
   when any line but a comment, a conditional or a plain `echo` uses it. A command run with the value counts
   anywhere, even in a conditional (`ifeq ($(shell sh tools/$(TOOL)),y)`) or an assignment no recipe uses. So does a
   computed name (`$($(N))`). An exported value counts, and so does any such value in a makefile that includes another

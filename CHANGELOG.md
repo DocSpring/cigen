@@ -2,6 +2,17 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.11
+
+### Skipping
+
+- A makefile that runs a value make takes from a command or a file (`TOOL := $(shell cat .tool)`, `$(file <.tool)`,
+  `TOOL != cat .tool`) now makes the job's later steps run. Before, a program named that way could write
+  `$GITHUB_PATH` and the job still skipped (#992).
+- A run in every workspace member now reads only the script it runs (#570). Before, every script in every member's
+  `package.json` was read. This covers `pnpm -r run setup`, `npm run setup --workspaces` and
+  `yarn workspaces foreach -A run setup`. A write in a member's other scripts no longer makes the job always run.
+
 ## 0.13.10
 
 ### Skipping
