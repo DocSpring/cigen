@@ -3889,6 +3889,8 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     could run while the plan skipped that job, and the download found nothing. `planning::downloads_across_after`
     names each such job that may upload an artifact the downloader could fetch: both names plain text and different
     is the only miss, and any action other than `actions/upload-artifact` or a step cigen expands may upload anything.
+    It reads the downloader the same way: any action but checkout, `setup-*`, cache and upload (`NEVER_DOWNLOAD`),
+    or a step cigen expands, may download anything; a download in a script goes unseen.
     The GitHub planner gets each as a `--needs` edge (`planner/plan_job.rs`), and `cigen plan` adds it to its needs
     (`planning/local.rs`), so it runs whenever the downloader does. A job checking its pass in the job can't make it
     run, and records nothing then (#279, known problem 51). Tests: `tests/after_upstream_download.rs`,

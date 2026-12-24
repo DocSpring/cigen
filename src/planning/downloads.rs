@@ -75,6 +75,15 @@ fn names_one(name: &str) -> bool {
     !text.trim().is_empty() && !text.contains("${{")
 }
 
+/// Actions that never download an artifact. Any other may (a composite or third-party action can
+/// call `actions/download-artifact` itself); a download in a script goes unseen.
+const NEVER_DOWNLOAD: [&str; 4] = [
+    "actions/checkout@",
+    "actions/upload-artifact@",
+    "actions/cache",
+    "actions/setup-",
+];
+
 /// What each step of `job` may upload: an `actions/upload-artifact` step's name, or None for
 /// another action or a step cigen expands, which may upload anything
 /// ([`super::producers::may_upload`]).
@@ -124,17 +133,34 @@ fn could_fetch(download: &Option<String>, upload: &Option<String>) -> bool {
     }
 }
 
-/// The jobs `job` may download artifacts from that the planner wouldn't run with it: each job it
+/// The jobs `job` may download artifacts from that the planner wouldn't run with it (through
+/// `actions/download-artifact`, another action or a step cigen expands): each job it
 /// waits for, directly or not, that it reaches only across some job's `after` (a planned run may
 /// skip those while it runs), and that may upload an artifact one of its downloads could fetch.
 /// The planner runs each with it, as if it needed that job (known problem 48 before): skipped,
 /// such a job uploads nothing, and the download finds nothing. Its own `after` jobs are among
 /// them, though `cigen generate` refuses a download across one already (`after_checks`).
 pub fn downloads_across_after<'a>(job: &JobDefinition, jobs: &'a [JobDefinition]) -> Vec<&'a str> {
-    let downloads: Vec<Option<String>> = download_steps(job)
-        .map(|uses| match input(uses, "pattern") {
-            Some(_) => None,
-            None => input(uses, "name").filter(|name| !name.trim().is_empty()),
+    let downloads: Vec<Option<String>> = (job.steps.iter())
+        .filter_map(|step| match &step.step_type {
+            Some(StepType::Uses(uses))
+                if crate::action_inputs::is_action(&uses.module, "actions/download-artifact") =>
+            {
+                Some(match input(uses, "pattern") {
+                    Some(_) => None,
+                    None => input(uses, "name").filter(|name| !name.trim().is_empty()),
+                })
+            }
+            // Another action may download anything (a wrapper), as may a step cigen expands.
+            Some(StepType::Uses(uses)) => {
+                let module = uses.module.trim().to_ascii_lowercase();
+                (!NEVER_DOWNLOAD
+                    .iter()
+                    .any(|prefix| module.starts_with(prefix)))
+                .then_some(None)
+            }
+            Some(StepType::Custom(_)) => Some(None),
+            _ => None,
         })
         .collect();
     if downloads.is_empty() {
@@ -351,6 +377,33 @@ mod tests {
             ),
         ];
         assert!(downloads_across_after(&jobs[2], &jobs).is_empty());
+        // Another action, or a step cigen expands, may download anything; checkout and the
+        // like never do.
+        let with_steps = |steps: Vec<Step>| {
+            let jobs = vec![
+                node("build", &[], &[], vec![upload("dist")]),
+                node("lint", &["build"], &["build"], vec![]),
+                node("report", &["lint"], &[], steps),
+            ];
+            (downloads_across_after(&jobs[2], &jobs).into_iter())
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            with_steps(vec![uses("someone/fetch-artifacts@v1", &[])]),
+            build
+        );
+        let expanded = Step {
+            step_type: Some(StepType::Custom(Default::default())),
+        };
+        assert_eq!(with_steps(vec![expanded]), build);
+        let never = vec![
+            uses("actions/checkout@v4", &[]),
+            uses("Actions/Setup-Node@v4", &[]),
+            uses("actions/cache@v4", &[]),
+            uses("actions/upload-artifact@v4", &[("name", "x")]),
+        ];
+        assert_eq!(with_steps(never), Vec::<String>::new());
         // And a job that downloads nothing adds none.
         let jobs = vec![
             node("build", &[], &[], vec![upload("dist")]),

@@ -496,7 +496,10 @@ A job that downloads artifacts without an `after` of its own can still reach an 
 planner runs `build` whenever `report` runs, as if `report` needed it, so the download finds the artifact (unreleased, on
 main). Before, the plan could skip `build` while `report` ran, and a download with `continue-on-error`, a `pattern` or no
 name passed on nothing. The uploader counts unless both names are plain text and differ. Any action other than
-`actions/upload-artifact` may upload anything, and so may a step cigen expands.
+`actions/upload-artifact` may upload anything, and so may a step cigen expands. On the download side, any action
+but `actions/checkout`, `actions/setup-*`, `actions/cache` and `actions/upload-artifact` may download anything (a
+wrapper around `actions/download-artifact`), and so may a step cigen expands. A download in a script
+(`gh run download`) goes unseen.
 
 One cache is let through on CircleCI: a note that only the `after` job's
 [`when_skipped`](#when_skipped) stand-in saves, under a key that ends on `{{ .Environment.CIRCLE_WORKFLOW_ID }}`,
