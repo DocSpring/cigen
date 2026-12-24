@@ -25,16 +25,16 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        89e7aab4778b23510dd01642e566e4d958cd73a2f77d8957458bc8e2f70a7c70  .github/cigen/skip-start/action.yml
+        6c2f445db2d17581f3740c6983d25324a88e4124462a7664ee3591e457c165e2  .github/cigen/skip-start/action.yml
         E
       shell: bash
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: api
-        digest: c87b3169edfaf5fb588617e116228b3af550627a4afc53cf1068aa66dc57b86f
+        digest: b5d980bbac97fa22a2aad152aeddc687f274cce8613160eeffa77af8a815bd5d
         hash-args: --job api --base-dir . --modules-digest 4380e5c109fb9511 --definition-digest d7d4ef07f8fbef8b --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.13.11
+        cigen-version: 0.13.12
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
@@ -98,16 +98,16 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        89e7aab4778b23510dd01642e566e4d958cd73a2f77d8957458bc8e2f70a7c70  .github/cigen/skip-start/action.yml
+        6c2f445db2d17581f3740c6983d25324a88e4124462a7664ee3591e457c165e2  .github/cigen/skip-start/action.yml
         E
       shell: bash
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: test
-        digest: c87b3169edfaf5fb588617e116228b3af550627a4afc53cf1068aa66dc57b86f
+        digest: b5d980bbac97fa22a2aad152aeddc687f274cce8613160eeffa77af8a815bd5d
         hash-args: --job test --base-dir . --modules-digest bcc175eae7b21b7a --definition-digest 4da3c575fb77f8cd --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.13.11
+        cigen-version: 0.13.12
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
