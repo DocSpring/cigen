@@ -11,6 +11,123 @@ use crate::templates;
 use std::collections::BTreeSet;
 use std::path::Path;
 
+/// Programs that make links, as `cp -s` does: one in a step cigen couldn't read may have left
+/// one (#999).
+const LINKERS: &[&str] = &["ln", "link"];
+
+/// Programs that copy links (#580, #588): one in a step cigen couldn't read may have left a link
+/// when there's one to copy, the checkout's or one the job made (#999).
+const COPIERS: &[&str] = &["cp", "mv", "rsync", "ditto"];
+
+/// Words that end a command in [`shell_tokens`]' output, besides its separators.
+const ENDS: &[&str] = &["do", "done", "then", "fi", "else", "elif", "esac", "{", "}"];
+
+/// Where each command among `tokens`, a step cigen couldn't read, may leave a link: the literal
+/// folder its destination starts with, or `""` for anywhere. With `linkers`, the commands that
+/// make links (`ln`, `link`, `cp -s`); without, those that copy them. In a step that changes
+/// directory, or for a destination with no literal folder, that's anywhere; one outside the
+/// project leaves none in it.
+fn unread_places(tokens: &[String], linkers: bool) -> Vec<String> {
+    let moves = (tokens.iter()).any(|token| matches!(token.as_str(), "cd" | "pushd" | "popd"));
+    let mut places = Vec::new();
+    for (at, token) in tokens.iter().enumerate() {
+        let base = token.rsplit('/').next().unwrap_or(token);
+        if !LINKERS.contains(&base) && !COPIERS.contains(&base) {
+            continue;
+        }
+        let args: Vec<&str> = (tokens[at + 1..].iter())
+            .map(String::as_str)
+            .take_while(|word| {
+                !crate::inputs::paths::SEPARATORS.contains(word) && !ENDS.contains(word)
+            })
+            .collect();
+        let symbolic = base == "cp"
+            && args.iter().any(|word| {
+                *word == "--symbolic-link"
+                    || word.strip_prefix('-').is_some_and(|letters| {
+                        !letters.starts_with('-')
+                            && letters[..letters.find(['t', 'S']).unwrap_or(letters.len())]
+                                .contains('s')
+                    })
+            });
+        if (LINKERS.contains(&base) || symbolic) != linkers {
+            continue;
+        }
+        places.extend(match moves {
+            true => Some(String::new()),
+            false => destination(base, &args),
+        });
+    }
+    places
+}
+
+/// Where `base` with `args` puts what it makes: the `-t` folder in any spelling, else the last
+/// operand, or for `ln` with one operand that operand's name in the step's directory. `""` for a
+/// spelling cigen doesn't read or no destination; None for one outside the project.
+fn destination(base: &str, args: &[&str]) -> Option<String> {
+    let mut folder = None;
+    let mut operands = Vec::new();
+    let mut words = args.iter().copied();
+    let mut options_end = false;
+    while let Some(word) = words.next() {
+        if options_end || !word.starts_with('-') || word == "-" {
+            operands.push(word);
+        } else if word == "--" {
+            options_end = true;
+        } else if let Some(dir) = word.strip_prefix("--target-directory=") {
+            folder = Some(dir);
+        } else if word == "--target-directory" {
+            folder = Some(words.next().unwrap_or_default());
+        } else if word == "--suffix" {
+            words.next();
+        } else if word.starts_with("--") {
+        } else if base != "rsync" && base != "ditto" {
+            // A cluster: `t` and `S` take the rest of it, or the next word.
+            let letters = &word[1..];
+            if let Some(at) = letters.find(['t', 'S']) {
+                let rest = &letters[at + 1..];
+                let value = if rest.is_empty() {
+                    words.next().unwrap_or_default()
+                } else {
+                    rest
+                };
+                if letters[at..].starts_with('t') {
+                    folder = Some(value);
+                }
+            }
+        }
+    }
+    let target = match (folder, operands.as_slice()) {
+        (Some(folder), _) => folder.to_string(),
+        // `ln x` links `x`'s name here; one that expands is anywhere (`literal_folder`).
+        (None, [only]) if LINKERS.contains(&base) => {
+            (only.trim_end_matches('/').rsplit('/').next())
+                .unwrap_or_default()
+                .to_string()
+        }
+        (None, [.., last]) => (*last).to_string(),
+        (None, []) => return Some(String::new()),
+    };
+    literal_folder(&target)
+}
+
+/// The literal folder `word` starts with, up to its last `/` before a quote or anything the
+/// shell expands (`plugins/` of `plugins/$(x)/gems`), or `word` itself when it's literal; `""`
+/// when there's none, and None for a path outside the project. One that climbs to the root or
+/// out of it resolves to anywhere (`through_links::made_by`).
+fn literal_folder(word: &str) -> Option<String> {
+    let word = match word.strip_prefix(crate::inputs::paths::ROOT) {
+        Some(rest) => rest.trim_start_matches('/'),
+        None if word.starts_with(['/', '~']) => return None,
+        None => word,
+    };
+    let place = match word.find(['$', '`', '*', '?', '[', '{', '\\', '"', '\'']) {
+        Some(at) => word[..at].rsplit_once('/').map_or("", |(folder, _)| folder),
+        None => word.trim_end_matches('/'),
+    };
+    Some(place.to_string())
+}
+
 mod comments;
 mod named;
 mod sourced;
@@ -186,6 +303,11 @@ impl Walk<'_> {
             false => (moves, false),
         };
         let mut unread_globs = BTreeSet::new();
+        // Where the links may land that a step cigen couldn't read makes or copies (#999).
+        let (unread_links, unread_copies) = match unread {
+            true => (unread_places(&tokens, true), unread_places(&tokens, false)),
+            false => (Vec::new(), Vec::new()),
+        };
         if unread {
             unread_globs = super::trusted::globs(&tokens);
             // `$PWD/tools/m.sh`: from where the step runs, which it never left.
@@ -249,6 +371,19 @@ impl Walk<'_> {
             }
             return;
         };
+        // A copy carries a link only when there's one to copy: the checkout's, or the job's.
+        let links_to_copy = !unread_copies.is_empty()
+            && (!self.outside_written.borrow().made_links.is_empty()
+                || crate::tree::links_under(root, Path::new(""))
+                    .map_or(true, |found| !found.is_empty()));
+        let copied = if links_to_copy {
+            unread_copies
+        } else {
+            Vec::new()
+        };
+        (made.borrow_mut()).extend(
+            (unread_links.into_iter().chain(copied)).map(crate::inputs::paths::Made::Unread),
+        );
         if let Some(why) =
             self.through_a_link(root, &dirs, &made.borrow(), &links.borrow(), &targets, text)
         {
@@ -319,5 +454,53 @@ impl Walk<'_> {
             self.add_pattern("**".to_string(), step_patterns::SOURCES);
         }
         self.named_files(root, text, &tokens, unread.then_some(here), &dirs, script);
+    }
+}
+
+#[cfg(test)]
+mod unread_tests {
+    use super::{destination, literal_folder};
+
+    #[test]
+    fn a_literal_folder_stops_at_a_quote_or_an_expansion() {
+        assert_eq!(
+            literal_folder("plugins/$(x)/gems").as_deref(),
+            Some("plugins")
+        );
+        assert_eq!(literal_folder("plugins/\"$X\"").as_deref(), Some("plugins"));
+        assert_eq!(literal_folder("plugins/'x'").as_deref(), Some("plugins"));
+        assert_eq!(literal_folder("\"$X\"/a").as_deref(), Some(""));
+        assert_eq!(
+            literal_folder("plugins/gems/").as_deref(),
+            Some("plugins/gems")
+        );
+        assert_eq!(literal_folder("/opt/x"), None);
+    }
+
+    #[test]
+    fn a_destination_reads_each_folder_spelling() {
+        let of = |base: &str, line: &str| destination(base, &line.split(' ').collect::<Vec<_>>());
+        assert_eq!(
+            of("cp", "--target-directory=plugins tools/sub $X").as_deref(),
+            Some("plugins")
+        );
+        assert_eq!(
+            of("cp", "--target-directory plugins tools/sub").as_deref(),
+            Some("plugins")
+        );
+        assert_eq!(
+            of("cp", "-tplugins tools/sub $X").as_deref(),
+            Some("plugins")
+        );
+        assert_eq!(
+            of("cp", "-at plugins tools/sub $X").as_deref(),
+            Some("plugins")
+        );
+        assert_eq!(of("ln", "-st plugins $D").as_deref(), Some("plugins"));
+        assert_eq!(of("cp", "-S .orig a plugins").as_deref(), Some("plugins"));
+        assert_eq!(of("ln", "-s /opt/tool/bin").as_deref(), Some("bin"));
+        assert_eq!(of("ln", "-s $D").as_deref(), Some(""));
+        assert_eq!(of("rsync", "-at a dist/").as_deref(), Some("dist"));
+        assert_eq!(of("cp", "-a").as_deref(), Some(""));
     }
 }

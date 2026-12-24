@@ -22,6 +22,11 @@ pub(in crate::inputs) enum Made {
     /// any path under it may go through a link the archive held. Any other write that may make
     /// a link, at a place cigen can't tell, is anywhere too ([`super::extracts`]).
     Extract(Option<String>),
+    /// Where a link a trusted step cigen couldn't read may have copied or made (#999): under the
+    /// literal folder its destination starts with (`plugins/` of `"plugins/$(…)/gems"`), or
+    /// anywhere (`""`). The trust doesn't set it aside, as it doesn't for a link a step it reads
+    /// copies (#580).
+    Unread(String),
 }
 
 /// Where a copy lands when cigen can't place its destination: anywhere.
@@ -169,6 +174,49 @@ pub(super) fn copy(name: &str, args: &[String]) -> Option<Made> {
         },
     };
     Some(made)
+}
+
+/// A `cp -s` (`--symbolic-link`, or a cluster holding `s`) with `args` as `ln -s`'s words: it
+/// makes a symbolic link at each destination, whether or not its source is one (#999's review).
+/// `-r` and `-R` copy folders, which `ln` would read as `--relative`, so they're dropped. None for
+/// any other command.
+pub(super) fn symbolic_copy(name: &str, args: &[String]) -> Option<Vec<String>> {
+    if name != "cp" {
+        return None;
+    }
+    let mut symbolic = false;
+    let mut words = Vec::new();
+    let mut options_end = false;
+    for word in args {
+        let text = word.trim_matches(['"', '\'']);
+        if options_end || !text.starts_with('-') || text == "-" {
+            words.push(word.clone());
+        } else if text == "--" {
+            options_end = true;
+            words.push(word.clone());
+        } else if text == "--symbolic-link" {
+            symbolic = true;
+            words.push("-s".to_string());
+        } else if text == "--recursive" {
+            continue;
+        } else if text.starts_with("--") {
+            words.push(word.clone());
+        } else {
+            // A value after `t` or `S` is kept whole (`-tdir`, `-S.bak`).
+            let letters = &text[1..];
+            let end = letters.find(['t', 'S']).unwrap_or(letters.len());
+            symbolic |= letters[..end].contains('s');
+            let kept: String = letters[..end]
+                .chars()
+                .filter(|c| !matches!(c, 'r' | 'R'))
+                .collect();
+            let cluster = format!("{kept}{}", &letters[end..]);
+            if !cluster.is_empty() {
+                words.push(format!("-{cluster}"));
+            }
+        }
+    }
+    symbolic.then_some(words)
 }
 
 /// `word` as the shell reads it, quotes removed, or None where cigen can't tell: a quote of one
@@ -325,5 +373,18 @@ mod tests {
             made(&["a/b"], None, Some("x"))
         );
         assert_eq!(of("ditto", "-c -k a out.zip"), None);
+        let ln = |line: &str| {
+            super::symbolic_copy(
+                "cp",
+                &line.split(' ').map(str::to_string).collect::<Vec<_>>(),
+            )
+            .map(|words| words.join(" "))
+        };
+        assert_eq!(ln("-s /etc/hosts h").as_deref(), Some("-s /etc/hosts h"));
+        assert_eq!(ln("-rs a b").as_deref(), Some("-s a b"));
+        assert_eq!(ln("--symbolic-link -R a b").as_deref(), Some("-s a b"));
+        assert_eq!(ln("-st dir a").as_deref(), Some("-st dir a"));
+        assert_eq!(ln("-a a b"), None);
+        assert_eq!(ln("-S.orig a b"), None);
     }
 }
