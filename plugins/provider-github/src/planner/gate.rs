@@ -214,6 +214,35 @@ fn check_step(planning: &Planning, installs: &[String]) -> Result<Mapping> {
             shell_quote(&format!("{stand_in}={}", job.id))
         ));
     }
+    // Each job's own `if`, evaluated again in this run (`cigen::gate::own`), in the same order:
+    // the gate takes one that was false, never one that was true, to explain a skip.
+    let checked_ids: std::collections::BTreeSet<&str> =
+        checked(planning).map(|job| job.id.as_str()).collect();
+    let mut owns = Vec::new();
+    for job in checked(planning) {
+        let own = cigen::planning::condition::configured_condition(job)?
+            .and_then(|condition| cigen::gate::own::expressions(&condition, &checked_ids));
+        owns.push(match own {
+            Some([passed, skipped, failed]) => {
+                format!("format('{{0}}{{1}}{{2}}', {passed}, {skipped}, {failed})")
+            }
+            None => "'-'".to_string(),
+        });
+    }
+    owns.extend(planning.stand_ins().map(|_| "'-'".to_string()));
+    if owns.iter().any(|own| own != "'-'") {
+        let slots: Vec<String> = (0..owns.len())
+            .map(|index| format!("{{{index}}}"))
+            .collect();
+        env.insert(
+            "CIGEN_GATE_OWN".into(),
+            Value::String(format!(
+                "${{{{ format('{}', {}) }}}}",
+                slots.join(","),
+                owns.join(", ")
+            )),
+        );
+    }
     let slots: Vec<String> = (0..results.len())
         .map(|index| format!("{{{index}}}"))
         .collect();

@@ -867,6 +867,7 @@ jobs:
         CIGEN_GATE_INSTALLED: ${{ steps.cigen_gate_install_0.outcome == 'success' }}
         CIGEN_GATE_PLANNER: ${{ needs.cigen_plan.result }}
         CIGEN_GATE_PLANS: ${{ needs.cigen_plan.outputs.plans }}
+        CIGEN_GATE_OWN: ${{ format('{0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10}', '-', '-', '-', '-', '-', '-', format('{0}{1}{2}', (true && (github.actor != 'dependabot[bot]')) && 't' || 'f', (false && (github.actor != 'dependabot[bot]')) && 't' || 'f', (false && (github.actor != 'dependabot[bot]')) && 't' || 'f'), '-', '-', '-', '-') }}
         CIGEN_GATE_RESULTS: ${{ format('{0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10}', needs.build.result, needs.lint.result, needs.notify.result, needs.package.result, needs.platforms.result, needs.release.result, needs.test.result, needs.toolchains-beta.result, needs.toolchains-stable.result, needs.web.result, needs.cigen_skipped_test.result) }}
       run: |
         if [ "$CIGEN_GATE_INSTALLED" != true ]; then

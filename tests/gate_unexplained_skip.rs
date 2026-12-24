@@ -110,10 +110,14 @@ fn a_left_out_job_that_skips_unexplained_fails_the_gate() {
         &report,
         &["`images` was skipped, but it should have run: the planner leaves it out"],
     );
+    // `deploy` has an `if` of its own, which the gate evaluates again: true on this push, so
+    // `images`' unexplained skip is all that skipped it, and the gate names it too (known
+    // problem 50 before, when any `if` of its own explained its skip).
     let log = &report.job("cigen_gate").step("Check the jobs' results").log;
     assert!(
-        !log.contains("`deploy` was skipped"),
-        "deploy has its own `if`\n{report}"
+        log.contains("`deploy` was skipped, but it should have run")
+            && log.contains("its own `if` was true in this run"),
+        "{report}"
     );
 }
 

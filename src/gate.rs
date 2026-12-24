@@ -13,7 +13,9 @@
 //! - **Its own `if` may be false.** A job with an `if` of its own that can be false while every
 //!   need succeeded skips for it: a main-only deploy on a pull request. An `if` of status
 //!   functions only that's true then (`always()`, `!cancelled()`, `success()`, `true`,
-//!   `success() || failure()`) explains nothing (`gate_condition.rs`).
+//!   `success() || failure()`) explains nothing (`gate_condition.rs`). Where the gate gets the
+//!   `if` evaluated again in its run (`gate_own.rs`), only one that was false there explains the
+//!   skip; one that was true leaves the job to the rules below, as if it had none.
 //! - **A job it needs skipped for its `if`.** In this run, a need ended `skipped`, and that skip
 //!   was itself explained by an `if` (its own, or one further up): the job skips with it. A job
 //!   the planner guards (a planned job, or one after a planned job, whose `if` doesn't decide for
@@ -34,6 +36,7 @@ use crate::planning::condition::{configured_condition, decides_itself};
 use crate::plugin::protocol::JobDefinition;
 use anyhow::{Context, Result, bail};
 use condition::Own;
+pub use own::OwnValues;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::str::FromStr;
@@ -186,9 +189,11 @@ pub fn skip_rules(
         // Any other job keeps GitHub's own `success()`, which reads every job further up.
         let guarded = !condition.as_deref().is_some_and(decides_itself)
             && (planned.contains(job.id.as_str()) || follows_a_planned_job(job, &by_id, planned));
+        // A job whose own `if` may be false reads its needs this way when the `if` is true in
+        // the run (`gate_own.rs`) and false after a skipped need.
         let need_skips = match own {
             Own::RunsPastSkippedNeeds => NeedSkips::Failed,
-            Own::SkipsWithNeeds if !guarded => NeedSkips::Any,
+            Own::SkipsWithNeeds | Own::MayBeFalse if !guarded => NeedSkips::Any,
             _ => NeedSkips::Conditional,
         };
         let needs = job
@@ -232,9 +237,14 @@ fn follows_a_planned_job(
 
 /// The jobs whose results explain a skip of `job`: its needs, or, when its `if` is GitHub's own
 /// status functions (`*` and `!`), every job it depends on, directly or not, as GitHub reads
-/// them.
-fn before<'a>(job: &'a JobOutcome, by_name: &BTreeMap<&'a str, &'a JobOutcome>) -> Vec<&'a str> {
-    if job.rule.need_skips == NeedSkips::Conditional {
+/// them. `need_skips` says which skips of its needs explain its own in this run
+/// ([`JobOutcome::effective`]).
+fn before_with<'a>(
+    job: &'a JobOutcome,
+    need_skips: NeedSkips,
+    by_name: &BTreeMap<&'a str, &'a JobOutcome>,
+) -> Vec<&'a str> {
+    if need_skips == NeedSkips::Conditional {
         return job.rule.needs.iter().map(String::as_str).collect();
     }
     let mut seen = BTreeSet::new();
@@ -260,6 +270,32 @@ pub struct JobOutcome {
     pub plan: String,
     /// Whether the planner plans the job: it needs `cigen_plan`.
     pub planned: bool,
+    /// Its own `if`, as the gate's run evaluated it again (`gate_own.rs`), or None when it has
+    /// none or the gate couldn't.
+    pub own: Option<OwnValues>,
+}
+
+impl JobOutcome {
+    /// Its rule and which skips of its needs explain its own, in this run: a job whose own `if`
+    /// may be false, and was true in this run, is judged as a planned job, or one the planner
+    /// leaves out, and runs past skipped needs when its `if` is true after one.
+    fn effective(&self) -> (SkipRule, NeedSkips) {
+        match (self.rule.rule, self.own) {
+            (SkipRule::If, Some(own)) if own.needs_passed => (
+                if self.planned {
+                    SkipRule::Plan
+                } else {
+                    SkipRule::Never
+                },
+                if own.need_skipped {
+                    NeedSkips::Failed
+                } else {
+                    self.rule.need_skips
+                },
+            ),
+            _ => (self.rule.rule, self.rule.need_skips),
+        }
+    }
 }
 
 /// Why a skipped job skipped, as far as the run shows.
@@ -296,28 +332,26 @@ fn why<'a>(
     if !visiting.insert(name) {
         return Why::Unexplained;
     }
-    let reason = if job.rule.rule == SkipRule::If {
+    let (rule, need_skips) = job.effective();
+    let reason = if rule == SkipRule::If {
         Why::Condition
-    } else if job.rule.rule == SkipRule::Plan && job.plan.eq_ignore_ascii_case("skip") {
+    } else if rule == SkipRule::Plan && job.plan.eq_ignore_ascii_case("skip") {
         Why::Plan
-    } else if job.rule.rule == SkipRule::StandIn && !job.plan.eq_ignore_ascii_case("skip") {
+    } else if rule == SkipRule::StandIn && !job.plan.eq_ignore_ascii_case("skip") {
         // Its job ran (or there was no plan), so it had nothing to stand in for. No job needs it.
         Why::Plan
-    } else if reads_the_failed_planner(job, by_name, planner) {
+    } else if reads_the_failed_planner(job, need_skips, by_name, planner) {
         Why::Failure
     } else {
         let mut reason = Why::Unexplained;
-        for need in before(job, by_name) {
+        for need in before_with(job, need_skips, by_name) {
             let Some(outcome) = by_name.get(need) else {
                 continue;
             };
             let from_need = if result_is(outcome, "failure") || result_is(outcome, "cancelled") {
                 Why::Failure
             } else if result_is(outcome, "skipped") {
-                match (
-                    why(need, planner, by_name, whys, visiting),
-                    job.rule.need_skips,
-                ) {
+                match (why(need, planner, by_name, whys, visiting), need_skips) {
                     (Why::Failure, _) => Why::Failure,
                     (_, NeedSkips::Failed) => Why::Unexplained,
                     (Why::Condition, _) | (Why::Plan, NeedSkips::Any) => Why::Condition,
@@ -347,10 +381,15 @@ fn why<'a>(
 /// itself, but it explains the skip.
 fn reads_the_failed_planner(
     job: &JobOutcome,
+    need_skips: NeedSkips,
     by_name: &BTreeMap<&str, &JobOutcome>,
     planner: &str,
 ) -> bool {
-    let failed = match job.rule.need_skips {
+    // An own `if` that's true after a failed need runs the job anyway (`always()`).
+    if job.own.is_some_and(|own| own.need_failed) {
+        return false;
+    }
+    let failed = match need_skips {
         NeedSkips::Conditional => return false,
         // `failure()` is false after a cancelled job.
         NeedSkips::Failed => planner.eq_ignore_ascii_case("failure"),
@@ -360,7 +399,7 @@ fn reads_the_failed_planner(
     };
     failed
         && (job.planned
-            || before(job, by_name)
+            || before_with(job, need_skips, by_name)
                 .iter()
                 .any(|need| by_name.get(need).is_some_and(|need| need.planned)))
 }
@@ -404,7 +443,8 @@ fn unexplained(job: &JobOutcome) -> String {
              skipped, and reports in that job's place"
         );
     }
-    let why = match job.rule.rule {
+    let (rule, need_skips) = job.effective();
+    let why = match rule {
         SkipRule::Plan => format!(
             "the plan for it was {}",
             if job.plan.is_empty() {
@@ -415,7 +455,7 @@ fn unexplained(job: &JobOutcome) -> String {
         ),
         _ => "the planner leaves it out, so it runs on every commit".to_string(),
     };
-    let needs = match job.rule.need_skips {
+    let needs = match need_skips {
         NeedSkips::Conditional => "no job it needs skipped for one, failed or was cancelled",
         NeedSkips::Any => "no job it depends on, directly or not, skipped, failed or was cancelled",
         NeedSkips::Failed => {
@@ -423,14 +463,18 @@ fn unexplained(job: &JobOutcome) -> String {
              cancelled"
         }
     };
-    format!(
-        "`{name}` was skipped, but it should have run: {why}, it has no `if` of its own that may \
-         be false, and {needs}"
-    )
+    let own = match job.rule.rule {
+        SkipRule::If => "its own `if` was true in this run",
+        _ => "it has no `if` of its own that may be false",
+    };
+    format!("`{name}` was skipped, but it should have run: {why}, {own}, and {needs}")
 }
 
 #[path = "gate_condition.rs"]
 mod condition;
+
+#[path = "gate_own.rs"]
+pub mod own;
 
 #[cfg(test)]
 #[path = "gate_tests.rs"]

@@ -21,7 +21,77 @@ fn outcome(name: &str, rule: &str, result: &str, plan: &str) -> JobOutcome {
         rule,
         result: result.into(),
         plan: plan.into(),
+        own: None,
     }
+}
+
+/// [`outcome`], planned or not, with its own `if` evaluated again in the run as `own` (`ttf`).
+fn with_own(
+    name: &str,
+    rule: &str,
+    result: &str,
+    plan: &str,
+    planned: bool,
+    own: &str,
+) -> JobOutcome {
+    JobOutcome {
+        planned,
+        own: Some(crate::gate::OwnValues::parse(own).unwrap()),
+        ..outcome(name, rule, result, plan)
+    }
+}
+
+/// Known problem 50: a job whose own `if` may be false was excused whatever skipped it. With the
+/// `if` evaluated again in the gate's run, only one that was false there explains the skip.
+#[test]
+fn an_own_if_explains_a_skip_only_when_it_was_false() {
+    // Planned, with a `run` plan: something cigen generated skipped it.
+    let deploy = |own: &str| with_own("deploy", "if", "skipped", "run", true, own);
+    assert!(judged(&[deploy("fff")]).is_empty());
+    let problems = judged(&[deploy("tff")]);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].contains("the plan for it was `run`")
+            && problems[0].contains("its own `if` was true in this run"),
+        "{problems:?}"
+    );
+    // A `skip` plan still explains it.
+    assert!(judged(&[with_own("deploy", "if", "skipped", "skip", true, "tff")]).is_empty());
+    // Not planned: nothing of its own explains it.
+    assert_eq!(
+        judged(&[with_own("notify", "if*", "skipped", "", false, "tff")]).len(),
+        1
+    );
+    // Without a value (an `if` the gate can't evaluate again), as before.
+    assert!(judged(&[outcome("deploy", "if", "skipped", "run")]).is_empty());
+}
+
+/// Known problem 50's second case: an `if` that may be true or false after a need skipped
+/// (`success() || failure() || github.event_name == 'push'`). True after the skip, the job runs
+/// past it, so the need's skip explains nothing.
+#[test]
+fn an_own_if_true_after_a_skipped_need_runs_past_it() {
+    let build = outcome("build", "if", "skipped", "");
+    let report = |own: &str| with_own("report", "if*:build", "skipped", "", false, own);
+    assert!(judged(&[build.clone(), report("tff")]).is_empty());
+    let problems = judged(&[build, report("ttf")]);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("`report` was skipped"), "{problems:?}");
+}
+
+/// Known problem 50's third case: a failed planner explained the skip of a job whose own `if`
+/// runs it past skipped jobs, though `always()` and `!cancelled()` run it then anyway.
+#[test]
+fn a_failed_planner_explains_no_skip_of_a_job_its_if_runs_anyway() {
+    let build = outcome("build", "plan", "success", "");
+    let notify = |own: &str| with_own("notify", "never!:build", "skipped", "", false, own);
+    // `!failure()`: false after a failure, so the failed planner skips it.
+    assert!(judge(&[build.clone(), notify("ttf")], "failure").is_empty());
+    // `always()`: it runs anyway.
+    assert_eq!(judge(&[build.clone(), notify("ttt")], "failure").len(), 1);
+    // Without a value, as before.
+    let unknown = outcome("notify", "never!:build", "skipped", "");
+    assert!(judge(&[build, unknown], "failure").is_empty());
 }
 
 /// The gate's judgement of a run whose planner succeeded.
@@ -251,10 +321,17 @@ fn a_jobs_rule_says_which_of_its_needs_skips_explain_its_own() {
         "failure()",
         "cancelled()",
         "!cancelled() && github.ref == ''refs/heads/main''",
+    ] {
+        // Its `if` decides for itself, so the planner doesn't guard it: true in the run, it
+        // reads its needs as GitHub does (`*`).
+        assert_eq!(rule(condition), "if*:deploy", "{condition}");
+    }
+    for condition in [
         "false",
         "a1 && a2 && a3 && a4 && a5 && a6 && a7 && a8 && a9 && a10 && a11 && a12 && a13",
         "!(github.ref) == ''x''",
     ] {
+        // After a planned job, the planner guards it: its direct needs only.
         assert_eq!(rule(condition), "if:deploy", "{condition}");
     }
 }
