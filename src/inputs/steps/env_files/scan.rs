@@ -346,7 +346,9 @@ impl<'r> Scan<'r> {
                 runner_next.extend(runners);
                 let (moved, computed_move) = self.moves(dir, text, npm, binary);
                 dirs.extend(moved);
-                computed |= computed_link || computed_move;
+                computed |= computed_link
+                    || computed_move
+                    || self::computed_runs::runs_variable(relative, text);
             }
             mentioned.extend(next.difference(&followed).cloned());
             // A makefile this one includes is read by the same `make`, in the same directory.

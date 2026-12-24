@@ -1,6 +1,7 @@
 //! #994: a script or a makefile that builds a command from content the environment-file search
-//! can't see (a pipe into a shell, `eval`, a command substitution where a command or a script
-//! goes) fails closed, so the job always runs. `.name` holds `w.sh`, and `tools/w.sh` writes
+//! can't see fails closed, so the job always runs: a pipe into a shell or an interpreter, `eval`,
+//! a substitution or a variable where a command or a script goes, or a shell reading computed
+//! stdin. Ruby, Python and JavaScript count their pipes into a shell too. `.name` holds `w.sh`, and `tools/w.sh` writes
 //! `$GITHUB_PATH`: no file names it. A later step runs `make`, and `bin/make` is the program
 //! the write would put first.
 
@@ -109,6 +110,87 @@ fn a_substitution_where_a_command_or_script_goes_runs_it() {
 }
 
 #[test]
+fn a_variable_as_the_command_or_the_script_runs_it() {
+    for script in [
+        "TOOL=tools/$(cat .name); sh \"$TOOL\"\n",
+        "TOOL=\"sh tools/$(cat .name)\"\n$TOOL\n",
+        "for f in tools/w*; do sh \"$f\"; done\n",
+        "d=tools\nbash \"$d/$(cat .name)\"\n",
+        "f=tools/$(cat .name)\n. \"$f\"\n",
+    ] {
+        assert!(script_moves(script), "{script}");
+    }
+}
+
+#[test]
+fn a_shell_reading_computed_stdin_runs_it() {
+    for script in [
+        "sh <<< \"sh tools/$(cat .name)\"\n",
+        "bash < <(sed 's,^,sh tools/,' .name)\n",
+        "bash <<EOF\nsh tools/$(cat .name)\nEOF\n",
+    ] {
+        assert!(script_moves(script), "{script}");
+    }
+    assert!(!script_moves("bash <<'EOF'\necho \"$(date)\"\nEOF\n"));
+}
+
+#[test]
+fn a_pipe_into_another_interpreter_runs_it() {
+    for script in [
+        "printf 'import os\\nos.system(\"sh tools/%s\")\\n' \"$(cat .name)\" | python3\n",
+        "printf 'system(\"sh tools/%s\")' \"$(cat .name)\" | ruby\n",
+        "printf 'require(\"child_process\").execSync(\"sh tools/%s\")' \"$(cat .name)\" | node\n",
+        "sed 's,^,sh tools/,' .name | \"$SHELL\"\n",
+        "sed 's,^,sh tools/,' .name | busybox sh\n",
+        "sed 's,^,sh tools/,' .name | parallel\n",
+    ] {
+        assert!(script_moves(script), "{script}");
+    }
+}
+
+#[test]
+fn other_languages_hand_computed_content_to_a_shell() {
+    let ruby = "task :s do\n  sh \"sed 's,^,sh tools/,' .name | sh\"\nend\n";
+    assert!(moves("rake s", &[("Rakefile", ruby)]), "{ruby}");
+    let python = "import os\nos.system(\"sed 's,^,sh tools/,' .name | sh\")\n";
+    assert!(
+        moves("python3 scripts/a.py", &[("scripts/a.py", python)]),
+        "{python}"
+    );
+    let node = "require('child_process').execSync(\"sed 's,^,sh tools/,' .name | bash\")\n";
+    assert!(
+        moves("node scripts/a.js", &[("scripts/a.js", node)]),
+        "{node}"
+    );
+}
+
+#[test]
+fn a_composite_actions_run_step_is_read_as_shell() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", "provider: github\n")
+        .write(
+            ".cigen/workflows/ci/jobs/test.yml",
+            "image: ubuntu-latest\ninputs: ['src/**']\nsteps:\n  - uses: ./.github/actions/setup\n  - run: make\n",
+        )
+        .write(
+            ".github/actions/setup/action.yml",
+            "name: setup\nruns:\n  using: composite\n  steps:\n    - run: sed 's,^,sh tools/,' .name | sh\n      shell: bash\n",
+        )
+        .write("src/lib.rs", "pub fn one() {}\n")
+        .write("bin/make", "#!/bin/sh\necho not make\n")
+        .write(
+            "tools/w.sh",
+            "#!/bin/sh\necho \"$PWD/bin\" >> \"$GITHUB_PATH\"\n",
+        )
+        .write(".name", "w.sh\n");
+    repo.commit("a job");
+    let before = hash(&repo);
+    repo.write("bin/make", "#!/bin/sh\necho changed\n");
+    repo.commit("an edit");
+    assert_ne!(before, hash(&repo));
+}
+
+#[test]
 fn make_runs_computed_content_too() {
     for makefile in [
         "X := $(shell sed 's,^,sh tools/,' .name | sh)\ns:\n\techo plain\n",
@@ -139,6 +221,8 @@ fn literal_runs_and_plain_substitutions_are_followed() {
         "sh tools/plain.sh | tee log\nps | grep sh\ntrue || sh tools/plain.sh\n",
         "eval \"set -e\"\nbash -c 'echo hi'\nsh tools/plain.sh \"$(date)\"\n",
         "if [ \"$(uname)\" = Linux ]; then echo linux; fi\n# eval \"$(cat .name)\" | sh\n",
+        "exec \"$@\"\n",
+        "cat > out.env <<EOF\nX=$(date)\nEOF\ncurl -s x | python3 -c 'import sys'\n",
     ] {
         assert!(
             !moves(
