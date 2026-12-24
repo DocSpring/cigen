@@ -2,7 +2,9 @@
 //! where it leads, not from its name, and a link the job made may lead anywhere (#560 review).
 
 use super::Walk;
-use crate::inputs::paths::{Made, pops_a_link, resolve_each, words};
+use crate::inputs::paths::{
+    ANYWHERE, Made, ROOT, pops_a_link, resolve_dir_each, resolve_each, words,
+};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -24,6 +26,10 @@ impl Walk<'_> {
         // A link text is read where its link lives, which this step's links don't reach.
         let earlier = outside.made_links.clone();
         for entry in made {
+            // A trusted step's extraction is what its `trust_inputs` reason vouches for.
+            if matches!(entry, Made::Extract(_)) && self.lenient() {
+                continue;
+            }
             let found = made_by(root, dirs, entry, &outside.made_links);
             outside.made_links.extend(found);
         }
@@ -62,6 +68,26 @@ fn made_by(
     for dir in dirs {
         match entry {
             Made::Link(name) => found.extend(resolve_each(dir, name)),
+            // Anything under where an archive lands may be a link it held (#588); the root, or
+            // a place cigen can't tell, is anywhere.
+            // One outside the project (`-C /tmp/u`) makes no project path a link.
+            Made::Extract(Some(into))
+                if (into.starts_with('/') && !into.starts_with(ROOT)) || into.starts_with('~') => {}
+            Made::Extract(into) => {
+                let places = into.as_ref().map(|into| resolve_dir_each(dir, into));
+                match places {
+                    Some(places) if !places.is_empty() => {
+                        found.extend((places.into_iter()).map(|place| {
+                            if place.is_empty() {
+                                ANYWHERE.to_string()
+                            } else {
+                                place
+                            }
+                        }))
+                    }
+                    _ => found.push(ANYWHERE.to_string()),
+                }
+            }
             Made::Copy {
                 sources,
                 onto,

@@ -200,6 +200,10 @@ pub(crate) fn project_path(word: &str) -> Option<String> {
 /// out of a symbolic link: the kernel follows the link first and goes back from where it leads,
 /// so the name cigen resolves isn't where the path goes. A path that goes on through a link the
 /// job made (`made`, project paths) counts too, `..` or not: it may lead anywhere (#560 review).
+/// A made link everywhere: an archive extracted at the project root, or where cigen can't tell,
+/// may put a link at any name (#588), so any path with a folder in it may go through one.
+pub(super) const ANYWHERE: &str = "\u{0}";
+
 pub(super) fn pops_a_link(root: &Path, dir: &str, path: &str, made: &BTreeSet<String>) -> bool {
     readings(path)
         .iter()
@@ -218,6 +222,9 @@ fn readings(path: &str) -> Vec<String> {
 }
 
 fn pops(root: &Path, dir: &str, path: &str, made: &BTreeSet<String>) -> bool {
+    // A path outside the project, or an option, goes through no link an extraction left in it.
+    let anywhere = made.contains(ANYWHERE)
+        && !((path.starts_with('/') && !path.starts_with(ROOT)) || path.starts_with(['~', '-']));
     let (dir, path) = match path.strip_prefix(ROOT) {
         Some(rest) => ("", rest.trim_start_matches('/')),
         None => (dir, path),
@@ -229,7 +236,10 @@ fn pops(root: &Path, dir: &str, path: &str, made: &BTreeSet<String>) -> bool {
     let made_before =
         // Made links are kept lowercased: a disk that ignores case (macOS, Windows) reads
         // `a/b/UP` as `a/b/up` (#580).
-        |parts: &[String]| (1..=parts.len()).any(|n| made.contains(&parts[..n].join("/").to_lowercase()));
+        |parts: &[String]| {
+            (!parts.is_empty() && anywhere)
+                || (1..=parts.len()).any(|n| made.contains(&parts[..n].join("/").to_lowercase()))
+        };
     if made_before(&parts[..parts.len().saturating_sub(1)]) {
         return true;
     }
