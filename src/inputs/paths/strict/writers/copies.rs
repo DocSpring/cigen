@@ -22,6 +22,11 @@ pub(in crate::inputs) enum Made {
     /// any path under it may go through a link the archive held. Any other write that may make
     /// a link, at a place cigen can't tell, is anywhere too ([`super::extracts`]).
     Extract(Option<String>),
+    /// Where a link a trusted step cigen couldn't read may have copied or made (#999): under the
+    /// literal folder its destination starts with (`plugins/` of `"plugins/$(…)/gems"`), or
+    /// anywhere (`""`). The trust doesn't set it aside, as it doesn't for a link a step it reads
+    /// copies (#580).
+    Unread(String),
 }
 
 /// Where a copy lands when cigen can't place its destination: anywhere.

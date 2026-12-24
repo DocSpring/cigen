@@ -338,3 +338,79 @@ fn a_trusted_copy_of_a_link_to_an_unnamed_place_always_runs() {
         assert!(explained.contains(RUNS), "{copy}: {explained}");
     }
 }
+
+/// #999: a trusted step cigen can't read may still copy or make a link, at a place it can't
+/// tell, so a later path with a folder in it counts. An archive extracted there is what the
+/// trust vouches for, as one in a step cigen reads is.
+#[test]
+fn a_trusted_step_cigen_cant_read_may_leave_a_link_anywhere() {
+    let trusted = |run: &str, write: &str| {
+        let steps = format!(
+            "{}            trust_inputs: covered by the inputs\n{}",
+            step(&format!("'{run}'")),
+            step(&format!("'{write}'"))
+        );
+        let repo = fixture("", "", &steps);
+        std::os::unix::fs::symlink("../..", repo.path().join("tools/sub/up")).unwrap();
+        repo.write("t.tar", "an archive\n");
+        repo.commit("a link up");
+        explained(&repo)
+    };
+    for run in [
+        "cp -P tools/sub/up \"$X\"",
+        "ln -s ../.. \"$X\"",
+        "rsync -a tools/sub/ \"$X\"",
+        "mv tools/sub \"$X\"",
+    ] {
+        let explained = trusted(run, "echo hi > a/up/q.log");
+        assert!(explained.contains(RUNS), "{run}: {explained}");
+    }
+    let explained = trusted("tar xf \"$X\"", "echo hi > a/up/q.log");
+    assert!(!explained.contains("symbolic link"), "{explained}");
+}
+
+/// #999: with no link in the checkout and none the job made, a trusted copy cigen can't read
+/// has none to copy; a link it makes still counts.
+#[test]
+fn a_trusted_copy_with_no_link_to_copy_adds_none() {
+    let trusted = |run: &str| {
+        let steps = format!(
+            "{}            trust_inputs: covered by the inputs\n{}",
+            step(&format!("'{run}'")),
+            step("'echo hi > a/up/q.log'")
+        );
+        explained(&fixture("", "", &steps))
+    };
+    let explained = trusted("cp tools/check.sh \"$X\"");
+    assert!(!explained.contains("symbolic link"), "{explained}");
+    let explained = trusted("ln -s ../.. \"$X\"");
+    assert!(explained.contains(RUNS), "{explained}");
+}
+
+/// #999: a link a trusted step cigen can't read makes under a literal folder (`plugins/$(…)/gems`)
+/// counts there, and a path elsewhere still reads. One whose step changes directory, or whose
+/// destination starts with nothing literal, is anywhere.
+#[test]
+fn a_trusted_link_under_a_literal_folder_counts_there() {
+    let trusted = |run: &str, then: &str| {
+        let steps = format!(
+            "{}            trust_inputs: covered by the inputs\n{}",
+            step(&format!("'{run}'")),
+            step(&format!("'{then}'"))
+        );
+        explained(&fixture("", "", &steps))
+    };
+    let run = "ln -s \"$D\" \"plugins/$(basename \"$D\")/gems\"";
+    let explained = trusted(run, "echo hi > plugins/x/gems/q.log");
+    assert!(explained.contains(RUNS), "{explained}");
+    let explained = trusted(run, "sh tools/check.sh");
+    assert!(!explained.contains(RUNS), "{explained}");
+    for run in [
+        "cd tools && ln -s \"$D\" \"plugins/$X\"",
+        "ln -s \"$D\" \"$X/plugins\"",
+        "ln -s \"$D\" \"plugins/../$X\"",
+    ] {
+        let explained = trusted(run, "sh tools/check.sh");
+        assert!(explained.contains(RUNS), "{run}: {explained}");
+    }
+}

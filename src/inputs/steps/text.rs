@@ -11,6 +11,63 @@ use crate::templates;
 use std::collections::BTreeSet;
 use std::path::Path;
 
+/// Programs that make links: one in a step cigen couldn't read may have left one (#999).
+const LINKERS: &[&str] = &["ln", "link"];
+
+/// Programs that copy links (#580, #588): one in a step cigen couldn't read may have left a link
+/// when there's one to copy, the checkout's or one the job made (#999).
+const COPIERS: &[&str] = &["cp", "mv", "rsync", "ditto"];
+
+/// Words that end a command in [`shell_tokens`]' output, besides its separators.
+const ENDS: &[&str] = &["do", "done", "then", "fi", "else", "elif", "esac", "{", "}"];
+
+/// Where each command of `programs` among `tokens`, a step cigen couldn't read, may leave a link:
+/// the literal folder its destination starts with (the `-t` folder, else the last operand), or
+/// `""` for anywhere. In a step that changes directory, or for a destination with no literal
+/// folder, that's anywhere; one outside the project leaves none in it.
+fn unread_places(tokens: &[String], programs: &[&str]) -> Vec<String> {
+    let moves = (tokens.iter()).any(|token| matches!(token.as_str(), "cd" | "pushd" | "popd"));
+    let mut places = Vec::new();
+    for (at, token) in tokens.iter().enumerate() {
+        let base = token.rsplit('/').next().unwrap_or(token);
+        if !programs.contains(&base) {
+            continue;
+        }
+        let args: Vec<&String> = (tokens[at + 1..].iter())
+            .take_while(|word| {
+                !crate::inputs::paths::SEPARATORS.contains(&word.as_str())
+                    && !ENDS.contains(&word.as_str())
+            })
+            .collect();
+        let target = (args.iter())
+            .position(|word| matches!(word.as_str(), "-t" | "--target-directory"))
+            .and_then(|at| args.get(at + 1))
+            .or_else(|| args.iter().rev().find(|word| !word.starts_with('-')));
+        places.extend(match target {
+            Some(target) if !moves => literal_folder(target),
+            _ => Some(String::new()),
+        });
+    }
+    places
+}
+
+/// The literal folder `word` starts with, up to its last `/` before anything the shell expands
+/// (`plugins/` of `plugins/$(x)/gems`), or `word` itself when it's literal; `""` when there's
+/// none, and None for a path outside the project. One that climbs to the root or out of it
+/// resolves to anywhere (`through_links::made_by`).
+fn literal_folder(word: &str) -> Option<String> {
+    let word = match word.strip_prefix(crate::inputs::paths::ROOT) {
+        Some(rest) => rest.trim_start_matches('/'),
+        None if word.starts_with(['/', '~']) => return None,
+        None => word,
+    };
+    let place = match word.find(['$', '`', '*', '?', '[', '{', '\\']) {
+        Some(at) => word[..at].rsplit_once('/').map_or("", |(folder, _)| folder),
+        None => word.trim_end_matches('/'),
+    };
+    Some(place.to_string())
+}
+
 mod comments;
 mod named;
 mod sourced;
@@ -186,6 +243,14 @@ impl Walk<'_> {
             false => (moves, false),
         };
         let mut unread_globs = BTreeSet::new();
+        // Where the links may land that a step cigen couldn't read makes or copies (#999).
+        let (unread_links, unread_copies) = match unread {
+            true => (
+                unread_places(&tokens, LINKERS),
+                unread_places(&tokens, COPIERS),
+            ),
+            false => (Vec::new(), Vec::new()),
+        };
         if unread {
             unread_globs = super::trusted::globs(&tokens);
             // `$PWD/tools/m.sh`: from where the step runs, which it never left.
@@ -249,6 +314,19 @@ impl Walk<'_> {
             }
             return;
         };
+        // A copy carries a link only when there's one to copy: the checkout's, or the job's.
+        let links_to_copy = !unread_copies.is_empty()
+            && (!self.outside_written.borrow().made_links.is_empty()
+                || crate::tree::links_under(root, Path::new(""))
+                    .map_or(true, |found| !found.is_empty()));
+        let copied = if links_to_copy {
+            unread_copies
+        } else {
+            Vec::new()
+        };
+        (made.borrow_mut()).extend(
+            (unread_links.into_iter().chain(copied)).map(crate::inputs::paths::Made::Unread),
+        );
         if let Some(why) =
             self.through_a_link(root, &dirs, &made.borrow(), &links.borrow(), &targets, text)
         {
