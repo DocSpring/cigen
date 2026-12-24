@@ -1040,8 +1040,7 @@ __dir__)`). cigen follows the script either one names. A
   count: a download, a compressor, `sed -i`, and git commands that write only HEAD's own files (`git restore`,
   `git checkout -- path`, `git submodule update`). A needed job's artifact is the exception too, since the needed
   job's hash covers its files. A path given as an option's value (`--output=x/up/q.log`, `-ox/up/q.log`) counts as
-  one given alone. A step under `trust_inputs` that cigen can't read may still copy or make a link (unreleased, on
-  main): one that runs `ln` or `cp -s`, or `cp`, `mv`, `rsync` or `ditto` while the checkout holds a link or the job
+  one given alone. A step under `trust_inputs` that cigen can't read may still copy or make a link: one that runs `ln` or `cp -s`, or `cp`, `mv`, `rsync` or `ditto` while the checkout holds a link or the job
   made one,
   makes a later path under the literal folder its destination starts with count (`plugins/` for
   `ln -s "$dir" "plugins/$name/gems"`). A destination with no literal folder, or a step that changes directory,
