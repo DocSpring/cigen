@@ -788,7 +788,7 @@ checkout gets the same hash.
 the step summary. A job skips only when its lookup's `cache-hit` is exactly `true`; a miss, or a lookup that failed and
 left it empty, means it runs. A job that a running job needs runs too, since a skipped job leaves no outputs or
 artifacts behind, unless it's in that job's [`after`](/docs/jobs/#after) (`--after`). A job a running job downloads from
-only across another job's `after` is given as a `--needs` edge too, so it runs as well (unreleased, on main). A need also may skip when the
+only across another job's `after` is given as a `--needs` edge too, so it runs as well. A need also may skip when the
 running job restores its [`artifacts:`](/docs/skipping/#handing-outputs-on-with-artifacts) from its pass and takes
 nothing else from it, given as `--restores`. `--run-attempt` above 1 ("re-run
 all jobs"), `--force true` and `--event schedule` run every job.
