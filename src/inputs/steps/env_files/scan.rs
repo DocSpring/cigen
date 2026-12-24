@@ -419,6 +419,7 @@ impl<'r> Scan<'r> {
     }
 }
 
+mod make_shell;
 mod mentions;
 mod reach;
 mod unseen;
