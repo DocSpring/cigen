@@ -830,7 +830,7 @@ __dir__)`). cigen follows the script either one names. A
   prints a message (`echo "usage: $0 <dir>"`). So is a script that sources a file by a path holding a variable or a
   command (`. "${D}/env"`, ``. "`pwd`/env"``, though `$HOME/` is outside the project).
   So is a makefile variable whose value make takes from a command or a file (`TOOL := $(shell cat .tool)`,
-  `$(file <.tool)`, `TOOL != cat .tool`) when a recipe may run it (unreleased, on main). A recipe may run the value
+  `$(file <.tool)`, `TOOL != cat .tool`) when a recipe may run it. A recipe may run the value
   when any line but a comment, a conditional or a plain `echo` uses it. A command run with the value counts
   anywhere, even in a conditional (`ifeq ($(shell sh tools/$(TOOL)),y)`) or an assignment no recipe uses. So does a
   computed name (`$($(N))`). An exported value counts, and so does any such value in a makefile that includes another
@@ -841,7 +841,8 @@ __dir__)`). cigen follows the script either one names. A
   `bash < <(cat x)`, a here-document that expands something). An `eval` of anything but literal text counts, and so
   does a command substitution or a variable where a command or a script goes (`sh "$(find tools -name 'w*')"`,
   `sh "$f"`, `$TOOL`), though a variable counts only where a computed path does, never in a task runner's files.
-  `"$@"`, `"$0"` and a directory under the home directory or the runner's own directories don't. An interpreter given its program as an option (`python3 -c`, `ruby -e`) reads stdin as data. In Ruby,
+  `"$@"`, `"$0"` and a directory under the home directory or the runner's own directories don't. An interpreter
+  given its program as an option (`python3 -c`, `ruby -e`) reads stdin as data. In Ruby,
   Python, JavaScript and Perl files, a pipe into a shell or a computed script for one counts the same way.
   `GITHUB_ENV`, `GITHUB_PATH` and `BASH_ENV` match in any letter case (Windows reads `github_path`). A file name in
   another case leads to every project file with that name in any case on a runner whose file system ignores case. A variable
