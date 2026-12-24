@@ -1,7 +1,7 @@
 //! #616: a step that writes content cigen can't see outside the project (`echo "$X" >>
-//! /etc/hosts`), or build output to a path built from a value (`go build -o "$OUT/x"`), may
-//! leave something different on each run with the same hash, so the job always runs. Literal
-//! content, and build output to a literal place, still leave it skipping.
+//! /etc/hosts`), or build output or a download to a path built from a value (`go build -o
+//! "$OUT/x"`, `curl -o "$X"`), may leave something different on each run with the same hash, so
+//! the job always runs. Literal content, and output to a literal place, still leave it skipping.
 
 mod support;
 
@@ -41,6 +41,12 @@ fn build_output_to_a_path_from_a_value_always_runs() {
         "go build -o \"$RUNNER_TEMP/$X\" ./cmd",
         "cargo build --target-dir=\"$RUNNER_TEMP/$X\"",
         "go test -o \"$OUT\" ./...",
+        "curl -fsSL https://example.com/x -o \"$X\"",
+        "curl -fsSL https://example.com/x --output \"$X\"",
+        "curl -fsSL https://example.com/x -o\"$X\"",
+        "curl -fsSL https://example.com/x --output=\"$X\"",
+        "curl -fsSL https://example.com/x -o \"$HOME/work/x\"",
+        "curl -fsSL https://example.com/x -o \"$HOME/$X\"",
     ] {
         assert!(reason(build).is_some(), "{build} left the job skipping");
     }
@@ -59,6 +65,9 @@ fn literal_content_and_places_still_skip() {
         "echo \"$X\" >> \"$GITHUB_STEP_SUMMARY\"",
         "go build -o \"$RUNNER_TEMP/x\" ./cmd",
         "cargo build --target-dir \"$RUNNER_TEMP/target\"",
+        "curl -fsSL https://example.com/x -o \"$RUNNER_TEMP/x\"",
+        "curl -fsSL https://example.com/x -o \"$HOME/test.log\"",
+        "curl -fsSL -H \"Authorization: Bearer $TOKEN\" https://example.com/x -o x",
         "cargo build --target \"$TARGET\"",
         "go test -run \"$PATTERN\" ./...",
     ] {

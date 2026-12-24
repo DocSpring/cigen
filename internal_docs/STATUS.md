@@ -3177,8 +3177,10 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    `gh pr comment URL --body done`; a data file outside the project is a harmless write only directly in the home
    directory (`~/test.log`, `targets::home_data`). Build output to a
    path built from a value (`go build -o "$OUT/x"`, `cargo build --target-dir "$X"`) is refused: neither option is in
-   `programs.rs`'s allow-lists, and each takes only a literal path under `$RUNNER_TEMP` (`proven::temporary_path`,
-   #616). In a job that runs in a container on GitHub
+   `programs.rs`'s allow-lists, and each takes only a literal path under `$RUNNER_TEMP` (`outputs` in
+   `takes_unseen`, `proven::temporary_path`, #616). A download whose target starts with a variable cigen can't name
+   (`curl -o "$X"`) is a download outside the project (`fetches::outside`), which `strict_inputs: false` never sets
+   aside, unless it's a literal path under `$RUNNER_TEMP`. In a job that runs in a container on GitHub
    (`Job::runs_in_github_container`), `/__w/_temp` is `RUNNER_TEMP` and passes as a temporary directory
    (`Rules::temporary`). A download after a `cd` that leaves the project is outside it (#746): `..` in an absolute
    path is resolved first (`/tmp/../etc`), a `cd` to a variable cigen can't see counts as leaving

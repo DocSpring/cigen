@@ -1184,10 +1184,11 @@ __dir__)`). cigen follows the script either one names. A
   with `-H` or `-o`, and `docker login -u` with `--password-stdin`; `rustup target add`, `rustup component add`,
   `git ls-files` and `docker push` (or `docker image push`) take a quoted argument too, so `docker push "$IMAGE"` is
   read. Any other docker command is refused with such a value: `docker tag "$IMAGE" app:test`
-  would give an image cigen can't see a name a later `docker run` or `FROM` reads. Build output to a path built
-  from a value counts too (unreleased, on main), since it may land somewhere else on each run: `go build -o "$OUT/x"`
-  and `cargo build --target-dir "$X"` make the job always run. A literal path under `$RUNNER_TEMP` is the same place
-  on each run, so `go build -o "$RUNNER_TEMP/x"` and `cargo build --target-dir "$RUNNER_TEMP/target"` are read. An unquoted value splits into
+  would give an image cigen can't see a name a later `docker run` or `FROM` reads. Build output or a download to a
+  path built from a value counts too (unreleased, on main), since it may land somewhere else on each run:
+  `go build -o "$OUT/x"`, `cargo build --target-dir "$X"` and `curl -o "$X"` make the job always run. A literal path
+  under `$RUNNER_TEMP` is the same place on each run, so `go build -o "$RUNNER_TEMP/x"`,
+  `cargo build --target-dir "$RUNNER_TEMP/target"` and `curl -o "$RUNNER_TEMP/x"` are read. An unquoted value splits into
   words, any of which may be an option, so
   `cargo build --target $TARGET` is refused, as are a value standing as an option (`F=--config; cargo build $F …`) or a
   positional argument, `cargo run`, `go run`, and options such as `--manifest-path`, `--config`, `-exec`, `-toolexec`

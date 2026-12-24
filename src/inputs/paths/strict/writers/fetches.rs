@@ -105,9 +105,18 @@ impl Parser<'_> {
         let path = (self.named(word, &text))
             .or_else(|| text.starts_with(['/', '~']).then(|| text.clone()));
         // A path from the workspace root that climbs above it (`$GITHUB_WORKSPACE/../.npmrc`)
-        // can't be named, but it's outside all the same (#731).
+        // can't be named, but it's outside all the same (#731). One that starts with a variable
+        // cigen can't name (`-o "$X"`) may land anywhere, and somewhere else on each run (#616);
+        // a literal path under `$RUNNER_TEMP` is the same place each time. A substitution
+        // (`$(realpath .)/x`) is placed by the step walk.
+        let unplaced = path.is_none()
+            && text.strip_prefix('$').is_some_and(|rest| {
+                rest.starts_with(|c: char| c == '{' || c == '_' || c.is_ascii_alphabetic())
+            })
+            && !super::super::proven::temporary_path(word);
         !harmless_output(&text)
             && (self.leaves_root(&text)
+                || unplaced
                 || (path.is_some() && self.outside_write(word, path.as_deref(), None)))
     }
 }
