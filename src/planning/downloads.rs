@@ -75,6 +75,118 @@ fn names_one(name: &str) -> bool {
     !text.trim().is_empty() && !text.contains("${{")
 }
 
+/// What each step of `job` may upload: an `actions/upload-artifact` step's name, or None for
+/// another action or a step cigen expands, which may upload anything
+/// ([`super::producers::may_upload`]).
+fn uploads(job: &JobDefinition) -> Vec<Option<String>> {
+    (job.steps.iter())
+        .filter_map(|step| match &step.step_type {
+            Some(StepType::Uses(uses))
+                if crate::action_inputs::is_action(&uses.module, "actions/upload-artifact") =>
+            {
+                // Without a name, `actions/upload-artifact` uploads `artifact`.
+                Some(Some(
+                    input(uses, "name").unwrap_or_else(|| "artifact".to_string()),
+                ))
+            }
+            // Any other action may upload, as may a step cigen expands.
+            _ if super::producers::may_upload(&JobDefinition {
+                steps: vec![step.clone()],
+                ..Default::default()
+            }) =>
+            {
+                Some(None)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A download's or upload's input, as text: None when it's unset or set twice in two cases.
+fn input(uses: &UsesStep, name: &str) -> Option<String> {
+    let with =
+        crate::action_inputs::lowercased(uses.with.iter().map(|(k, v)| (k.as_str(), v))).ok()?;
+    let value = with.get(name)?;
+    Some(match serde_yaml::from_str::<serde_yaml::Value>(value) {
+        Ok(serde_yaml::Value::String(text)) => text,
+        _ => value.to_string(),
+    })
+}
+
+/// Whether a download (its `name`, None for a pattern or none) could fetch an upload (its name,
+/// None for one cigen can't see): both literal and different is the only miss.
+fn could_fetch(download: &Option<String>, upload: &Option<String>) -> bool {
+    match (download, upload) {
+        (Some(download), Some(upload)) => {
+            download.contains("${{") || upload.contains("${{") || download.trim() == upload.trim()
+        }
+        _ => true,
+    }
+}
+
+/// The jobs `job` may download artifacts from that the planner wouldn't run with it: each job it
+/// waits for, directly or not, that it reaches only across some job's `after` (a planned run may
+/// skip those while it runs), and that may upload an artifact one of its downloads could fetch.
+/// The planner runs each with it, as if it needed that job (known problem 48 before): skipped,
+/// such a job uploads nothing, and the download finds nothing. Its own `after` jobs are among
+/// them, though `cigen generate` refuses a download across one already (`after_checks`).
+pub fn downloads_across_after<'a>(job: &JobDefinition, jobs: &'a [JobDefinition]) -> Vec<&'a str> {
+    let downloads: Vec<Option<String>> = download_steps(job)
+        .map(|uses| match input(uses, "pattern") {
+            Some(_) => None,
+            None => input(uses, "name").filter(|name| !name.trim().is_empty()),
+        })
+        .collect();
+    if downloads.is_empty() {
+        return Vec::new();
+    }
+    let find = |id: &str| -> Vec<&'a JobDefinition> {
+        (jobs.iter())
+            .filter(|candidate| candidate.id == id || candidate.config_id == id)
+            .collect()
+    };
+    // Every job it waits for, and those it reaches over needs no `after` holds.
+    let walk = |consuming: bool| {
+        let mut seen: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+        let mut queue: Vec<(&JobDefinition, &str)> =
+            job.needs.iter().map(|need| (job, need.as_str())).collect();
+        while let Some((from, need)) = queue.pop() {
+            if consuming && from.after.iter().any(|after| after == need) {
+                continue;
+            }
+            for candidate in find(need) {
+                if seen.insert(candidate.id.as_str()) {
+                    queue.extend(
+                        candidate
+                            .needs
+                            .iter()
+                            .map(|next| (candidate, next.as_str())),
+                    );
+                }
+            }
+        }
+        seen
+    };
+    let runs_with_it = walk(true);
+    let mut found: Vec<&'a str> = Vec::new();
+    for id in walk(false) {
+        if runs_with_it.contains(id) {
+            continue;
+        }
+        for candidate in find(id).into_iter().filter(|candidate| candidate.id == id) {
+            let fetched = (uploads(candidate).iter()).any(|upload| {
+                downloads
+                    .iter()
+                    .any(|download| could_fetch(download, upload))
+            });
+            if fetched {
+                found.push(candidate.id.as_str());
+            }
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,5 +263,99 @@ mod tests {
             })),
         });
         assert!(may_pass_on_nothing(&job));
+    }
+
+    /// A job `id` that needs `needs`, has `after` among them, and runs `steps`.
+    fn node(id: &str, needs: &[&str], after: &[&str], steps: Vec<Step>) -> JobDefinition {
+        JobDefinition {
+            id: id.into(),
+            config_id: id.into(),
+            needs: needs.iter().map(|need| need.to_string()).collect(),
+            after: after.iter().map(|need| need.to_string()).collect(),
+            steps,
+            ..JobDefinition::default()
+        }
+    }
+
+    fn uses(module: &str, with: &[(&str, &str)]) -> Step {
+        Step {
+            step_type: Some(StepType::Uses(UsesStep {
+                module: module.into(),
+                with: (with.iter())
+                    .map(|(key, value)| (key.to_string(), value.to_string()))
+                    .collect(),
+                ..UsesStep::default()
+            })),
+        }
+    }
+
+    /// `build` (uploading with `upload`) ← `lint` (`after: [build]`) ← `report` (needs `lint`,
+    /// downloading with `download`): which jobs `report` downloads from across an `after`.
+    fn across(upload: Step, download: &[(&str, &str)]) -> Vec<String> {
+        let jobs = vec![
+            node("build", &[], &[], vec![upload]),
+            node("lint", &["build"], &["build"], vec![]),
+            node(
+                "report",
+                &["lint"],
+                &[],
+                vec![uses("actions/download-artifact@v4", download)],
+            ),
+        ];
+        let report = jobs[2].clone();
+        (downloads_across_after(&report, &jobs).into_iter())
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn a_job_downloaded_from_across_an_after_runs_with_the_downloader() {
+        let upload = |name: &str| uses("actions/upload-artifact@v4", &[("name", name)]);
+        let build = vec!["build".to_string()];
+        assert_eq!(across(upload("dist"), &[("name", "dist")]), build);
+        assert_eq!(
+            across(upload("dist"), &[("name", "other")]),
+            Vec::<String>::new()
+        );
+        assert_eq!(across(upload("dist"), &[("pattern", "x*")]), build);
+        assert_eq!(across(upload("dist"), &[]), build);
+        assert_eq!(
+            across(upload("${{ matrix.os }}"), &[("name", "other")]),
+            build
+        );
+        assert_eq!(
+            across(
+                uses("actions/upload-artifact@v4", &[]),
+                &[("name", "artifact")]
+            ),
+            build
+        );
+        assert_eq!(
+            across(uses("someone/uploads@v1", &[]), &[("name", "other")]),
+            build
+        );
+        assert_eq!(
+            across(uses("actions/checkout@v4", &[]), &[("name", "dist")]),
+            Vec::<String>::new()
+        );
+
+        // A job it reaches through needs no `after` holds runs with it already.
+        let jobs = vec![
+            node("build", &[], &[], vec![upload("dist")]),
+            node("lint", &["build"], &["build"], vec![]),
+            node(
+                "report",
+                &["lint", "build"],
+                &[],
+                vec![uses("actions/download-artifact@v4", &[])],
+            ),
+        ];
+        assert!(downloads_across_after(&jobs[2], &jobs).is_empty());
+        // And a job that downloads nothing adds none.
+        let jobs = vec![
+            node("build", &[], &[], vec![upload("dist")]),
+            node("report", &["build"], &["build"], vec![]),
+        ];
+        assert!(downloads_across_after(&jobs[1], &jobs).is_empty());
     }
 }

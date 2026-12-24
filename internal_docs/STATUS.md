@@ -3878,9 +3878,14 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
 47. Resolved (PR #424): on CircleCI the generated steps wrote their state under `${TMPDIR:-/tmp}` while the cache,
     workspace and `checksum` paths read the literal `/tmp`, so a job whose `TMPDIR` was elsewhere (a macOS executor)
     failed at the gate's `persist_to_workspace`. The steps now write to `${MOCKCI_TMP:-/tmp}` (#422).
-48. A planned downloader that reaches the job it downloads from only through `after:` can run while the plan skips that
-    job: the planner's closure leaves `after` edges out, so the download finds nothing. cigen doesn't warn. Name the job
-    in `needs` instead.
+48. Resolved (#1004): a planned downloader that reaches the job it downloads from only through another job's `after:`
+    could run while the plan skipped that job, and the download found nothing. `planning::downloads_across_after`
+    names each such job that may upload an artifact the downloader could fetch: both names plain text and different
+    is the only miss, and any action other than `actions/upload-artifact` or a step cigen expands may upload anything.
+    The GitHub planner gets each as a `--needs` edge (`planner/plan_job.rs`), and `cigen plan` adds it to its needs
+    (`planning/local.rs`), so it runs whenever the downloader does. A job checking its pass in the job can't make it
+    run, and records nothing then (#279, known problem 51). Tests: `tests/after_upstream_download.rs`,
+    `plan_local.rs`'s `a_job_downloaded_from_across_an_after_runs_with_the_downloader`.
 49. A planned job keeps its pass under `cigen/1/0/<job>/<hash>`, with no architecture, and its hash covers its runner's
     labels, not the machine they land on. A label set that both x64 and arm64 machines serve reuses one architecture's
     pass on the other: a self-hosted pool (`[self-hosted, linux]`), a `runner_platform` without an architecture
