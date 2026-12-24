@@ -133,6 +133,9 @@ fn a_download_outside_the_project_in_any_form_never_skips() {
         "curl -fsSL https://example.com/x.cfg -o \"${{ runner.workspace }}/x.cfg\"",
         "curl -o \"$(dirname \"$GITHUB_WORKSPACE\")/x.cfg\" https://example.com/x.cfg",
         "curl -o \"$(realpath ..)/x.cfg\" https://example.com/x.cfg",
+        // A place cigen can't name, which may be another on each run (#616).
+        "curl -fsSL https://example.com/x.cfg -o \"$X\"",
+        "curl -fsSL https://example.com/x.cfg --output=\"$X/x.cfg\"",
         "cd .. && curl -fsSL https://example.com/x.cfg -o x.cfg",
         "cd \"$GITHUB_WORKSPACE/..\" && wget -q https://example.com/x.cfg",
         // Redirected there, or after a `cd` out of the project elsewhere (#746).

@@ -33,7 +33,8 @@ const RUNNERS: &[&str] = &["sort", "find", "run-parts", "parallel", "xargs"];
 const ARITHMETIC: &[&str] = &["-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-v"];
 
 /// Cargo's subcommands that build, check, test or format, and the options whose value may be
-/// one cigen can't see: none names a manifest, configuration, directory or program.
+/// one cigen can't see: none names a manifest, configuration, directory or program. Not
+/// `--target-dir`, whose build output may land somewhere else on each run (#616).
 const CARGO: &[&str] = &["build", "test", "check", "clippy", "fmt", "doc"];
 const CARGO_VALUES: &[&str] = &[
     "--target",
@@ -48,7 +49,6 @@ const CARGO_VALUES: &[&str] = &[
     "--example",
     "--bench",
     "--profile",
-    "--target-dir",
     "--message-format",
     "--color",
 ];
@@ -72,10 +72,9 @@ const DOCKER_BUILD_VALUES: &[&str] = &[
 /// `go test` and `go build` options whose value may be one cigen can't see. Not `-exec`,
 /// `-toolexec`, `-overlay`, `-modfile`, `-C` or the flags passed on to tools (`-ldflags`,
 /// `-gcflags`, `-asmflags`, `-gccgoflags`), which can run a program or read the build from
-/// elsewhere. Go reads `--x` as `-x`.
-const GO_VALUES: &[&str] = &[
-    "-run", "-skip", "-tags", "-o", "-count", "-timeout", "-bench",
-];
+/// elsewhere, and not `-o`, whose output may land somewhere else on each run (#616). Go reads
+/// `--x` as `-x`.
+const GO_VALUES: &[&str] = &["-run", "-skip", "-tags", "-count", "-timeout", "-bench"];
 
 /// Refuses what `name` does with `args` that runs a script cigen can't follow, before the rule
 /// about values cigen can't see. `unseen` tells whether a word holds one.
@@ -267,6 +266,13 @@ pub(super) fn takes_unseen(name: &str, args: &[Word], unseen: &dyn Fn(&Word) -> 
         };
         options.contains(&text)
     };
+    // Build output may go to a literal path under `$RUNNER_TEMP`, the same place on each run;
+    // any other value may name another place each time (#616).
+    let outputs: &[&str] = match name {
+        "cargo" => &["--target-dir"],
+        "go" => &["-o", "--o"],
+        _ => &[],
+    };
     args.iter().enumerate().all(|(index, word)| {
         if !unseen(word) {
             return true;
@@ -278,7 +284,10 @@ pub(super) fn takes_unseen(name: &str, args: &[Word], unseen: &dyn Fn(&Word) -> 
         let after_option = index > lead && option(texts[index - 1]);
         let first = word.expansions.first().map_or(0, |range| range.start);
         let joined = (word.text[..first].split_once('=')).is_some_and(|(name, _)| option(name));
-        after_option || joined || (alone && !word.text[..first].starts_with('-'))
+        let output = index > lead
+            && outputs.contains(&texts[index - 1])
+            && super::proven::temporary_path(word);
+        after_option || joined || output || (alone && !word.text[..first].starts_with('-'))
     })
 }
 
