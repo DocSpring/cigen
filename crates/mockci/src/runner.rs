@@ -45,6 +45,23 @@ impl Job {
     /// self-hosted runner's `ARM64` label; otherwise `X64`. mockci runs the job on its own host
     /// either way.
     pub fn runner_arch(&self) -> &'static str {
+        self.runner_arch_in("X64")
+    }
+
+    /// [`Job::runner_arch`], with a self-hosted label set that names no architecture landing on
+    /// `pool` (`Simulator::pool_arch`).
+    pub(crate) fn runner_arch_in(&self, pool: &'static str) -> &'static str {
+        let labels: Vec<String> = self
+            .runs_on
+            .iter()
+            .map(|label| label.trim().to_ascii_lowercase())
+            .collect();
+        let named = labels
+            .iter()
+            .any(|label| matches!(label.as_str(), "x64" | "arm64"));
+        if labels.iter().any(|label| label == "self-hosted") && !named {
+            return pool;
+        }
         let arm = self.runs_on.iter().any(|label| {
             let label = label.trim().to_ascii_lowercase();
             let apple = label
@@ -98,12 +115,27 @@ impl crate::sim::Simulator {
             .and_then(|name| interpolate(name, &scope(self.vars_context(None))).ok())
             .filter(|name| !name.is_empty());
         let scope = scope(self.vars_context(environment.as_deref()));
-        // Each label evaluated; one mockci can't evaluate leaves the job as written.
+        // Each label evaluated; one mockci can't evaluate leaves the job as written. A label
+        // that is one expression giving a list (`${{ fromJSON(vars.RUNNER) }}` with
+        // `["self-hosted", "linux"]`) is that list of labels, as on GitHub.
         let runs_on = job
             .runs_on
             .iter()
-            .map(|label| interpolate(label, &scope).ok())
-            .collect::<Option<Vec<_>>>()?;
+            .map(|label| {
+                let source = label
+                    .trim()
+                    .strip_prefix("${{")
+                    .and_then(|rest| rest.strip_suffix("}}"))
+                    .filter(|source| !source.contains("${{"));
+                if let Some(Ok(Value::Array(items))) =
+                    source.map(|source| crate::expr::value(source, &scope))
+                {
+                    return Some(items.iter().map(Value::to_interpolated_string).collect());
+                }
+                interpolate(label, &scope).ok().map(|value| vec![value])
+            })
+            .collect::<Option<Vec<_>>>()?
+            .concat();
         Some(Job {
             runs_on,
             ..job.clone()

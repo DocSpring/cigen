@@ -161,7 +161,7 @@ workflows:
 ```
 
 It takes `linux`, `macos` or `windows`, optionally with `-x64` or `-arm64`. Without an architecture, the job counts as
-able to run a build for its OS on any architecture. It's part of the job's hash, so changing it reruns the job. In a
+able to run a build for its OS on any architecture, and the planner leaves it out (see below). It's part of the job's hash, so changing it reruns the job. In a
 GitHub matrix, it fills in only the entries cigen can't resolve.
 
 What the expression resolves to in each run is hashed too: the planner and the job's hash step both evaluate it
@@ -176,9 +176,17 @@ refuses a stated runner that reads `vars` when any job whose hash covers it (the
 directly or through others) has an `environment`, in either skip mode: give it a literal `runs-on`, have it read only
 `github` or `inputs`, or move the `environment` off. A runner the planner can't evaluate is hashed as unresolved, so a
 new value on the same OS and architecture doesn't rerun its job. Its pass is kept per OS and architecture (`runner.os`
-and `runner.arch` in its skip key), so a move to another architecture runs it. Under the planner a pass is kept per
-label, not per machine: a label that both x64 and arm64 machines serve (a self-hosted pool, or `runner_platform: linux`)
-shares one pass between them, so name the architecture (in its labels, or `runner_platform: linux-x64`).
+and `runner.arch` in its skip key), so a move to another architecture runs it.
+
+Under the planner a pass is kept per label, not per machine, since the plan looks it up before a runner picks the job
+up. So the planner plans a job only when its runner fixes an architecture (unreleased, on main). These do: a label that
+names it (`X64`, `ARM64`, `ubuntu-24.04-arm`, `macos-15-intel`), one of GitHub's hosted labels on its own, or
+`runner_platform` with an architecture (`linux-x64`). cigen takes `ubuntu-*` and `windows-*` as x64 unless they end in
+`-arm`, since GitHub gives its Arm images their own labels. `macos-latest` doesn't fix one: it moved from Intel to Arm
+once. A job on any other runner, such as a self-hosted pool (`[self-hosted, linux]`), a runner group, a larger
+runner's own name, `macos-latest` or `runner_platform: linux`, checks its own pass in the job, and `cigen explain`
+says why. To plan it, add `X64` or `ARM64` to its labels, the architecture to `runner_platform`, or pin the macOS
+version (`macos-15`).
 
 The job's first step checks that the runner it got is on the stated platform, and fails the job if not, before it can
 record a pass. A container job runs on Linux whatever `runs-on` says, so it can only state `linux` (with or without an

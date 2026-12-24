@@ -127,7 +127,7 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         container: job.container.clone(),
         services: job.services.clone(),
         runner_os: job.runner_os(),
-        runner_arch: job.runner_arch(),
+        runner_arch: job.runner_arch_in(ctx.sim.pool_arch),
         pending: Vec::new(),
         groups: Default::default(),
         environment: None,

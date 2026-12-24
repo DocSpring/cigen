@@ -620,7 +620,9 @@ jobs whose `checkout` options give other files than the planner's checkout (belo
 isn't one of GitHub's hosted images, such as a self-hosted one or a runner group (the runner's own git settings decide
 its checkout's line endings), Windows jobs that set `core.autocrlf` or `core.eol` themselves, jobs on a runner cigen
 can't resolve (unless the job states its platform
-with [`runner_platform`](/docs/jobs/#image) and its runner reads only `github`, `vars` or `inputs`), and the
+with [`runner_platform`](/docs/jobs/#image) and its runner reads only `github`, `vars` or `inputs`), jobs on a
+runner that [doesn't fix an architecture](/docs/jobs/#image) (unreleased, on main), such as `[self-hosted, linux]` or
+`macos-latest`, and the
 `cigen_install` job. **Every job they need runs too**, on every commit, since they always run: a job without inputs, or
 with a GitHub matrix the planner leaves out, that needs your build job keeps that build from ever skipping. Give such a
 job `inputs`, or a cigen [`matrix:`](/docs/jobs/#matrix) in place of a GitHub matrix built from an expression, to let
