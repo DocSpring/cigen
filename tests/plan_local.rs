@@ -155,11 +155,10 @@ fn a_job_downloaded_from_across_an_after_runs_with_the_downloader() {
          - uses: actions/download-artifact@v4\n            with: { name: dist, path: got }\n            \
          continue-on-error: true\n          - run: { name: Notify, command: echo done }\n",
     );
-    // Not `agrees_with_the_planner`: with an uploading job, the local hashes differ from the
-    // planner's on main too (#1005).
-    let workflow = std::fs::read_to_string(workflow(&repo)).unwrap();
-    assert!(workflow.contains("--needs notify=pack"), "{workflow}");
-    let plan = local_plan(&repo, "ci");
+    let path = workflow(&repo);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("--needs notify=pack"), "{text}");
+    let plan = agrees_with_the_planner(&repo, &path);
     assert_eq!(plan["check"]["verdict"], "runs");
     assert_eq!(plan["pack"]["verdict"], "runs", "{}", plan["pack"]);
     assert_eq!(plan["docs"]["verdict"], "looks_up");
