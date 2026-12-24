@@ -648,8 +648,6 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   often than it needs to.
 - Files that a named script reads aren't followed, apart from the Ruby and shell loads above, and neither are the
   scripts it runs.
-- Build output to a path built from a value cigen can't see (`go build -o "$OUT/x"`, `cargo build --target-dir "$X"`)
-  leaves the job skipping, though it may land somewhere else on each run (#616).
 - A program written in a step's arguments is read only to tell what it may do: the files it opens
   aren't inputs unless you declare them. A `sed` script of filter commands, an `awk` program with no `system`, pipe or
   `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that only prints literals and names, with no option after the
@@ -1035,7 +1033,7 @@ __dir__)`). cigen follows the script either one names. A
   cigen refuse the step, since the system follows the link where cigen can't. So does a path through a copy, move or hard link
   of a link (`cp -P`, `cp -a`, `mv`, `git mv`, `rsync -a`, macOS's `ditto`, `ln`), the checkout's or the job's, or
   through a copy of a folder that holds one. An archive may hold links cigen can't see, so a path under where one is
-  extracted counts too (unreleased, on main): `tar x -C x` and `unzip -d x` make `x/…` count. So does any other
+  extracted counts too: `tar x -C x` and `unzip -d x` make `x/…` count. So does any other
   write that may make a link, such as a patch, `git clone` (under its folder), or `git checkout` or `git pull` of
   another tree. One whose folder cigen can't tell, one into the project's root, and one by a program cigen doesn't
   know makes every later path with a folder in it count, in the job's later steps. Writes known to make no link don't
@@ -1193,12 +1191,16 @@ __dir__)`). cigen follows the script either one names. A
   or not on its own). A few programs whose arguments never name a script take one too, quoted and only as the value of a
   harmless option, written `--opt "$X"` or `--opt="$X"`: `cargo build`, `test`, `check`, `clippy`, `fmt` and `doc` with
   `--target`, `--features`, `-F`, `-p`, `--package`, `-j`, `--jobs`, `--bin`, `--test`, `--example`, `--bench`,
-  `--profile`, `--target-dir`, `--message-format` or `--color` (`cargo build --target "$TARGET"`), `go test` and
-  `go build` with `-run`, `-skip`, `-tags`, `-o`, `-count`, `-timeout` or `-bench` (or the same with two dashes), `curl`
+  `--profile`, `--message-format` or `--color` (`cargo build --target "$TARGET"`), `go test` and
+  `go build` with `-run`, `-skip`, `-tags`, `-count`, `-timeout` or `-bench` (or the same with two dashes), `curl`
   with `-H` or `-o`, and `docker login -u` with `--password-stdin`; `rustup target add`, `rustup component add`,
   `git ls-files` and `docker push` (or `docker image push`) take a quoted argument too, so `docker push "$IMAGE"` is
   read. Any other docker command is refused with such a value: `docker tag "$IMAGE" app:test`
-  would give an image cigen can't see a name a later `docker run` or `FROM` reads. An unquoted value splits into
+  would give an image cigen can't see a name a later `docker run` or `FROM` reads. Build output or a download to a
+  path built from a value counts too (unreleased, on main), since it may land somewhere else on each run:
+  `go build -o "$OUT/x"`, `cargo build --target-dir "$X"` and `curl -o "$X"` make the job always run. A literal path
+  under `$RUNNER_TEMP` is the same place on each run, so `go build -o "$RUNNER_TEMP/x"`,
+  `cargo build --target-dir "$RUNNER_TEMP/target"` and `curl -o "$RUNNER_TEMP/x"` are read. An unquoted value splits into
   words, any of which may be an option, so
   `cargo build --target $TARGET` is refused, as are a value standing as an option (`F=--config; cargo build $F …`) or a
   positional argument, `cargo run`, `go run`, and options such as `--manifest-path`, `--config`, `-exec`, `-toolexec`
