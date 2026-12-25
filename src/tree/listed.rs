@@ -18,6 +18,8 @@ pub struct Listing {
     untracked: BTreeSet<String>,
     /// Tracked gitlinks (mode 160000): submodules, whose own index answers inside them.
     gitlinks: BTreeSet<String>,
+    /// Tracked files git records as executable (mode 100755).
+    executable: BTreeSet<String>,
 }
 
 pub(super) fn entry(dir: &Path, rel: &Path) -> Result<Entry> {
@@ -29,6 +31,20 @@ pub(super) fn entry(dir: &Path, rel: &Path) -> Result<Entry> {
     };
     let listing = crate::pathspec::snapshot_listing(&top, || read(&top))?;
     Ok(listing.entry(&path))
+}
+
+/// Whether git records the tracked file `rel` (from `dir`) as executable, as CI's checkout
+/// makes it. `None` when git doesn't track it as a file there: no repository, outside its work
+/// tree, untracked, or not a plain file.
+pub(super) fn executable(dir: &Path, rel: &Path) -> Result<Option<bool>> {
+    let Some(top) = repository_top(dir)? else {
+        return Ok(None);
+    };
+    let Some(path) = top_path(&top, dir, rel) else {
+        return Ok(None);
+    };
+    let listing = crate::pathspec::snapshot_listing(&top, || read(&top))?;
+    Ok((listing.tracked.contains_key(&path)).then(|| listing.executable.contains(&path)))
 }
 
 /// The files in the listing of the repository `dir` is in, under `dir`, whose path from `dir`
@@ -193,8 +209,14 @@ fn read(top: &Path) -> Result<Listing> {
         } else {
             tag
         };
-        if meta.split(' ').nth(1) == Some("160000") {
-            listing.gitlinks.insert(name.to_string());
+        match meta.split(' ').nth(1) {
+            Some("160000") => {
+                listing.gitlinks.insert(name.to_string());
+            }
+            Some("100755") => {
+                listing.executable.insert(name.to_string());
+            }
+            _ => {}
         }
         listing.tracked.insert(name.to_string(), tag);
     }

@@ -1,11 +1,12 @@
 //! Names a file only mentions (#793): the search reads a mentioned file's own text for an
-//! environment file, but doesn't follow the names in it, as #780 does for a Markdown file.
+//! environment file, but doesn't follow the names in it, as #780 does for a data file
+//! (`data.rs`).
 //!
-//! - In a `package.json`, a file named only under a key whose values tools read as data
-//!   (`sideEffects`, `files`, the dependency maps) is mentioned. Every other key is followed, a
-//!   key cigen doesn't know included: `scripts`, `bin`, `main` and tool settings such as
-//!   `jest.setupFiles` run code.
-//! - In a Python, Ruby, JavaScript or stylesheet file, a Markdown file named on a line that holds
+//! - In a `package.json` or a `pnpm-workspace.yaml`, a file named only under a key whose values
+//!   tools read as data (`sideEffects`, `files`, the dependency maps, `patchedDependencies`) is
+//!   mentioned. Every other key is followed, a key cigen doesn't know included: `scripts`, `bin`,
+//!   `main`, `pnpmfile` and tool settings such as `jest.setupFiles` run code.
+//! - In a Python, Ruby, JavaScript or stylesheet file, a data file named on a line that holds
 //!   no word that may run it (`sh`, `bash`, `source`, `.`, `eval`, `python`, `node`, `runme` and
 //!   the like) is mentioned: a docstring or a string. A file that may run text or a file it
 //!   reads on another line (`eval`, `exec`, `system`, `subprocess`, `load`, `exec_module`, Ruby's
@@ -58,6 +59,43 @@ pub(super) fn npm_data(text: &str) -> Option<(String, String)> {
     Some((
         Value::Array(data).to_string(),
         Value::Object(rest).to_string(),
+    ))
+}
+
+/// `pnpm-workspace.yaml` keys whose values pnpm reads as data, never as a file to run: package
+/// globs, version catalogs, dependency rules and patch files. Every other key is followed, one
+/// cigen doesn't know included: `pnpmfile`, `tasks` and `scriptShell` run code.
+const WORKSPACE_DATA_KEYS: &[&str] = &[
+    "packages",
+    "catalog",
+    "catalogs",
+    "overrides",
+    "packageExtensions",
+    "peerDependencyRules",
+    "patchedDependencies",
+    "allowedDeprecatedVersions",
+    "supportedArchitectures",
+    "minimumReleaseAgeExclude",
+    "ignoredOptionalDependencies",
+    "allowBuilds",
+    "onlyBuiltDependencies",
+    "neverBuiltDependencies",
+    "ignoredBuiltDependencies",
+];
+
+/// A `pnpm-workspace.yaml`'s text split in two, as [`npm_data`] splits a `package.json`: its
+/// data keys' values, and the rest. `None` when it isn't a YAML mapping.
+pub(super) fn workspace_data(text: &str) -> Option<(String, String)> {
+    let serde_yaml::Value::Mapping(mut rest) = serde_yaml::from_str(text).ok()? else {
+        return None;
+    };
+    let data: Vec<serde_yaml::Value> = WORKSPACE_DATA_KEYS
+        .iter()
+        .filter_map(|key| rest.remove(*key))
+        .collect();
+    Some((
+        serde_yaml::to_string(&data).ok()?,
+        serde_yaml::to_string(&rest).ok()?,
     ))
 }
 
