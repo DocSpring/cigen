@@ -623,7 +623,7 @@ can't resolve (unless the job states its platform
 with [`runner_platform`](/docs/jobs/#image) and its runner reads only `github`, `vars` or `inputs`), jobs on a
 runner that [doesn't fix an architecture](/docs/jobs/#image), such as `[self-hosted, linux]` or
 `macos-latest`, jobs that need a job whose runner reads `needs`, `strategy` or `matrix`, which [only that job can
-evaluate](/docs/jobs/#image), jobs whose hash reads a file git doesn't track, which only the job's own runner can hash (unreleased, on main), and the
+evaluate](/docs/jobs/#image), jobs whose hash reads a file git doesn't track, which only the job's own runner can hash, and the
 `cigen_install` job. **Every job they need runs too**, on every commit, since they always run: a job without inputs, or
 with a GitHub matrix the planner leaves out, that needs your build job keeps that build from ever skipping. Give such a
 job `inputs`, or a cigen [`matrix:`](/docs/jobs/#matrix) in place of a GitHub matrix built from an expression, to let
