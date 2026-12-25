@@ -4092,10 +4092,15 @@ create-vite@5.5.2` and `uvx ruff@0.6.9` read as pinned (#715), but the runner re
     a push to a branch named `Main`, and the gate counts that skip as explained, like any other left-out job
     (`tests/github_job_triggers.rs`, `names_match_without_regard_to_case`). A pattern that takes a name takes its other
     cases too, so the job can also run where the workflow's own filters would differ only in case.
-72. **An untracked script git doesn't ignore counts as hashed.** A script a step runs is placed when git tracks it,
-    or when it's on disk untracked and not ignored (`steps/scripts.rs`, #622), as hashing reads such files everywhere:
-    the usual flow writes a script, generates, then commits both. A script left uncommitted that CI gets from a cache
-    or the image instead could still let the job skip.
+72. Resolved: an untracked script git doesn't ignore counted as hashed (`steps/scripts.rs`, #622), since the usual
+    flow writes a script, generates, then commits both. `cigen hash` walks the steps again in the job's own checkout:
+    a script absent there is unplaced, so the hash is used once, and one present but untracked is hashed from that
+    disk. The hole was the planner, which hashed its own runner's copy for a job on another runner. A plan's hashers
+    (`job_hashes` with `Runs::Elsewhere`; `cigen plan local` hashes `Here`) now meet any file with no index entry,
+    whatever its name, as unreadable (`FileHasher::for_another_runner`), and the planner leaves the job out
+    (`unplanned::Reason::ReadsUntracked`), so it hashes the file itself. Tests: `tests/untracked_scripts.rs` (never
+    committed, brought in by an earlier step, on the job's own disk, a plan on another runner's disk) and the
+    non-UTF-8 name test in `hashing/files.rs`.
 
 ## Next
 

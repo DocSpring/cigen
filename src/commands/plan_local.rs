@@ -89,6 +89,7 @@ pub fn run(
         Some(&config_path),
         &requests,
         &cigen::hashing::PipelineValues::default(),
+        crate::commands::hash::Runs::Here,
     )?;
     let mut hashes: BTreeMap<String, Hashed> = jobs
         .iter()

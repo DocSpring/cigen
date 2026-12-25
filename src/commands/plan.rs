@@ -290,21 +290,24 @@ pub(crate) fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<Vec<cigen::rep
         })
         .collect();
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    let hashes: Vec<Option<Result<cigen::hashing::JobHash>>> =
-        match job_hashes(&args.base_dir, args.config.as_deref(), &to_hash, &pipeline) {
-            Ok(hashes) if hashes.len() == jobs.len() => hashes.into_iter().map(Some).collect(),
-            Ok(hashes) => bail!(
-                "cigen plan hashed {} jobs of {}: this is a cigen bug, please report it",
-                hashes.len(),
-                jobs.len()
-            ),
-            Err(error) => {
-                eprintln!(
-                    "warning: cigen plan can't load the config, so every job runs: {error:#}"
-                );
-                jobs.iter().map(|_| None).collect()
-            }
-        };
+    let hashes: Vec<Option<Result<cigen::hashing::JobHash>>> = match job_hashes(
+        &args.base_dir,
+        args.config.as_deref(),
+        &to_hash,
+        &pipeline,
+        crate::commands::hash::Runs::Elsewhere,
+    ) {
+        Ok(hashes) if hashes.len() == jobs.len() => hashes.into_iter().map(Some).collect(),
+        Ok(hashes) => bail!(
+            "cigen plan hashed {} jobs of {}: this is a cigen bug, please report it",
+            hashes.len(),
+            jobs.len()
+        ),
+        Err(error) => {
+            eprintln!("warning: cigen plan can't load the config, so every job runs: {error:#}");
+            jobs.iter().map(|_| None).collect()
+        }
+    };
     let mut hashed = Vec::new();
     // Each job on its own: one that can't be hashed or written runs, and the rest still plan.
     for ((job, hash), planned) in jobs.into_iter().zip(hashes).zip(&to_hash) {
@@ -334,6 +337,21 @@ pub(crate) fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<Vec<cigen::rep
                     eprintln!(
                         "warning: job `{id}` runs a matrix, and `cigen plan` got no `--matrix {id}=...`: its hash is the job's, which matches no entry's (`cigen hash --matrix`), so no pass will match it"
                     );
+                }
+                // A file git doesn't track is only what this disk holds: the job hashes it.
+                if cigen::hashing::reads_untracked_elsewhere(&job_hash.used_once) {
+                    eprintln!(
+                        "notice: job `{id}` reads a file git doesn't track, so it hashes itself: {}",
+                        job_hash.used_once.join("; ")
+                    );
+                    let value =
+                        super::unplanned::value(Some(super::unplanned::Reason::ReadsUntracked));
+                    if let Err(error) = write_hash(dir, &id, &value) {
+                        eprintln!(
+                            "warning: cigen plan can't write job `{id}`'s hash, so it runs: {error:#}"
+                        );
+                    }
+                    continue;
                 }
                 say!("{id} {}", job_hash.hash);
                 // The manifests its Rust channels resolved to, which the continued config

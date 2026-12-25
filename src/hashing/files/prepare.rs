@@ -89,6 +89,11 @@ impl FileHasher {
                 digests[at] = Some(objects::digest(&entry.mode, &entry.oid, &attributes[at]));
                 continue;
             };
+            // Hashed for another runner, an untracked file is only what this disk holds: it's
+            // left to `hash_file`, which meets it as unreadable (`files::untracked`).
+            if self.elsewhere && entry.is_none() {
+                continue;
+            }
             // The index stands for the worktree only after the guard, and never for an entry
             // git is told not to look at.
             if repository.trusted

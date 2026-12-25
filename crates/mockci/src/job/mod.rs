@@ -25,6 +25,9 @@ use std::path::PathBuf;
 
 pub struct JobContext<'a> {
     pub sim: &'a Simulator,
+    /// The job's id in the workflow, for what the simulator places on one job's runner alone
+    /// (`Simulator::provide_file_in`).
+    pub job_id: String,
     pub event: &'a Event,
     /// The workflow file's path, as `job_workflow_ref` names it.
     pub workflow_path: &'a str,

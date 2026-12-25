@@ -168,6 +168,7 @@ impl Simulator {
         let job_row = self.db.start_job(running.run_id, running.attempt, &name)?;
         let home = self.shared_home.clone().unwrap_or_else(|| dir.join("home"));
         let ctx = JobContext {
+            job_id: job.id.clone(),
             runner_os: job.runner_os(),
             hosted_unix: job.hosted_unix(),
             sim: self,
