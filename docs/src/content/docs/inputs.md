@@ -59,7 +59,7 @@ filter's config (Git LFS's, say), though the stored blob stays the same. On GitH
 else (your machine, CircleCI) it runs `git hash-object` on the files on disk, so an edit you haven't staged counts, and
 a clean checkout hashes as CI does. CI reads the attributes from the index too, so an untracked `.gitattributes`
 changes only the hash on your machine. A filter counts by its config and by the files in your repository its
-commands run (unreleased, on main). When a smudge command runs `sh tools/smudge.sh`, that script is hashed, and so is
+commands run. When a smudge command runs `sh tools/smudge.sh`, that script is hashed, and so is
 every tracked file it names in turn. cigen reads those commands and scripts only when each line is plain words: an expansion, a quote, an operator, a `cd`, `env`, an assignment before a command, or an option that names a path or another directory (`--config=tools/c.yml`, `-C dir`) makes the hash a value used once, and so
 does a path that git doesn't track. Git LFS's `lfs.fetchinclude`, `lfs.fetchexclude` and `.lfsconfig` count too. A tracked file a sparse checkout
 left off the disk hashes by the index's ID. When the sparse checkout also left out a `.gitattributes`, an untracked
