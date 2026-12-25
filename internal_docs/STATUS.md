@@ -4026,9 +4026,9 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     `-m`). `pax -r` writes absolute members, as its manual's `-s` example shows. `dpkg -x` and `dpkg-deb -x` hand
     the archive to GNU tar, which refuses `..` and strips `/`, but dpkg-deb's manual promises neither. GNU ar 2.44
     refuses an absolute member even with `P` ("use full path names"), and older releases needn't, so `ar xP` is
-    refused and `ar x` isn't. The manuals of `unrar` (`x`, `e`), `unar`, `ditto -x`, `unsquashfs` and `cabextract`
-    say nothing of absolute or `..` names. `lsar` only lists, `cpio -o` and `jar tf` extract nothing, and
-    `python3 -m zipfile -e` strips both, as its documentation says. `tests/extract_member_paths.rs` covers each, and
+    refused and `ar x` isn't. The manuals of `unrar` (`x`, `e`), `unar`, `ditto -x`, `unsquashfs`, `cabextract`,
+    `bsdunzip`, `lha` and `lhasa` (`x`, `e`) and `arj` (`x`, `e`) say nothing of absolute or `..` names. `lsar` only
+    lists, `cpio -o` and `jar tf` extract nothing, and `python3 -m zipfile -e` strips both, as its documentation says. `tests/extract_member_paths.rs` covers each, and
     fails on main.
 
 60. **A cgo build depends on the runner image, which the `go` module doesn't hash.** With cgo on (the default where a C

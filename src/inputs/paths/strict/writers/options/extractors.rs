@@ -14,8 +14,9 @@
 //!   and strips `/`), but dpkg-deb's manual promises nothing, and it may run another tar.
 //! - `ar` with `P` among its modifiers: "use full path names". GNU ar 2.44 refuses an absolute
 //!   member even then (tried), older releases needn't. `ar x` alone writes base names.
-//! - `unrar x` and `e`, `unar`, `ditto -x`, `unsquashfs`, `cabextract`: their manuals say nothing
-//!   of absolute or `..` names. `lsar` only lists.
+//! - `unrar x` and `e`, `unar`, `ditto -x`, `unsquashfs`, `cabextract`, `bsdunzip`, `lha` and
+//!   `lhasa` (`x`, `e`), `arj` (`x`, `e`): their manuals say nothing of absolute or `..` names.
+//!   `lsar` only lists.
 
 /// The extractions of `program` (a base name) with `args` that may write where their members'
 /// own paths say.
@@ -55,6 +56,18 @@ pub(super) fn writes_anywhere(program: &str, args: &[&str]) -> bool {
             letters.contains('x') && letters.contains('P')
         }
         "unrar" => matches!(first, "x" | "e"),
+        // `lha x a.lzh`, `lha -xw=/tmp a.lzh`: the command is the first word's first letter.
+        "lha" | "lhasa" => {
+            let letters = first.strip_prefix('-').unwrap_or(first);
+            letters.starts_with(['x', 'e'])
+        }
+        "arj" => matches!(first, "x" | "e"),
+        // bsdunzip extracts unless it lists, tests or writes to standard output.
+        "bsdunzip" => !args.iter().any(|text| {
+            text.strip_prefix('-').is_some_and(|letters| {
+                !letters.starts_with('-') && letters.contains(['l', 't', 'v', 'Z', 'p'])
+            })
+        }),
         "unar" | "unsquashfs" | "cabextract" => true,
         "ditto" => args.iter().any(|text| {
             text.strip_prefix('-')
@@ -74,16 +87,26 @@ fn python(program: &str) -> bool {
             .any(|name| program.strip_prefix(name).is_some_and(version))
 }
 
-/// Whether a Python command with `args` runs `tarfile`'s extraction: `-m tarfile` (or
-/// `-mtarfile`), after any interpreter options, then `-e` or `--extract`.
+/// Python's options that take no value, which may come before `m` in one cluster (`-Im`).
+const PYTHON_FLAGS: &str = "bBdEhiIOPqRsSuvVx";
+
+/// Whether a Python command with `args` runs `tarfile`'s extraction: `-m tarfile`, after any
+/// interpreter options, then `-e` or `--extract`. `m` may end a cluster of options that take no
+/// value (`-Im tarfile`), or the module may follow it in the same word (`-mtarfile`, `-Imtarfile`).
 fn tarfile_extract(args: &[&str]) -> bool {
-    let module = args
-        .iter()
-        .enumerate()
-        .find_map(|(index, text)| match *text {
-            "-m" => args.get(index + 1).map(|module| (*module, index + 2)),
-            text => text.strip_prefix("-m").map(|module| (module, index + 1)),
-        });
+    let module = args.iter().enumerate().find_map(|(index, text)| {
+        let letters = text
+            .strip_prefix('-')
+            .filter(|rest| !rest.starts_with('-'))?;
+        let (flags, module) = letters.split_once('m')?;
+        if !flags.chars().all(|flag| PYTHON_FLAGS.contains(flag)) {
+            return None;
+        }
+        match module {
+            "" => args.get(index + 1).map(|module| (*module, index + 2)),
+            module => Some((module, index + 1)),
+        }
+    });
     let Some((module, after)) = module else {
         return false;
     };
@@ -112,6 +135,14 @@ mod tests {
             ("py", &["-m", "tarfile", "-e", "a.tar"]),
             ("python3", &["-I", "-m", "tarfile", "-e", "a.tar"]),
             ("python", &["-mtarfile", "-e", "a.tar"]),
+            ("python3", &["-Im", "tarfile", "-e", "a.tar"]),
+            ("python3", &["-Bm", "tarfile", "-e", "a.tar"]),
+            ("python3", &["-Imtarfile", "-e", "a.tar"]),
+            ("bsdunzip", &["-o", "a.zip", "-d", "/tmp/u"]),
+            ("lha", &["x", "a.lzh"]),
+            ("lha", &["-xqw=/tmp/u", "a.lzh"]),
+            ("lhasa", &["e", "a.lzh"]),
+            ("arj", &["x", "a.arj"]),
             ("pax", &["-r", "-f", "a.pax"]),
             ("pax", &["-rw", "src", "/tmp/u"]),
             ("dpkg", &["-x", "a.deb", "/tmp/u"]),
@@ -150,6 +181,11 @@ mod tests {
             ("unrar", &["l", "a.rar"]),
             ("ditto", &["-c", "-k", "src", "a.zip"]),
             ("lsar", &["a.rar"]),
+            // `-c` takes the program: an `m` after it is part of the program.
+            ("python3", &["-cm", "tarfile", "-e"]),
+            ("bsdunzip", &["-l", "a.zip"]),
+            ("lha", &["l", "a.lzh"]),
+            ("arj", &["l", "a.arj"]),
         ] {
             assert!(!writes_anywhere(program, args), "{program} {args:?}");
         }

@@ -27,6 +27,9 @@ fn an_extraction_that_may_write_anywhere_always_runs() {
         "python3.12 -m tarfile -e tools/a.tar /tmp/u",
         "py -m tarfile -e tools/a.tar /tmp/u",
         "python3 -I -m tarfile -e tools/a.tar /tmp/u",
+        "python3 -Im tarfile -e tools/a.tar /tmp/u",
+        "python3 -Bm tarfile -e tools/a.tar /tmp/u",
+        "python3 -Imtarfile -e tools/a.tar /tmp/u",
         "pax -r -f tools/a.pax",
         "dpkg -x tools/a.deb /tmp/u",
         "dpkg-deb -x tools/a.deb /tmp/u",
@@ -36,6 +39,10 @@ fn an_extraction_that_may_write_anywhere_always_runs() {
         "ditto -xk tools/a.zip /tmp/u",
         "unsquashfs -d /tmp/u tools/a.sqfs",
         "cabextract -d /tmp/u tools/a.cab",
+        "bsdunzip -o tools/a.zip -d /tmp/u",
+        "lha -xw=/tmp/u tools/a.lzh",
+        "lhasa x tools/a.lzh",
+        "arj x tools/a.arj",
     ] {
         let repo = fixture_in("", "", "", &block_step(step), "tools/check.sh");
         let warning = always_runs_warning(&repo).unwrap_or_default();
@@ -57,6 +64,9 @@ fn listing_creating_and_safe_extractions_still_skip() {
         "ar x tools/a.a",
         "unrar l tools/a.rar",
         "lsar tools/a.rar",
+        "bsdunzip -l tools/a.zip",
+        "lha l tools/a.lzh",
+        "arj l tools/a.arj",
     ] {
         let repo = fixture_in("", "", "", &block_step(step), "tools/check.sh");
         let warning = always_runs_warning(&repo);
