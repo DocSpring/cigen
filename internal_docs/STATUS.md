@@ -3982,14 +3982,17 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     `filters: pipeline.git.branch != "" or pipeline.git.tag != ""` (compared, since GitHub OAuth projects read an
     empty value as true), and mockci's `tag_filter.rs` models that instead.
 
-56. **A file a step writes outside the project can be read by a path inside a committed file.** A step may write a
+56. **A file a step writes outside the project can be read by a path inside a committed file.** This is a case of
+    known problem 1's gap (files a named script mentions aren't followed), not a gap of its own. A step may write a
     file of content cigen didn't see in or under `/tmp` or `$RUNNER_TEMP`, or a log or report directly in the home
     directory, and its name is carried into the job's later steps, which may not name it other than to read or print it
-    (`strict/carried.rs`). A build tool, interpreter or test runner in a later step that reads it by a path written
-    inside a committed file (a Makefile's `include /tmp/x.log`, a config naming `~/out.txt`) isn't seen. That matters
-    when the file is filled from content cigen doesn't read: `sh tools/gen.sh > /tmp/x.log`, where `gen.sh` prints
-    `tools/evil.mk`, so editing `tools/evil.mk` doesn't move the hash. (With `cat tools/evil.mk > /tmp/x.log` it does,
-    since the step names it.)
+    (`strict/carried.rs`). A build tool in a later step that reads it by a path written inside a committed file (a
+    Makefile's `include /tmp/x.log`) isn't seen. In `sh tools/gen.sh > /tmp/x.log`, where `gen.sh` prints
+    `tools/evil.mk`, editing `tools/evil.mk` doesn't move the hash, but `gen.sh` could as well run
+    `make -f tools/evil.mk` itself, with no file outside the project: either way the script reads a file cigen doesn't
+    follow. (With `cat tools/evil.mk > /tmp/x.log` the hash moves, since the step names it.) Closing this alone would
+    mean refusing every program but a file utility after any write outside the project whose content cigen can't see
+    (`cargo test 2>&1 | tee /tmp/test.log`, then `cargo build`), which would still leave problem 1 open.
 
 57. **A CircleCI workspace root in the home directory makes its job always run.** A write of content cigen didn't see
     into a folder of the home directory is refused (`targets::outside_write`). The strict reader carries names across a
