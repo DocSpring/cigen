@@ -224,9 +224,11 @@ fn a_large_binary_is_searched_quickly() {
     let output = command.output().unwrap();
     let took = started.elapsed();
     assert!(output.status.success(), "{output:?}");
-    // A debug build on a busy machine: 1.5 to 3.3 s here, once over 6 s on a shared pool; the
-    // regression this guards took 53 s.
-    assert!(took < std::time::Duration::from_secs(20), "took {took:?}");
+    // A debug build: 1.5 to 3.3 s on a build box, and 10.5 to 20.9 s on CI's test shards
+    // (0.13.16 to 0.13.20), whose load varies. The regression this guards took 53 s on a build
+    // box, so several times that on CI. A baseline measured in the same test wouldn't help:
+    // cigen's own start dominates both runs, and the two vary apart under load.
+    assert!(took < std::time::Duration::from_secs(40), "took {took:?}");
 }
 
 #[test]
