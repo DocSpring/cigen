@@ -85,7 +85,7 @@ fn hosted_only(
 
 /// Whether `label` names a GitHub-hosted Linux image: `ubuntu-latest` or `ubuntu-<yy.mm>`, with
 /// `-arm` for GitHub's Arm64 images.
-fn hosted_linux_label(label: &str) -> bool {
+pub(super) fn hosted_linux_label(label: &str) -> bool {
     let lower = label.trim().to_ascii_lowercase();
     let Some(rest) = lower.strip_prefix("ubuntu-") else {
         return false;
@@ -101,7 +101,7 @@ fn hosted_linux_label(label: &str) -> bool {
 
 /// Whether `label` names a GitHub-hosted macOS image: `macos-latest` or `macos-<version>`, with
 /// the `-large`, `-xlarge` or `-intel` of GitHub's larger and Intel images, which are its own.
-fn hosted_macos_label(label: &str) -> bool {
+pub(super) fn hosted_macos_label(label: &str) -> bool {
     let lower = label.trim().to_ascii_lowercase();
     let Some(rest) = lower.strip_prefix("macos-") else {
         return false;
@@ -114,7 +114,7 @@ fn hosted_macos_label(label: &str) -> bool {
 }
 
 /// Whether `label` names a GitHub-hosted Windows image.
-fn hosted_windows_label(label: &str) -> bool {
+pub(super) fn hosted_windows_label(label: &str) -> bool {
     let lower = label.trim().to_ascii_lowercase();
     let Some(version) = lower.strip_prefix("windows-") else {
         return false;

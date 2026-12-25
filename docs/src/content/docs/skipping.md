@@ -297,8 +297,7 @@ cigen adds two jobs to the workflow, both on `ubuntu-latest`:
   such as a test report's `success() || failure()`, skips with any job up its chain that skipped, as GitHub's
   `success()` does, a job the plan skipped included. The gate reads a status function only on its own, joined by `!`,
   `&&` and `||`: one it can't see into, such as `failure() == false`, is a config error. A job skipped because a job it
-  needs failed fails the gate through that need. The gate evaluates a job's own `if` again in its run (unreleased, on
-  main), with each status function set to what it returns when every need passed, when one skipped and when one
+  needs failed fails the gate through that need. The gate evaluates a job's own `if` again in its run, with each status function set to what it returns when every need passed, when one skipped and when one
   failed, and reads the value for what the jobs it needs did in that run. An `if` that was true there doesn't explain
   the job's skip, which then needs the plan or a job it needs. One that was true after a skipped need runs the job past that skip, and one that was true after a
   failed need runs it past a failed planner. Only an `if` that reads `github` (but `github.job` and `github.action*`),
@@ -621,7 +620,9 @@ jobs whose `checkout` options give other files than the planner's checkout (belo
 isn't one of GitHub's hosted images, such as a self-hosted one or a runner group (the runner's own git settings decide
 its checkout's line endings), Windows jobs that set `core.autocrlf` or `core.eol` themselves, jobs on a runner cigen
 can't resolve (unless the job states its platform
-with [`runner_platform`](/docs/jobs/#image) and its runner reads only `github`, `vars` or `inputs`), and the
+with [`runner_platform`](/docs/jobs/#image) and its runner reads only `github`, `vars` or `inputs`), jobs on a
+runner that [doesn't fix an architecture](/docs/jobs/#image) (unreleased, on main), such as `[self-hosted, linux]` or
+`macos-latest`, and the
 `cigen_install` job. **Every job they need runs too**, on every commit, since they always run: a job without inputs, or
 with a GitHub matrix the planner leaves out, that needs your build job keeps that build from ever skipping. Give such a
 job `inputs`, or a cigen [`matrix:`](/docs/jobs/#matrix) in place of a GitHub matrix built from an expression, to let

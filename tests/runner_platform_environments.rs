@@ -29,7 +29,7 @@ fn repo(skip: &str, env_on: &str, environment: &str, runs_on: &str) -> FixtureRe
         ".cigen/config.yml",
         &format!(
             "provider: github\nworkflows:\n  ci:\n    skip: {skip}\n    jobs:\n      build:\n        \
-             inputs: ['src/**']\n        runner_platform: linux\n        github:\n          \
+             inputs: ['src/**']\n        runner_platform: linux-x64\n        github:\n          \
              runs-on: {runs_on}\n{build_env}        \
              steps:\n          - run: {{ name: Build, command: sh src/t.sh }}\n      deploy:\n        \
              image: rust:latest\n        needs: [build]\n        inputs: ['deploy/**']\n{deploy_github}        \

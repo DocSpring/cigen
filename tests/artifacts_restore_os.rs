@@ -65,7 +65,7 @@ fn unpack_error(run: &RunReport) -> String {
     job.step("Unpack build's outputs").log.clone()
 }
 
-const RUNNERS: [&str; 2] = ["windows-latest", "macos-latest"];
+const RUNNERS: [&str; 2] = ["windows-latest", "macos-15"];
 
 #[test]
 fn a_windows_or_macos_job_runs_with_the_outputs_of_a_producer_the_plan_skipped() {
@@ -184,7 +184,7 @@ fn a_producer_off_hosted_linux_runs_for_a_windows_or_macos_job() {
         return;
     }
     for image in RUNNERS {
-        let (repo, mut sim) = started("[self-hosted, linux]", image);
+        let (repo, mut sim) = started("[self-hosted, linux, X64]", image);
         let report = run(&mut sim, &push(&change(&repo, "tests/more.txt", "1\n")));
         green(&report);
         assert_eq!(ran(&report), ["build", "test"], "{image}: {report}");
@@ -199,7 +199,7 @@ fn a_producer_off_hosted_linux_runs_for_a_windows_or_macos_job() {
         );
     }
 
-    let (repo, mut sim) = started("[self-hosted, linux]", "ubuntu-latest");
+    let (repo, mut sim) = started("[self-hosted, linux, X64]", "ubuntu-latest");
     let report = run(&mut sim, &push(&change(&repo, "tests/more.txt", "1\n")));
     green(&report);
     assert_eq!(ran(&report), ["test"], "{report}");
@@ -212,7 +212,7 @@ fn a_macos_job_unpacks_with_gtar() {
     if support::case_folding::planned_skips_refused() {
         return;
     }
-    let (repo, mut sim) = started("ubuntu-latest", "macos-latest");
+    let (repo, mut sim) = started("ubuntu-latest", "macos-15");
     let report = run(&mut sim, &push(&change(&repo, "tests/more.txt", "1\n")));
     green(&report);
     assert_eq!(ran(&report), ["test"], "{report}");

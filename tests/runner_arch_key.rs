@@ -1,14 +1,15 @@
 //! Issue #258: a job whose runner is an expression moves from an x64 runner to an arm64 one on
 //! the same OS, at the same commit. It must run there rather than skip on the x64 run's pass.
 //! The in-job skip key names the runner's architecture (`runner.arch`) as well as its OS. Under
-//! the planner, a job that states `runner_platform` is hashed by what its runner resolved to, so
-//! the move changes its hash, with the Actions cache and with a pass store alike.
+//! the planner, a job that states `runner_platform` without an architecture is left out (STATUS
+//! known problem 49), so it checks its own pass under that key, with a pass store too.
 
 mod support;
 
 use cigen_mockci::{Outcome, RunReport, Simulator};
 use cigen_passstore::PassStore;
 use support::fixture_repo::FixtureRepo;
+use support::plan_reasons::reason_of;
 use support::skip::{SKIP_STEP, WORKFLOW, push, simulator};
 
 /// `runs-on` from the `RUNNER` repository variable.
@@ -78,11 +79,8 @@ fn an_unresolved_runner_moving_to_arm64_runs_in_the_job() {
     moves_to_arm64(&repo, &mut sim, |run| !built(run));
 }
 
-fn plan_skipped(run: &RunReport) -> bool {
-    run.job("build").result == Outcome::Skipped
-}
-
-/// Under the planner, with the Actions cache: the job states only its OS.
+/// Under the planner, with the Actions cache: the job states only its OS, so the planner leaves
+/// it out and it skips in the job.
 #[test]
 fn a_planned_runner_moving_to_arm64_runs_with_the_actions_cache() {
     let repo = repo(
@@ -91,10 +89,10 @@ fn a_planned_runner_moving_to_arm64_runs_with_the_actions_cache() {
         "        runner_platform: linux\n",
     );
     let mut sim = simulator(&repo);
-    moves_to_arm64(&repo, &mut sim, plan_skipped);
+    moves_to_arm64(&repo, &mut sim, |run| !built(run));
 }
 
-/// Under the planner, with a pass store.
+/// Under the planner, with a pass store: left out the same way.
 #[test]
 fn a_planned_runner_moving_to_arm64_runs_with_a_pass_store() {
     let store = PassStore::start().expect("start the pass store");
@@ -108,5 +106,27 @@ fn a_planned_runner_moving_to_arm64_runs_with_a_pass_store() {
     let mut sim = simulator(&repo);
     sim.repository_ids(42, 7);
     sim.oidc_provider(store.oidc());
-    moves_to_arm64(&repo, &mut sim, plan_skipped);
+    moves_to_arm64(&repo, &mut sim, |run| !built(run));
+}
+
+/// `runner_platform: linux` names no architecture, so the planner leaves the job out (STATUS
+/// known problem 49) and `cigen plan` says why; `linux-x64` plans it.
+#[test]
+fn a_stated_platform_without_an_architecture_is_left_out_of_the_plan() {
+    let stated = repo(
+        "",
+        "    skip: planner\n",
+        "        runner_platform: linux\n",
+    );
+    let (verdict, reason) = reason_of(&stated, "build");
+    assert_eq!(verdict, "runs", "{reason}");
+    assert!(reason.contains("doesn't fix an architecture"), "{reason}");
+
+    let pinned = repo(
+        "",
+        "    skip: planner\n",
+        "        runner_platform: linux-x64\n",
+    );
+    let (verdict, reason) = reason_of(&pinned, "build");
+    assert!(!reason.contains("architecture"), "{verdict}: {reason}");
 }

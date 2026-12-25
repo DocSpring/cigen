@@ -55,6 +55,26 @@ pub fn runner_platforms(job: &JobDefinition) -> Vec<Option<Platform>> {
     schema::with_stated(runs, schema::parse_stated(&job.runner_platform))
 }
 
+/// Whether every run of `job` lands on one architecture: its `runner_platform` names one, or
+/// every run's labels fix one (`schema::runner_arch_fixed`).
+pub fn runner_arch_fixed(job: &JobDefinition) -> bool {
+    if schema::parse_stated(&job.runner_platform).is_some_and(|stated| stated.arch.is_some()) {
+        return true;
+    }
+    let strategy = job
+        .extra
+        .get("strategy")
+        .map(|value| serde_yaml::from_str(value).unwrap_or_else(|_| Value::String(value.clone())));
+    schema::runner_arch_fixed(
+        runs_on(job).as_ref(),
+        &job.image,
+        runs_in_container(job),
+        strategy.as_ref(),
+    )
+    .into_iter()
+    .all(|fixed| fixed)
+}
+
 /// Whether every run of `job` is on a GitHub-hosted Windows runner (`schema::hosted_windows`).
 pub fn on_hosted_windows(job: &JobDefinition) -> bool {
     let strategy = job

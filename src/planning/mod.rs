@@ -21,7 +21,7 @@ pub use install::{
     stated_runner_reads_vars,
 };
 pub use matrix::runs_github_matrix;
-pub use os::{HOSTED_WINDOWS_CHECKOUT, WINDOWS_EOL_REASON, WINDOWS_REASON};
+pub use os::{ARCH_REASON, HOSTED_WINDOWS_CHECKOUT, WINDOWS_EOL_REASON, WINDOWS_REASON};
 
 use crate::plugin::protocol::JobDefinition;
 use anyhow::Result;
@@ -187,6 +187,8 @@ pub fn unplanned_reason(
     {
         Some(reason)
     } else if let Some(reason) = os::os_reason(job) {
+        Some(reason)
+    } else if let Some(reason) = os::arch_reason(job) {
         Some(reason)
     } else if let Some(reason) = checkout::own_reason(job) {
         Some(reason)

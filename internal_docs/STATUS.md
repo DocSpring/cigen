@@ -3900,13 +3900,18 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     (`planning/local.rs`), so it runs whenever the downloader does. A job checking its pass in the job can't make it
     run, and records nothing then (#279, known problem 51). Tests: `tests/after_upstream_download.rs`,
     `plan_local.rs`'s `a_job_downloaded_from_across_an_after_runs_with_the_downloader`.
-49. A planned job keeps its pass under `cigen/1/0/<job>/<hash>`, with no architecture, and its hash covers its runner's
-    labels, not the machine they land on. A label set that both x64 and arm64 machines serve reuses one architecture's
-    pass on the other: a self-hosted pool (`[self-hosted, linux]`), a `runner_platform` without an architecture
-    (`linux`), or a hosted label whose architecture changes (`macos-latest` moving from Intel to arm64). The plan
-    looks a pass up before the job has a runner, so the key can't name the architecture the job lands on. The fix is
-    to name the architecture in the labels or `runner_platform` (`linux-x64`). CircleCI hashes the `resource_class`,
-    so only a self-hosted resource class served by both architectures has the same problem there.
+49. Resolved (#1013): a planned job's pass key (`cigen/1/0/<job>/<hash>`) names no architecture, and its hash covers
+    its runner's labels, not the machine they land on, so a label set that both x64 and arm64 machines serve reused
+    one architecture's pass on the other. The plan looks a pass up before a runner picks the job up, so the key
+    can't name the architecture. The planner now leaves out a job whose runner doesn't fix one (`planning::os::ARCH_REASON`, `schema::runner_arch_fixed`): a run is fixed by a label that names the architecture (`X64`,
+    `ARM64`, `-arm`, `-intel`), or by one GitHub-hosted label on its own outside a group. `ubuntu-*` and
+    `windows-*` count as x64 unless they say `-arm`, as GitHub gives Arm its own labels; that's an assumption.
+    `macos-latest` doesn't count, since it moved from Intel to Arm once; a pinned macOS label does. A
+    `runner_platform` with an architecture fixes every run, and its first step fails the job on another one.
+    A job left out checks its own pass, whose key names `runner.arch` (#258). CircleCI hashes the
+    `resource_class`, so only a self-hosted resource class served by both architectures has the same problem
+    there. Tests: `tests/planned_runner_arch.rs` (mockci's `pool_arch` lands a self-hosted label set without an
+    architecture on either), `runner_arch_key.rs`, unit rows in `schema/platform.rs` and `planning/os.rs`.
 50. Resolved (#1009): a job whose own `if` may be false was excused whatever skipped it. The gate couldn't tell
     which part of the job's condition was false. The gate's check step now gets each job's own `if` as GitHub
     expressions evaluated in its run (`CIGEN_GATE_OWN`, `gate_own.rs`, rendered in `planner/gate.rs`): one per case,
