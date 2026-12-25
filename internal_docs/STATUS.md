@@ -2874,7 +2874,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `SHELLOPTS` and others), any other mention of `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` (and a file a step names
    that mentions one sets `Carried::env_file` (unless it's a file the step names whose every mentioning line reads alone
    as a step's own write, `strict/script_writes.rs`, `Scan::reached_named`, #586: its names are still followed, a guard
-   `if [ -n "${GITHUB_ENV:-}" ]; then` and a one-line brace group with one redirect read in steps too through
+   `if [ -n "${GITHUB_ENV:-}" ]; then`, a check that it's set (`: "${GITHUB_ENV:?}"`, `SET_CHECK`, a literal message
+   only, read as `true`) and a one-line brace group with one redirect read in steps too through
    `env_file_shapes` in `guard::normalize`, and an alias, an `echo` function, `enable`, a heredoc, a continued line, `${!` or a mention of `RUNNER_TEMP` or `_runner_file_commands` keep the search; `env_file_mentioned` is set, `tests/script_env_writes.rs`), after which later steps read as after an unseen write,
    `Why::AfterScriptEnv`, #523, `steps/env_files.rs`, `tests/script_env_files.rs`: a text search of the files a step
    names for the three names (leaving out one the step's script names only as an argument of a read-only command,
@@ -4123,6 +4124,16 @@ create-vite@5.5.2` and `uvx ruff@0.6.9` read as pinned (#715), but the runner re
     (`unplanned::Reason::ReadsUntracked`), so it hashes the file itself. Tests: `tests/untracked_scripts.rs` (never
     committed, brought in by an earlier step, on the job's own disk, a plan on another runner's disk) and the
     non-UTF-8 name test in `hashing/files.rs`.
+73. **The search for env-file writes reads prose in code files as code, and refuses a program a command names.** In a
+    Python, Ruby, JavaScript, TypeScript or stylesheet file, a line that names a runner counts as a run (#793), and
+    only a line that starts with `#` or `//` is a comment (`reach::comment`). So `make` in a docstring or in a
+    `/* */` block comment leads to the `Makefile`, and the step is refused when the `Makefile` leads to a write. A
+    script that runs `"$chrome"`, where `chrome=$(python3 tools/find_chrome.py)`, is refused as running a path cigen
+    can't see. Both refusals are sound, so neither is a false skip. Telling prose from code needs each language's
+    string and comment grammar, since a `/*` inside a string isn't a comment, and a printed path may name a project
+    script. A large public project's CI hits all three. The way out is `trust_inputs` on the step, with the files it
+    reaches in the job's `inputs` (the prose example in `docs/src/content/docs/inputs.md`, "`trust_inputs` on a
+    step").
 
 ## Next
 
