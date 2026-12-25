@@ -17,7 +17,7 @@ mod patterns;
 mod warnings;
 
 pub use args::HashArgs;
-pub use batch::{ToHash, job_hashes};
+pub use batch::{Runs, ToHash, job_hashes};
 
 /// Where a planned job finds its Rust channels when `--rust-channels` isn't given.
 const RUST_CHANNELS_VAR: &str = "CIGEN_RUST_CHANNELS";

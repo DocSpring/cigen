@@ -37,7 +37,9 @@ Files cigen finds by itself, such as a module's lockfile and version files or a 
 names, are read as CI's checkout would have them. A file git ignores never counts, so a local `Cargo.lock`, a
 `.node-version` only you have, or build output changes neither what a module picks nor the hash. A tracked file counts
 with its content from disk. An untracked file git doesn't ignore counts as the disk has it, since it's about to be
-committed; before a project's first commit, that's every file it doesn't ignore. Your repository decides, never a
+committed; before a project's first commit, that's every file it doesn't ignore. The [planner](/docs/skipping/) hashes on its own runner, so it
+leaves out a job whose hash reads an untracked file, and the job hashes the file on its own runner (unreleased, on
+main). Your repository decides, never a
 nested one inside it that it doesn't track as a submodule. A tracked file a sparse checkout left off the disk is read
 from git as the commit has it, and a link among them is followed. In a partial clone (`--filter=blob:none`) cigen
 fetches a blob the clone lacks from its promisor remote, first with the credentials git already has: `actions/checkout`
@@ -59,7 +61,7 @@ filter's config (Git LFS's, say), though the stored blob stays the same. On GitH
 else (your machine, CircleCI) it runs `git hash-object` on the files on disk, so an edit you haven't staged counts, and
 a clean checkout hashes as CI does. CI reads the attributes from the index too, so an untracked `.gitattributes`
 changes only the hash on your machine. A filter counts by its config and by the files in your repository its
-commands run (unreleased, on main). When a smudge command runs `sh tools/smudge.sh`, that script is hashed, and so is
+commands run. When a smudge command runs `sh tools/smudge.sh`, that script is hashed, and so is
 every tracked file it names in turn. cigen reads those commands and scripts only when each line is plain words: an expansion, a quote, an operator, a `cd`, `env`, an assignment before a command, or an option that names a path or another directory (`--config=tools/c.yml`, `-C dir`) makes the hash a value used once, and so
 does a path that git doesn't track. Git LFS's `lfs.fetchinclude`, `lfs.fetchexclude` and `.lfsconfig` count too. A tracked file a sparse checkout
 left off the disk hashes by the index's ID. When the sparse checkout also left out a `.gitattributes`, an untracked

@@ -116,7 +116,10 @@ pub(super) fn checkout(with: &BTreeMap<String, String>, ctx: &JobContext) -> Res
     }
     sparse(with, ctx)?;
     crate::git::run(&["clean", "--quiet", "-ffdx"], &ctx.workspace)?;
-    for (destination, source) in &ctx.sim.files {
+    let own = (ctx.sim.job_files.iter())
+        .filter(|(job, _, _)| *job == ctx.job_id)
+        .map(|(_, destination, source)| (destination, source));
+    for (destination, source) in ctx.sim.files.iter().map(|(d, s)| (d, s)).chain(own) {
         let target = ctx.workspace.join(destination);
         copy_tree(source, &target, &ctx.workspace)?;
         make_executable(&target)?;

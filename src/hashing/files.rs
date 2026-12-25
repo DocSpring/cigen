@@ -28,6 +28,10 @@ pub struct FileHasher {
     /// The core settings hashed in place of the repository's, for a checkout made elsewhere
     /// ([`Self::for_hosted_windows`]); `None` hashes this checkout's own.
     core: Option<String>,
+    /// The hash stands for a job that runs on another runner (the planner's, STATUS known
+    /// problem 72): a file git doesn't track is only what this runner's disk holds, so it
+    /// hashes as a value used once ([`Self::for_another_runner`]).
+    elsewhere: bool,
 }
 
 impl FileHasher {
@@ -39,7 +43,16 @@ impl FileHasher {
             repositories: BTreeMap::new(),
             unreadable: Default::default(),
             core: None,
+            elsewhere: false,
         }
+    }
+
+    /// This hasher, for jobs that run on another runner than the one hashing them (the
+    /// planner's): a file git doesn't track, which another runner's disk may hold differently
+    /// or not at all, hashes as a value used once, so the job runs and hashes it itself.
+    pub fn for_another_runner(mut self) -> Self {
+        self.elsewhere = true;
+        self
     }
 
     /// A hasher for a job on a GitHub-hosted Windows runner, hashed elsewhere (the planner, on
@@ -93,6 +106,16 @@ impl FileHasher {
         let metadata = fs::metadata(absolute)
             .with_context(|| format!("Failed to read metadata for {}", absolute.display()))?;
 
+        // Hashed for another runner: a file git doesn't track, whatever its name, is only what
+        // this disk holds (STATUS known problem 72).
+        if self.elsewhere && untracked(&base, relative)? {
+            return Err(crate::tree::Unreadable::message(format!(
+                "`{}`{UNTRACKED_ELSEWHERE}",
+                relative.display()
+            ))
+            .into());
+        }
+
         // Outside a git work tree: the file's bytes.
         if let Some(cache) = &self.persistent
             && let Some(bytes) = cache.lookup(relative, &metadata, CONTENT)
@@ -110,6 +133,36 @@ impl FileHasher {
         self.cache.insert(relative.to_path_buf(), digest.clone());
         Ok(digest)
     }
+}
+
+/// What the reason for a file [`FileHasher::for_another_runner`] can't hash ends with.
+const UNTRACKED_ELSEWHERE: &str = ", a file git doesn't track, is only what this runner's disk \
+                                   holds: the job's runner may hold another copy, or none";
+
+/// Whether a job hash's values used once (`JobHash::used_once`) hold a file git doesn't track,
+/// met hashing for another runner: the planner then leaves the job to hash it itself.
+pub fn reads_untracked_elsewhere(used_once: &[String]) -> bool {
+    used_once
+        .iter()
+        .any(|why| why.contains(UNTRACKED_ELSEWHERE))
+}
+
+/// Whether `relative` (under `base`) is in a git work tree that doesn't track it. Asked of git
+/// by the path's bytes, so a name that isn't UTF-8 is answered too; outside a work tree (git
+/// fails), it isn't.
+fn untracked(base: &Path, relative: &Path) -> Result<bool> {
+    let mut pathspec = std::ffi::OsString::from(":(literal)");
+    pathspec.push(relative.as_os_str());
+    let output = crate::git::command(base)
+        .arg("ls-files")
+        .arg("-z")
+        .arg("--")
+        .arg(pathspec)
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .context("running git ls-files")?;
+    Ok(output.status.success() && output.stdout.is_empty())
 }
 
 /// What a file outside a git work tree is hashed under: its bytes, not a git object.
@@ -213,5 +266,45 @@ mod tests {
             .hash_file(&absolute, relative)
             .unwrap();
         assert_ne!(lf, crlf);
+    }
+
+    /// A file git doesn't track, hashed for another runner (the planner's), is unreadable: the
+    /// job's hash is used once. That holds for a name that isn't UTF-8, which git is asked
+    /// about by its bytes; a tracked one hashes as before (STATUS known problem 72).
+    #[cfg(unix)]
+    #[test]
+    fn an_untracked_name_that_isnt_utf8_is_unreadable_for_another_runner() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let status = crate::git::command(dir.path())
+                .args(args)
+                .stdout(std::process::Stdio::null())
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        git(&["init", "--quiet"]);
+        let name = std::ffi::OsStr::from_bytes(b"calf\xe9.sh");
+        let relative = Path::new(name);
+        let absolute = dir.path().join(relative);
+        // A filesystem that refuses such a name (APFS) can't hold the case.
+        if std::fs::write(&absolute, "echo cached\n").is_err() {
+            return;
+        }
+        let met = |hasher: &mut FileHasher| {
+            let before = hasher.tolerate_unreadable();
+            hasher.hash_file(&absolute, relative).unwrap();
+            hasher.stop_tolerating(before)
+        };
+        assert!(met(&mut FileHasher::new(None)).is_empty());
+        let reasons = met(&mut FileHasher::new(None).for_another_runner());
+        assert!(
+            reasons.iter().any(|why| why.contains("doesn't track")),
+            "{reasons:?}"
+        );
+        // Tracked, it hashes by its content for the planner too.
+        git(&["-c", "core.quotepath=false", "add", "--", "."]);
+        assert!(met(&mut FileHasher::new(None).for_another_runner()).is_empty());
     }
 }
