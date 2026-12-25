@@ -21,15 +21,15 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        0dc4d1778c7a79ad1f9e73fc0b9c4c9723adb521e6a7e1522a806a7f7f52db4f  .github/cigen/skip-start/action.yml
+        c415965f80e3c057111c28c338105e757f20a41254b10fb5e10308856b3b5a54  .github/cigen/skip-start/action.yml
         E
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: cross_browser
-        digest: 9cdeec2da680b101b8bbe08dca50fdf769f0852ab5ec1d835d45b8e410735572
+        digest: 1a91b503d52b1f2d391d15df8f8ab5808347925c3f6213089b4fc6958bc56a72
         hash-args: --job cross_browser --base-dir . --modules-digest e822f8a6285dc1bf --definition-digest 7c6edabbbaef5627 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.13.22
+        cigen-version: 0.13.23
     - name: Install pnpm
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       if: steps.cigen.outputs.run != 'false'
@@ -123,15 +123,15 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        0dc4d1778c7a79ad1f9e73fc0b9c4c9723adb521e6a7e1522a806a7f7f52db4f  .github/cigen/skip-start/action.yml
+        c415965f80e3c057111c28c338105e757f20a41254b10fb5e10308856b3b5a54  .github/cigen/skip-start/action.yml
         E
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: e2e
-        digest: 9cdeec2da680b101b8bbe08dca50fdf769f0852ab5ec1d835d45b8e410735572
+        digest: 1a91b503d52b1f2d391d15df8f8ab5808347925c3f6213089b4fc6958bc56a72
         hash-args: --job e2e --base-dir . --modules-digest 2301d0efbcaa996b --definition-digest b879b76d3097f49f --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.13.22
+        cigen-version: 0.13.23
     - name: Install pnpm
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       if: steps.cigen.outputs.run != 'false'
