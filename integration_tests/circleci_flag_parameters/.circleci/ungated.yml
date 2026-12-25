@@ -217,10 +217,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.13.23
+        name: Install cigen 0.13.24
         command: |
           set -eu
-          version=0.13.23
+          version=0.13.24
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
