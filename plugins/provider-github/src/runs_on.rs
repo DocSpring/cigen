@@ -4,6 +4,7 @@
 //! included, passes every such job's value, so a job's hash and the planner's agree whichever
 //! of those jobs it needs (stage needs included).
 use crate::planner::shell_quote;
+use cigen::planning::runners;
 use cigen::plugin::protocol::JobDefinition;
 use cigen::schema::{Arch, RunnerOs};
 use serde_yaml::{Mapping, Value};
@@ -26,41 +27,36 @@ impl RunsOn {
         let mut values: Vec<(String, String)> = jobs
             .iter()
             .filter_map(|job| {
-                let value = match cigen::planning::runs_on_value(job) {
-                    Some(value) => value.ok()?,
-                    None => {
-                        let (shared, _) = cigen::planning::expression_runner_values(job)?;
-                        let separate = cigen::planning::runner_reads_vars(job)
-                            && environment_covers(job, jobs);
-                        shared.ok().filter(|_| !separate)?
-                    }
-                };
-                Some((key(job).to_string(), value))
+                let value = runners::shared_runner_value(job, jobs)?;
+                Some((runners::runner_key(job).to_string(), value))
             })
             .collect();
         values.sort();
         Self(values)
     }
 
-    /// These values, and `job`'s own if its runner is an expression that isn't among them (one
-    /// it states no platform for, or one reading `needs`, `strategy` or `matrix`): evaluated in its own hash step, where `needs`, `strategy`,
-    /// `matrix` and its `environment`'s `vars` are what the runner saw. A runner reading
-    /// anything else, which GitHub doesn't give a `runs-on`, gets a value used once
-    /// (`github.run_id` and `github.run_attempt`), so the job runs (fails closed).
-    pub(crate) fn with_own(&self, job: &JobDefinition) -> Self {
-        let key = key(job);
-        let Some((_, own)) = cigen::planning::expression_runner_values(job) else {
-            return self.clone();
-        };
-        if self.0.iter().any(|(id, _)| id == key) {
-            return self.clone();
-        }
-        let value = own.unwrap_or_else(|_| {
-            "unevaluable runs-on, run ${{ github.run_id }}-${{ github.run_attempt }}".to_string()
-        });
+    /// These values, then `job`'s own if its runner is separate
+    /// (`runners::separate_runner_value`), then those of the separate runners its hash covers
+    /// through its needs, as its direct needs publish them (`runners::forwarded`). An empty
+    /// forwarded value (a need skipped or cancelled, or one that never set it) is passed as a
+    /// value used once, so the job runs.
+    pub(crate) fn with_own(&self, job: &JobDefinition, jobs: &[JobDefinition]) -> Self {
         let mut values = self.0.clone();
-        values.push((key.to_string(), value));
+        if let Some(own) = runners::separate_runner_value(job, jobs) {
+            values.push((runners::runner_key(job).to_string(), own));
+        }
+        for (index, runner) in runners::separate_needs(job, jobs) {
+            let forwarded = runners::forwarded(job, jobs, index, runner);
+            values.push((
+                runners::runner_key(runner).to_string(),
+                format!(
+                    "${{{{ {forwarded} || {} }}}}",
+                    runners::USED_ONCE_RUNNER_EXPRESSION
+                ),
+            ));
+        }
         values.sort();
+        values.dedup_by(|a, b| a.0 == b.0);
         Self(values)
     }
 
@@ -74,14 +70,62 @@ impl RunsOn {
     }
 }
 
-/// The id `cigen hash --runs-on` names `job` by: its config id, or for an instance of a cigen
-/// `matrix:` job the name it's generated as, since each instance has its own runner.
-fn key(job: &JobDefinition) -> &str {
-    if job.matrix_entry.is_empty() {
-        &job.config_id
-    } else {
-        &job.id
+/// Adds the `cigen_runs_on_<n>` outputs `job` publishes (#1019): its own separate runner's
+/// value (a value used once for a GitHub matrix, whose entries would each set it), and each
+/// one its hash covers through its needs, as its direct needs publish it.
+pub(crate) fn add_runner_outputs(
+    job: &JobDefinition,
+    jobs: &[JobDefinition],
+    job_map: &mut Mapping,
+) -> anyhow::Result<()> {
+    // Only a job that a job hashing in its own run needs, directly or through others, carries a
+    // value: in a workflow nothing hashes in (a release), the outputs would only be noise.
+    let read_later = runners::covering(job, jobs)
+        .iter()
+        .skip(1)
+        .any(|later| later.skip_flow);
+    if !read_later {
+        return Ok(());
     }
+    let mut published = Vec::new();
+    if runners::separate_runner_value(job, jobs).is_some() {
+        let index = runners::separate_runners(jobs)
+            .iter()
+            .position(|runner| runner.id == job.id)
+            .expect("a separate runner is among the separate runners");
+        let value = if job.extra.contains_key("strategy") {
+            runners::USED_ONCE_RUNNER.to_string()
+        } else {
+            runners::separate_runner_value(job, jobs).unwrap_or_default()
+        };
+        published.push((runners::runner_output(index), value));
+    }
+    for (index, runner) in runners::separate_needs(job, jobs) {
+        let forwarded = runners::forwarded(job, jobs, index, runner);
+        published.push((
+            runners::runner_output(index),
+            format!("${{{{ {forwarded} }}}}"),
+        ));
+    }
+    if published.is_empty() {
+        return Ok(());
+    }
+    let outputs = job_map
+        .entry("outputs".into())
+        .or_insert_with(|| Value::Mapping(Mapping::new()));
+    let Value::Mapping(outputs) = outputs else {
+        anyhow::bail!("job '{}': `outputs` must be a mapping", job.id);
+    };
+    for (name, value) in published {
+        if outputs.contains_key(name.as_str()) {
+            anyhow::bail!(
+                "job '{}' has an output named `{name}`, which cigen sets to carry a runner's value: rename it",
+                job.id
+            );
+        }
+        outputs.insert(name.into(), Value::String(value));
+    }
+    Ok(())
 }
 
 /// Why the workflow can't be generated, if a job with a GitHub `environment` has a hash that
@@ -95,7 +139,7 @@ pub(crate) fn environment_error(jobs: &[JobDefinition]) -> Option<String> {
         .iter()
         .filter(|job| cigen::planning::stated_runner_reads_vars(job))
     {
-        let covering = covering(stated, jobs);
+        let covering = runners::covering(stated, jobs);
         if let Some(job) = covering
             .iter()
             .find(|job| job.extra.contains_key("environment"))
@@ -112,32 +156,6 @@ pub(crate) fn environment_error(jobs: &[JobDefinition]) -> Option<String> {
         }
     }
     None
-}
-
-/// `job`, then every job in `jobs` that needs it, directly or through others: the jobs whose
-/// hash covers its runner.
-fn covering<'a>(job: &'a JobDefinition, jobs: &'a [JobDefinition]) -> Vec<&'a JobDefinition> {
-    let mut covering = vec![job];
-    let mut index = 0;
-    while index < covering.len() {
-        let id = covering[index].id.as_str();
-        for other in jobs {
-            if other.needs.iter().any(|need| need == id)
-                && !covering.iter().any(|seen| seen.id == other.id)
-            {
-                covering.push(other);
-            }
-        }
-        index += 1;
-    }
-    covering
-}
-
-/// Whether some job whose hash covers `job`'s runner names a GitHub `environment`.
-fn environment_covers(job: &JobDefinition, jobs: &[JobDefinition]) -> bool {
-    covering(job, jobs)
-        .iter()
-        .any(|job| job.extra.contains_key("environment"))
 }
 
 /// For a job that states `runner_platform`, a first step that fails the job when GitHub runs it

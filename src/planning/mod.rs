@@ -12,6 +12,7 @@ pub mod matrix;
 mod os;
 pub mod producers;
 pub mod restored;
+pub mod runners;
 pub mod warnings;
 
 pub use downloads::{downloads_across_after, downloads_artifacts, may_pass_on_nothing};
@@ -98,6 +99,9 @@ pub fn reason_text(
 ) -> String {
     if reason == REFUSED_STEP && !job.refused.is_empty() {
         return format!("{REFUSED_STEP}, {}", job.refused);
+    }
+    if reason == runners::NEEDS_SEPARATE_RUNNER {
+        return runners::separate_need_text(job, jobs).unwrap_or_else(|| reason.to_string());
     }
     if reason != NEED_ALWAYS_RUNS {
         return reason.to_string();
@@ -224,7 +228,13 @@ pub fn workflow_planning<'a>(
 ) -> Result<WorkflowPlanning<'a>> {
     let mut reasons = BTreeMap::new();
     for job in jobs {
-        reasons.insert(job.id.as_str(), unplanned_reason(job, install_job)?);
+        let reason = unplanned_reason(job, install_job)?.or_else(|| {
+            // The planner runs before a separate runner's job, so it can't hash the jobs that
+            // need it as they hash themselves (#1019).
+            (!runners::separate_needs(job, jobs).is_empty())
+                .then_some(runners::NEEDS_SEPARATE_RUNNER)
+        });
+        reasons.insert(job.id.as_str(), reason);
     }
     let candidates: Vec<&JobDefinition> = jobs
         .iter()

@@ -20,15 +20,15 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        4e1fa61a3f5d851edb63993a388e9f614517bde063106f08c87ece0966052508  .github/cigen/skip-start/action.yml
+        8b6f25a8351a5d2e03b25eefa3f8fcc11de46727f8eb96c9d308bebd089e9aa1  .github/cigen/skip-start/action.yml
         E
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: docs
-        digest: fc65cf64d3909502cb9444a0922ac16f2d15ba2b493834a44571d9354c0d6c08
+        digest: 67375c2968ee38728105d6a54f5a5f877eaab26abe8adfc3c0e511a57da3911f
         hash-args: --job docs --base-dir . --modules-digest b2ee5229903f1717 --definition-digest 9eda889295fa7b2c --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.13.18
+        cigen-version: 0.13.19
     - name: Set up Node
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
@@ -58,15 +58,15 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        4e1fa61a3f5d851edb63993a388e9f614517bde063106f08c87ece0966052508  .github/cigen/skip-start/action.yml
+        8b6f25a8351a5d2e03b25eefa3f8fcc11de46727f8eb96c9d308bebd089e9aa1  .github/cigen/skip-start/action.yml
         E
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: lint
-        digest: fc65cf64d3909502cb9444a0922ac16f2d15ba2b493834a44571d9354c0d6c08
+        digest: 67375c2968ee38728105d6a54f5a5f877eaab26abe8adfc3c0e511a57da3911f
         hash-args: --job lint --base-dir . --modules-digest 30e10450129af7a1 --definition-digest d15dfe535102ef12 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.13.18
+        cigen-version: 0.13.19
     - name: Install pnpm
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       if: steps.cigen.outputs.run != 'false'
