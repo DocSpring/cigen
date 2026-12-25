@@ -146,6 +146,9 @@ fn an_action_cigen_does_not_model_may_write_anywhere() {
             "make -f ~/tools/Makefile",
             "make INCLUDE=/opt/tools/x.mk",
             "perl -I/opt/tools tools/x.pl",
+            // `tar` and `install` may run a program they're given.
+            "tar -I ~/tools/zstd -xf x.tar",
+            "install -s --strip-program=~/tools/x a b",
         ] {
             let repo = github(action, command);
             always_runs_because(&repo, AFTER_FOREIGN);

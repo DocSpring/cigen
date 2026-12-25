@@ -1083,7 +1083,7 @@ __dir__)`). cigen follows the script either one names. A
   root. On CircleCI it's `restore_cache` and an orb's command. After one, a command that names a path outside the
   project makes the job always run, by its program or any word it's given (`sudo /opt/d/x`, `tsx /opt/d/x.ts`,
   `node -r /opt/d/hook.js app.js`, `make -f ~/d/Makefile`). A few utilities that never run their operands are exempt
-  (`mkdir`, `cp`, `cat`, `tar` and the like). Programs on `PATH` and in `/usr/bin` or `/bin` still skip, and so do
+  (`mkdir`, `cp`, `cat`, `ls` and the like). Programs on `PATH` and in `/usr/bin` or `/bin` still skip, and so do
   scripts in the project (unreleased, on main). A `path:`
   relative to the workspace counts when it leads into the runner's temporary directory (`../../_temp/d`,
   `${{ github.workspace }}/../../_temp/d`). After a restore into a temporary directory, a word whose `..` climbs above

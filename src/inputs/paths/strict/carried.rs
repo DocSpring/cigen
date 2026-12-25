@@ -330,10 +330,11 @@ const SYSTEM: &[&str] = &[
 ];
 
 /// Utilities that never run their operands, so a path outside the project they name is a file
-/// they copy, move, list or print, never one they run.
+/// they copy, move, list or print, never one they run. Not `tar` (`-I prog`, `--to-command`,
+/// `--checkpoint-action=exec=`) nor `install` (`--strip-program`), which may run one.
 const UTILITIES: &[&str] = &[
     "mkdir", "cp", "mv", "rm", "ln", "chmod", "chown", "touch", "ls", "cat", "echo", "printf",
-    "test", "[", "tee", "install", "tar", "unzip",
+    "test", "[", "tee", "unzip",
 ];
 
 /// Whether the command `name` with `args` may run something by a path outside the project: the
