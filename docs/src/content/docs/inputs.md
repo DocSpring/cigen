@@ -1064,7 +1064,7 @@ __dir__)`). cigen follows the script either one names. A
   extraction that retains its members' absolute or `..` paths (`tar -P`, `--absolute-names`, `unzip -:`), wherever it
   points. So does any extraction by a program whose manual doesn't say it strips both: `cpio -i` (even with
   `--no-absolute-filenames`), `jar x`, `python3 -m tarfile -e`, `pax -r`, `dpkg -x` and `dpkg-deb -x`, `ar xP`,
-  `unrar x`, `unar`, `ditto -x`, `unsquashfs`, `cabextract`, `bsdunzip`, `lha x` and `arj x` (unreleased, on main).
+  `unrar x`, `unar`, `ditto -x`, `unsquashfs`, `cabextract`, `bsdunzip`, `lha x` and `arj x`.
   Their other commands (`cpio -o`, `jar tf`, `ar x`, `lsar`) and `python3 -m zipfile -e`, which strips both, still read.
   Only an option that names a directory counts as where a copy or extraction writes (`-C./build`,
   `--target-directory=/tmp/d`), so `rsync --exclude=/node_modules` and `cp --suffix=/x` don't.
