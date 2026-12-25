@@ -1076,7 +1076,7 @@ __dir__)`). cigen follows the script either one names. A
   `actions/download-artifact` step restores into a temporary directory (`path: /tmp/d`), so does any later word naming
   a path under it, however it runs (`nohup /tmp/d/x`). A restore anywhere else outside the project counts the same way
   (`~/.cache/d`, `/opt/d`, and `/home/runner/.cache/d` for `~/.cache/d`), each line of a `path:` list and a glob from
-  the folder before its first wildcard (unreleased, on main). A step cigen doesn't model may write anywhere outside
+  the folder before its first wildcard. A step cigen doesn't model may write anywhere outside
   the project: an action other than `actions/checkout`, `actions/setup-*`, `actions/upload-artifact`,
   `actions/cache` with its save and restore, `actions/download-artifact` and the setup actions cigen's modules use, a
   local action that isn't composite, or a restore whose `path:` holds a variable, an expression or a glob from the
@@ -1084,7 +1084,7 @@ __dir__)`). cigen follows the script either one names. A
   project makes the job always run, by its program or any word it's given (`sudo /opt/d/x`, `tsx /opt/d/x.ts`,
   `node -r /opt/d/hook.js app.js`, `make -f ~/d/Makefile`). A few utilities that never run their operands are exempt
   (`mkdir`, `cp`, `cat`, `ls` and the like). Programs on `PATH` and in `/usr/bin` or `/bin` still skip, and so do
-  scripts in the project (unreleased, on main). A `path:`
+  scripts in the project. A `path:`
   relative to the workspace counts when it leads into the runner's temporary directory (`../../_temp/d`,
   `${{ github.workspace }}/../../_temp/d`). After a restore into a temporary directory, a word whose `..` climbs above
   its step's directory (`../../_temp/d/x`), or above a variable (`$PWD/../x`), makes cigen refuse the step too, since
