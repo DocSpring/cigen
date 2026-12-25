@@ -29,12 +29,12 @@ jobs:
       run: |
         cd "$GITHUB_WORKSPACE" || exit 1
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        30bfc5593e726995162f4370e6a8d0dab0ea3f167439c7909aaab359bd502cc2  .github/cigen/install.sh
+        5ff469bd29029f799a0fa5530e246ad076385533edb4cb5a688f4ad1784d7038  .github/cigen/install.sh
         E
       shell: bash
-    - name: Install cigen 0.13.18
+    - name: Install cigen 0.13.19
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.13.18
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.13.19
       shell: bash
     - name: Hash the planned jobs
       id: hashes
@@ -98,9 +98,9 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
-    - name: Install cigen 0.13.18
+    - name: Install cigen 0.13.19
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.13.18
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.13.19
     - name: Compute source hash
       id: compute_hash
       run: |
@@ -143,10 +143,10 @@ jobs:
         echo "## Skipping was off" >> "$GITHUB_STEP_SUMMARY"
         echo "cigen_plan made no plan for this run (it failed, was cancelled, timed out or didn't run), so skipping was off and the plan skipped no job. This check still judges the jobs' own results. Look at the cigen_plan job to get skipping back." >> "$GITHUB_STEP_SUMMARY"
       shell: bash
-    - name: Install cigen 0.13.18
+    - name: Install cigen 0.13.19
       run: |
         set -eu
-        version=0.13.18
+        version=0.13.19
         base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
         system=$(uname -s)
         case "$system" in
