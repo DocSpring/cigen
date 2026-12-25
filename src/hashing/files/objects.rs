@@ -82,8 +82,10 @@ pub(super) struct Repository {
     file_mode: bool,
     /// `core.autocrlf` and `core.eol`, when set.
     core: String,
-    /// Each filter driver's config (`filter.<name>.*`), by name.
-    filters: BTreeMap<String, String>,
+    /// Each filter driver's config (`filter.<name>.*`, and Git LFS's `lfs.fetchinclude` and
+    /// `lfs.fetchexclude` with `.lfsconfig` for `lfs`), and the project files its commands run
+    /// (`drivers`), by name; or why cigen can't read what it runs, for a value used once.
+    filters: BTreeMap<String, Result<String, String>>,
     /// A sparse checkout left a `.gitattributes` off the disk (its blob is in the object store:
     /// `tree::left_out_attributes`). `git hash-object` doesn't read a left-out one from the
     /// index, so it reads attributes from `HEAD` then (`--attr-source`), once every
@@ -137,6 +139,11 @@ impl Repository {
                     file_mode = !matches!(value.as_str(), "false" | "no" | "off" | "0")
                 }
                 "core.autocrlf" | "core.eol" => set(&mut core, lower, value),
+                // Git LFS writes a pointer or the content by these (STATUS known problem 54).
+                "lfs.fetchinclude" | "lfs.fetchexclude" => {
+                    let list = filters.entry("lfs".to_string()).or_default();
+                    set(list, lower, value);
+                }
                 _ => {
                     // `filter.<name>.<variable>`; a name may hold dots.
                     if let Some(rest) = key.strip_prefix("filter.")
@@ -154,15 +161,34 @@ impl Repository {
                 .collect()
         };
         let core = render(&core);
-        let filters: BTreeMap<String, String> = filters
+        let top = PathBuf::from(top);
+        let filters = filters
             .into_iter()
-            .map(|(name, list)| (name, render(&list)))
+            .map(|(name, list)| {
+                let commands: Vec<&str> = list
+                    .iter()
+                    .filter(|(key, _)| matches!(key.as_str(), "clean" | "smudge" | "process"))
+                    .map(|(_, value)| value.as_str())
+                    .collect();
+                let mut text = render(&list);
+                let driven = drivers::driven_files(&top, &commands).and_then(|files| {
+                    text.push_str("files\0");
+                    text.push_str(&files);
+                    if name == "lfs"
+                        && let Some(digest) = drivers::data_file(&top, ".lfsconfig")?
+                    {
+                        text.push_str(&format!(".lfsconfig={digest}\0"));
+                    }
+                    Ok(text)
+                });
+                (name, driven)
+            })
             .collect();
         Ok(Self {
             git: true,
             trusted: crate::checkout_guard::trusted(base),
             index: index(base)?,
-            top: PathBuf::from(top),
+            top,
             prefix: prefix.unwrap_or_default().to_string(),
             file_mode,
             core,
@@ -195,6 +221,8 @@ impl Repository {
         for [path, attribute, value] in fields.as_chunks::<3>().0 {
             found.entry(path).or_default().insert(attribute, value);
         }
+        // A driver cigen can't read hashes as one value used once per call.
+        let mut unreadable: BTreeMap<&str, String> = BTreeMap::new();
         paths
             .iter()
             .map(|path| {
@@ -208,7 +236,19 @@ impl Repository {
                     text.push_str(&format!("{attribute}={value}\0"));
                     if attribute == "filter" && !matches!(value, "unspecified" | "unset" | "set") {
                         text.push_str("driver\0");
-                        text.push_str(self.filters.get(value).map_or("", String::as_str));
+                        match self.filters.get(value) {
+                            Some(Ok(driver)) => text.push_str(driver),
+                            Some(Err(why)) => {
+                                text.push_str(unreadable.entry(value).or_insert_with(|| {
+                                    crate::hashing::floating::unresolved(
+                                        &format!("filter driver `{value}`"),
+                                        why,
+                                    )
+                                    .value
+                                }))
+                            }
+                            None => {}
+                        }
                     }
                 }
                 text.push_str(core.unwrap_or(&self.core));
@@ -286,5 +326,6 @@ pub(super) fn digest(mode: &str, oid: &str, attributes: &str) -> Vec<u8> {
 }
 
 mod changed;
+mod drivers;
 mod git;
 use git::{attributes_match_head, config, hash_objects, index, run};

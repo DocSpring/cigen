@@ -151,7 +151,7 @@ pub(super) fn index(base: &Path) -> Result<BTreeMap<String, Entry>> {
 /// The repository's config, as (key, value) pairs.
 pub(super) fn config(base: &Path) -> Result<Vec<(String, String)>> {
     let mut command = crate::git::command(base);
-    command.args(["config", "-z", "--get-regexp", "^(core|filter)\\."]);
+    command.args(["config", "-z", "--get-regexp", "^(core|filter|lfs)\\."]);
     let output = command
         .stdin(Stdio::null())
         .output()
