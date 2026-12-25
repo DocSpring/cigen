@@ -36,6 +36,10 @@ const DATA_NAMES: &[&str] = &[
     "contributors",
 ];
 
+/// Where GitHub, GitLab and Gitea read a code owners file, matched in any case. Each tool
+/// reads its list of owners; none runs it.
+const CODEOWNERS: &[&str] = &["codeowners", ".github/codeowners", "docs/codeowners"];
+
 /// Extensions of structured config files, data unless `RUNS_COMMANDS` names the file.
 const CONFIG_EXTENSIONS: &[&str] = &["json", "jsonc", "yaml", "yml", "toml", "ini", "cfg"];
 
@@ -94,7 +98,7 @@ const RUNS_COMMANDS: &[&str] = &[
 ];
 
 /// Whether `relative`'s name alone says data: a `DATA_EXTENSIONS` extension, a `DATA_NAMES`
-/// name, or a config extension on a file `RUNS_COMMANDS` doesn't name.
+/// name, a `CODEOWNERS` file, or a config extension on a file `RUNS_COMMANDS` doesn't name.
 fn data_name(relative: &str) -> bool {
     let lower = relative.to_ascii_lowercase();
     let name = lower.rsplit('/').next().unwrap_or(&lower);
@@ -103,7 +107,8 @@ fn data_name(relative: &str) -> bool {
         _ => (name, None),
     };
     let data_extension = extension.is_some_and(|ext| DATA_EXTENSIONS.contains(&ext));
-    if data_extension || (extension.is_none() && DATA_NAMES.contains(&stem)) {
+    let named = extension.is_none() && DATA_NAMES.contains(&stem);
+    if data_extension || named || CODEOWNERS.contains(&lower.as_str()) {
         return true;
     }
     let runs = |entry: &&str| match entry.contains('/') {
@@ -154,6 +159,9 @@ mod tests {
             "tsconfig.json",
             "setup.toml",
             "pnpm-lock.yaml",
+            "CODEOWNERS",
+            ".github/CODEOWNERS",
+            "docs/codeowners",
         ] {
             assert!(data_name(name), "{name}");
         }
@@ -179,6 +187,8 @@ mod tests {
             "action.yml",
             "compose.yaml",
             "Taskfile.yml",
+            "tools/CODEOWNERS",
+            ".github/CODEOWNERS.sh",
         ] {
             assert!(!data_name(name), "{name}");
         }

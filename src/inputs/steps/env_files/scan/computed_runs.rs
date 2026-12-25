@@ -130,6 +130,16 @@ static COMMAND: LazyLock<Regex> = LazyLock::new(|| {
     .expect("a valid regex")
 });
 
+/// Whether `line` ends a backslash-newline the shell removes: an odd run of trailing
+/// backslashes (`a\\` ends with a literal one), on a line that holds no comment. In a comment
+/// (`#` at the start or after a blank) the backslash is the comment's, and the next line is a
+/// command of its own; a `#` anywhere else (in a quote, in `${#x}`) leaves the line alone too,
+/// which reads each line by itself, as before.
+fn continues(line: &str) -> bool {
+    let trailing = line.len() - line.trim_end_matches('\\').len();
+    trailing % 2 == 1 && !line.contains('#')
+}
+
 /// What a file's text is, for this search.
 enum Language {
     /// Shell (a makefile's text already read as shell).
@@ -346,11 +356,33 @@ fn shell_line(line: &str, homes: &[String], want: Want) -> bool {
 }
 
 /// Whether shell `text` runs computed content. A here-document's body is data, unless an
-/// interpreter reads it and its delimiter is unquoted, where an expansion in it counts.
+/// interpreter reads it and its delimiter is unquoted, where an expansion in it counts. Lines
+/// a backslash-newline continues are read as one (`pytest \` then `$(find tests)` passes the
+/// substitution as an argument), as the shell reads them. In a single-quoted string the shell
+/// leaves the backslash and newline in place, but joining moves nothing out of the quotes, and
+/// a newline in quotes separates no commands. A makefile is joined after its `$$` reads as `$`;
+/// make drops one leading tab from a continued recipe line, which reads the same as a blank in
+/// the middle of a line.
 fn shell_runs(text: &str, want: Want) -> bool {
     let homes = outside_variables(text);
     let mut body: Option<(String, bool, bool)> = None;
-    for line in text.lines() {
+    let mut open = String::new();
+    let mut joined;
+    for physical in text.lines() {
+        if body.is_none() {
+            open.push_str(physical);
+        }
+        let line = match body {
+            Some(_) => physical,
+            None if continues(&open) => {
+                open.pop();
+                continue;
+            }
+            None => {
+                joined = std::mem::take(&mut open);
+                joined.as_str()
+            }
+        };
         if let Some((word, dash, runs)) = &body {
             let end = if *dash { line.trim_start() } else { line };
             if end == word {
@@ -371,7 +403,8 @@ fn shell_runs(text: &str, want: Want) -> bool {
             body = Some((found["word"].to_string(), !found["dash"].is_empty(), runs));
         }
     }
-    false
+    // A line still open at the end has nothing to join: it's read as it stands.
+    !open.is_empty() && shell_line(&open, &homes, want)
 }
 
 /// Whether `text`, from `file`, runs content the search can't see: a pipe into an interpreter,

@@ -198,6 +198,8 @@ fn make_runs_computed_content_too() {
         "s:\n\tsh \"$$(find tools -name 'w*')\"\n",
         "s:\n\t$$(sed 's,^,tools/,' .name)\n",
         "s:\n\teval \"sh tools/$$(cat .name)\"\n",
+        // An even run of backslashes ends the line, so the substitution is a command.
+        "s:\n\techo a\\\\\n\t$$(sed 's,^,tools/,' .name)\n",
     ] {
         assert!(moves("make s", &[("Makefile", makefile)]), "{makefile}");
     }
@@ -223,6 +225,8 @@ fn literal_runs_and_plain_substitutions_are_followed() {
         "if [ \"$(uname)\" = Linux ]; then echo linux; fi\n# eval \"$(cat .name)\" | sh\n",
         "exec \"$@\"\n",
         "cat > out.env <<EOF\nX=$(date)\nEOF\ncurl -s x | python3 -c 'import sys'\n",
+        // A continued line's substitution is the command's argument.
+        "python3 -m pytest \\\n  $(find tests -name migrations) \\\n  -q\n",
     ] {
         assert!(
             !moves(
@@ -232,7 +236,8 @@ fn literal_runs_and_plain_substitutions_are_followed() {
             "{script}"
         );
     }
-    let makefile = "s:\n\t$(MAKE) -C sub s\n\tsh $(SCRIPT)\n\t$(eval X := 1)\n\techo $$(date)\n";
+    let makefile = "s:\n\t$(MAKE) -C sub s\n\tsh $(SCRIPT)\n\t$(eval X := 1)\n\techo $$(date)\n\
+                    \tpython3 -m pytest \\\n\t\t$$(find tests -name migrations) \\\n\t\t-q\n";
     assert!(
         !moves(
             "make s",

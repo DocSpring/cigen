@@ -793,7 +793,7 @@ __dir__)`). cigen follows the script either one names. A
   onward: its own text is searched, and the files it names aren't, since data isn't run. Data files are a list
   (unreleased, on main). Before, only Markdown files counted. Data is prose, a patch, a table, a lock file, an image or
   a font (`.md`, `.txt`, `.rst`, `.patch`, `.diff`, `.csv`, `.lock`, `.svg`), a project's prose file (`CHANGES`,
-  `LICENSE`, `README`, `NOTICE`), or a `.json`, `.yaml`, `.toml`, `.ini` or `.cfg` config that no tool runs commands
+  `LICENSE`, `README`, `NOTICE`), a `CODEOWNERS` file where GitHub reads one (the root, `.github/` or `docs/`), or a `.json`, `.yaml`, `.toml`, `.ini` or `.cfg` config that no tool runs commands
   from. Configs that run commands are programs: `package.json`, `pnpm-workspace.yaml`, `.pre-commit-config.yaml`,
   `lefthook.yml`, `pyproject.toml`, `tox.ini`, `setup.cfg`, `mise.toml`, `deno.json`, `composer.json`, nx's
   `project.json`, `action.yml` and compose files, among others. Every other file is a program, and so is a data file
@@ -853,6 +853,9 @@ __dir__)`). cigen follows the script either one names. A
   `bash < <(cat x)`, a here-document that expands something). An `eval` of anything but literal text counts, and so
   does a command substitution or a variable where a command or a script goes (`sh "$(find tools -name 'w*')"`,
   `sh "$f"`, `$TOOL`), though a variable counts only where a computed path does, never in a task runner's files.
+  Lines joined by a backslash at the end are read as one line, as the shell reads them (unreleased, on main), so
+  `pytest \` followed by `$(find tests -name migrations) \` passes the substitution as an argument. A comment's
+  backslash and an even run of backslashes join nothing.
   `"$@"`, `"$0"` and a directory under the home directory or the runner's own directories don't. An interpreter
   given its program as an option (`python3 -c`, `ruby -e`) reads stdin as data. In Ruby,
   Python, JavaScript and Perl files, a pipe into a shell or a computed script for one counts the same way.
