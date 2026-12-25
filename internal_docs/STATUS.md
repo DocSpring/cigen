@@ -3998,15 +3998,22 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     under `/tmp` (`root: /tmp/ws`) skips, since anything but a dotfile there is written freely and its name carried into
     later steps.
 
-58. **A script restored from a cache or an artifact outside a temporary directory isn't seen.** After an
-    `actions/cache`, `actions/cache/restore` or `actions/download-artifact` step into a temporary directory, a later
-    word naming a path under it makes the job always run (`strict/restored.rs`). A restore anywhere else (`~/d`,
-    `~/.cache/d`, `/opt/d`), by another action (a fork of `actions/cache`, a third-party cache), or on CircleCI
-    (`restore_cache`, `attach_workspace`), isn't noted. Without a restore, a script a wrapper or interpreter cigen
-    doesn't list runs from a temporary directory (`sudo /tmp/d/x`, `bash -o pipefail /tmp/d/x`, `deno run /tmp/d/x`)
-    is refused only when an earlier step of the job wrote it (carried names). So a script there that a cache or
-    artifact filled in a way cigen doesn't note, and that a later step runs, can hold a project file whose edits
-    don't move the hash.
+58. Resolved: a script restored from a cache or an artifact outside a temporary directory wasn't seen, so an edit to
+    the project files that filled it never moved the hash. A restore anywhere outside the project is now noted as one
+    into `/tmp` is (`strict/restored.rs`): `~/.cache/d` and `/opt/d` count, each line of a `path:` list counts, and a
+    glob counts from the folder before its first wildcard. Each hosted runner's home reads as `~`. A later
+    word naming a path under one makes the job always run. A step cigen doesn't model may write anywhere outside the
+    project (`steps/foreign.rs`). That's an action off a short list (`actions/checkout`, `actions/setup-*`,
+    `actions/upload-artifact`, `actions/cache` with its save and restore, `actions/download-artifact`, and the setup
+    actions the modules use), a local action that isn't composite, or a restore whose `path:` holds a variable, an
+    expression or a glob from the root. On CircleCI it's `restore_cache` and an orb's command. After
+    one, a command that names a path outside the project makes the job always run. That's its program past any
+    wrapper (`sudo /opt/d/x`), or any word it's given, an option's value included (`tsx /opt/d/x.ts`,
+    `node -r /opt/d/hook.js app.js`, `make -f ~/d/Makefile`). A few utilities that never run their operands are
+    exempt (`mkdir`, `cp`, `cat`, `ls` and the like, as in `sudo mkdir -p ~/.ssh`). Programs on `PATH` and in
+    `/usr/bin`, `/bin` and the `sbin` folders still skip, and so does a script in the project. A CircleCI `attach_workspace` holds what the jobs it needs persisted, whose hashes
+    are in its own, so it isn't noted. The cost: a job that caches `~/.local`, then names `~/.local/bin` in a command,
+    always runs. `tests/restored_anywhere.rs` covers each case, and fails on main.
 
 59. **Extractors other than tar, bsdtar, unzip and 7-Zip aren't checked for member paths.** `cpio -idm` (without
     `--no-absolute-filenames`), `jar -xPf`, `python3 -m tarfile -e` (Python before 3.14 extracts with no filter),

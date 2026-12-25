@@ -52,7 +52,8 @@ fn a_restore_into_temp_through_the_workspace_always_runs() {
                 let repo = repo(uses, path, read);
                 let warning = always_runs_warning(&repo);
                 // A read through a variable may be refused for the variable first.
-                let restored = "a path under a temporary directory a cache or an artifact restored";
+                let restored =
+                    "a path under a directory outside the project a cache or an artifact restored";
                 assert!(
                     warning
                         .as_deref()

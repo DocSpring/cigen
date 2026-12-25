@@ -24,7 +24,8 @@ fn repo(path: &str, read: &str) -> support::fixture_repo::FixtureRepo {
     repo
 }
 
-const RESTORED: &str = "a path under a temporary directory a cache or an artifact restored";
+const RESTORED: &str =
+    "a path under a directory outside the project a cache or an artifact restored";
 
 #[test]
 fn each_runners_temp_directory_is_runner_temp() {
@@ -57,7 +58,9 @@ fn each_runners_temp_directory_is_runner_temp() {
     }
 }
 
-/// The control: a directory named like one elsewhere is no temporary directory.
+/// The control: a directory named like one elsewhere is no temporary directory. A restore there
+/// is one outside the project, which a read of the runner's own temporary directory doesn't
+/// name.
 #[test]
 fn a_directory_named_like_one_elsewhere_isnt() {
     for path in [
@@ -65,7 +68,7 @@ fn a_directory_named_like_one_elsewhere_isnt() {
         "/__w/x/_temp/d",
         "E:/b/_temp/d",
     ] {
-        let read = format!("cat {path}/conf");
-        assert_eq!(always_runs_warning(&repo(path, &read)), None, "{path}");
+        let read = "cat /home/runner/work/_temp/d/conf";
+        assert_eq!(always_runs_warning(&repo(path, read)), None, "{path}");
     }
 }

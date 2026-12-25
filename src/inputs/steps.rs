@@ -41,6 +41,7 @@ mod conditional;
 mod docker;
 mod env_files;
 mod follow;
+mod foreign;
 mod github_script;
 mod hook_runners;
 mod job_env;
@@ -211,6 +212,8 @@ pub(super) struct Walk<'a> {
     /// Every run of the job is on a GitHub-hosted runner, a new machine: `/tmp` holds nothing an
     /// earlier job left, so a needed job's artifact downloaded there is only that job's (#605).
     hosted: bool,
+    /// The config generates for CircleCI, whose own steps and orbs `foreign` checks.
+    circleci: bool,
     /// How deep in a step's mappings the walk is: 0 between steps. Only a step's own mapping
     /// holds its `trust_inputs`.
     depth: usize,
@@ -287,6 +290,7 @@ impl<'a> Walk<'a> {
             outside_written: Default::default(),
             uploads: artifacts::Uploads::default(),
             hosted: false,
+            circleci: false,
             depth: 0,
             resolved_env: Vec::new(),
             compose: Default::default(),
@@ -330,6 +334,7 @@ impl<'a> Walk<'a> {
                 .find_map(|block| block.get("working_directory")?.as_str())
                 .unwrap_or("~/project");
             self.rules = Rules::new(Some(working_directory));
+            self.circleci = true;
         }
         let own_shell = (job.circleci.as_ref())
             .is_some_and(|block| block.get("shell").is_some() || block.get("executor").is_some());

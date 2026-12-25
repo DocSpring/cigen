@@ -1,20 +1,12 @@
-//! Paths under a temporary directory a cache or an artifact restored (`steps::restored`). Any
-//! word of a later command naming one, however it's spelled (`//tmp/d/x`, `/var/../tmp/d/x`,
-//! `-C/tmp/d`, `--file=/tmp/d/x`, `$RUNNER_TEMP`'s real path), makes the job always run: what's
-//! there came from files cigen can't name, so their edits must move the hash, and can't.
+//! Paths outside the project a cache or an artifact restored (`steps::restored`): a temporary
+//! directory, the home directory or anywhere else (`/opt/d`, STATUS 58). Any word of a later
+//! command naming one, however it's spelled (`//tmp/d/x`, `/var/../tmp/d/x`, `-C/tmp/d`,
+//! `--file=/tmp/d/x`, `$RUNNER_TEMP`'s real path, `/home/runner/d` for `~/d`), makes the job always
+//! run: what's there came from files cigen can't name, so their edits must move the hash, and
+//! can't.
 
 use super::Parser;
 use super::lex::{Redirect, Word};
-
-/// Where a temporary directory starts, as [`normalized`] spells it.
-const ROOTS: &[&str] = &[
-    "/tmp",
-    "/var/tmp",
-    "/private/tmp",
-    "/dev/shm",
-    "$RUNNER_TEMP",
-    "$TMPDIR",
-];
 
 /// Where each GitHub-hosted runner keeps `$RUNNER_TEMP` (#916): Linux, macOS, a job's container
 /// (where the runner mounts its work directory) and Windows after its drive letter
@@ -79,7 +71,28 @@ pub(super) fn normalized(text: &str) -> String {
         .or_else(|| windows.and_then(|path| path.strip_prefix(WINDOWS_TEMP)));
     match found {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("$RUNNER_TEMP{rest}"),
-        _ => path,
+        _ => home(path),
+    }
+}
+
+/// The home directory of each GitHub-hosted runner, and of a job's container: a path under one
+/// reads from `~`, as a restore into `~/.cache/d` and a word naming `/home/runner/.cache/d/x` are
+/// the same place. The workspace and the runner's temporary directory under
+/// `/home/runner/work` stay as they are.
+const HOMES: &[&str] = &["/home/runner", "/Users/runner", "/github/home"];
+
+/// `path` from `~` when it's under one of the [`HOMES`].
+fn home(path: String) -> String {
+    if under(&path, "/home/runner/work") {
+        return path;
+    }
+    let found = HOMES.iter().find_map(|home| {
+        path.strip_prefix(home)
+            .filter(|rest| rest.is_empty() || rest.starts_with('/'))
+    });
+    match found {
+        Some(rest) => format!("~{rest}"),
+        None => path,
     }
 }
 
@@ -90,13 +103,26 @@ fn drive(text: &str) -> Option<char> {
     (chars.next() == Some(':') && matches!(chars.next(), Some('/' | '\\'))).then_some(letter)
 }
 
-/// The directory a line of a restore's `path:` fills, if it's in a temporary directory: the
-/// path up to its first component with a glob (`/tmp/d/*.log` fills `/tmp/d`). `None` for an
-/// exclusion (`!…`) or a path elsewhere.
-pub(in crate::inputs) fn restored_prefix(line: &str) -> Option<String> {
+/// What a line of a restore's `path:` (or a CircleCI `attach_workspace`'s `at:`) fills.
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::inputs) enum Restore {
+    /// A directory outside the project, as [`normalized`] spells it: the path up to its first
+    /// component with a glob (`/tmp/d/*.log` fills `/tmp/d`, `~/.cache/tools` itself).
+    Outside(String),
+    /// Nothing outside the project: an exclusion (`!…`), an empty line, or a path in the
+    /// workspace, which a cache's key is the user's to build from what the job reads.
+    Inside,
+    /// A place cigen can't name: a variable other than `$RUNNER_TEMP` and `$TMPDIR`,
+    /// an expression other than `runner.temp` and `github.workspace`, or a glob with no folder
+    /// before it (`/**/bin`). It may be anywhere (STATUS 58).
+    Unknown,
+}
+
+/// What `line`, a line of a restore's `path:`, fills ([`Restore`]).
+pub(in crate::inputs) fn restored_prefix(line: &str) -> Restore {
     let line = line.trim();
     if line.is_empty() || line.starts_with('!') {
-        return None;
+        return Restore::Inside;
     }
     let path = normalized(&from_workspace(line));
     let plain: Vec<&str> = path
@@ -104,10 +130,20 @@ pub(in crate::inputs) fn restored_prefix(line: &str) -> Option<String> {
         .take_while(|part| !part.contains(['*', '?', '[', '{']))
         .collect();
     let prefix = plain.join("/");
-    ROOTS
+    if under(&prefix, WORKSPACE) {
+        return Restore::Inside;
+    }
+    let root = ["$RUNNER_TEMP", "$TMPDIR"]
         .iter()
-        .any(|root| under(&prefix, root))
-        .then_some(prefix)
+        .find_map(|root| prefix.strip_prefix(root))
+        .unwrap_or(&prefix);
+    let named = !root.contains('$') && !matches!(prefix.as_str(), "" | "/");
+    // A path from a drive (`D:/a`) or `~` is as good as one from the root.
+    if named && (prefix.starts_with(['/', '$', '~']) || drive(&prefix).is_some()) {
+        Restore::Outside(prefix)
+    } else {
+        Restore::Unknown
+    }
 }
 
 /// Where a GitHub-hosted runner checks the project out: two levels under the `work` directory
@@ -127,6 +163,13 @@ fn from_workspace(line: &str) -> String {
             .collect();
         if start == 0 && inside == "github.workspace" {
             return format!("{WORKSPACE}{}", &unquoted[end + 2..]);
+        }
+    }
+    for variable in ["$GITHUB_WORKSPACE", "${GITHUB_WORKSPACE}"] {
+        if let Some(rest) = unquoted.strip_prefix(variable)
+            && (rest.is_empty() || rest.starts_with('/'))
+        {
+            return format!("{WORKSPACE}{rest}");
         }
     }
     if unquoted.starts_with(['/', '$', '~']) || drive(unquoted).is_some() {

@@ -21,9 +21,9 @@ pub(super) use shell::{SEPARATORS, UNREADABLE, shell_tokens, unquote};
 pub(in crate::inputs) use strict::literal_words;
 pub(in crate::inputs) use strict::script_arguments;
 pub(super) use strict::{
-    Carried, EarlierStep, Left, Made, Placed, UNSECURE_COMMANDS, after_earlier_step, climbs_out,
-    download_outside, mentions_env_file, restored_prefix, script_writes_read, strict_moves_after,
-    wrapper_safe,
+    Carried, EarlierStep, Left, Made, Placed, Restore, UNSECURE_COMMANDS, after_earlier_step,
+    climbs_out, download_outside, mentions_env_file, restored_prefix, script_writes_read,
+    strict_moves_after, wrapper_safe,
 };
 pub(super) use strict::{
     Node, THROUGH_LINK, after_hooks, installs_packages, package_download, package_name,

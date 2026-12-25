@@ -28,8 +28,9 @@ fn a_restore_is_read_whatever_the_case_of_the_actions_name() {
         .write("src/lib.rs", "pub fn one() {}\n");
         let warning = always_runs_warning(&repo);
         assert!(
-            warning.as_deref().is_some_and(|warning| warning
-                .contains("a path under a temporary directory a cache or an artifact restored")),
+            warning.as_deref().is_some_and(|warning| warning.contains(
+                "a path under a directory outside the project a cache or an artifact restored"
+            )),
             "{uses}: the restore must be read, so the job always runs\n{warning:?}"
         );
     }
