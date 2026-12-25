@@ -88,6 +88,17 @@ fn a_data_file_a_text_only_names_isnt_followed() {
                 ("tools/b.sh", "sh tools/w.sh\n"),
             ],
         ),
+        // A code owners file, where GitHub reads it.
+        (
+            "python3 tools/a.py",
+            vec![
+                (
+                    "tools/a.py",
+                    "\"\"\"Owners are in .github/CODEOWNERS\"\"\"\nprint(1)\n",
+                ),
+                (".github/CODEOWNERS", "tools/w.sh @ci-team\n"),
+            ],
+        ),
         // A shell script's comment.
         (
             "sh tools/a.sh",

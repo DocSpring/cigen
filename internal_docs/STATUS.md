@@ -2891,7 +2891,7 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    `tests/env_file_views.rs`); a data file that another file's text only mentions is searched by its own text and
    not followed (#780: Markdown files, by extension; now every data file,
    `scan/data.rs`: an allowlist of extensions (prose, patches, tables, lock files, images, fonts), prose names
-   (`CHANGES`, `LICENSE`, `README`), and config extensions except `RUNS_COMMANDS`, with no `#!`, not git's mode 100755,
+   (`CHANGES`, `LICENSE`, `README`), `CODEOWNERS` at the root, `.github/` or `docs/`, and config extensions except `RUNS_COMMANDS`, with no `#!`, not git's mode 100755,
    not a link or in a submodule; every other file is a program; `tests/env_file_data_files.rs`) when every line naming
    it is a comment line (`reach::comment`: `#` or `//` after leading blanks); one named on any other line is
    followed (`tests/env_file_markdown.rs`). Since #793 that rule holds for shell and every other text, but in a
@@ -2949,7 +2949,9 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    a makefile value from `$(shell)`, `$(file <)` or `!=` a recipe or a command may run, or a computed
    name with one, `scan/make_shell.rs`, #992;
    a pipe into a shell or an interpreter, computed stdin for one, a non-literal `eval`, or a substitution or a variable
-   as a command or a script (Ruby, Python, JS and Perl: pipes and shell scripts only), `scan/computed_runs.rs`, #994;
+   as a command or a script (Ruby, Python, JS and Perl: pipes and shell scripts only), `scan/computed_runs.rs`, #994,
+   with backslash-continued lines joined first (`continues`: an odd run of trailing backslashes on a line with no `#`;
+   a makefile is joined after `$$` reads as `$`; heredoc bodies aren't joined);
    `$(MAKE) -C sub` is followed to `sub`'s makefile, `tests/env_file_followed_runs.rs`). Names match
    in any letter case, and a file name in another case leads to each case match (`Scan::case_matches`, the `lowered`
    map in `cache.rs`), except in a job whose every run is on a GitHub-hosted Linux runner or a CircleCI cloud Linux

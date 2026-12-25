@@ -264,3 +264,40 @@ fn literal_runs_and_plain_substitutions_arent() {
         assert!(!runs_computed("Makefile", line), "{line}");
     }
 }
+
+/// A backslash-newline joins lines as the shell joins them: a substitution on a continued line
+/// is an argument, and a command after the join still counts.
+#[test]
+fn continued_lines_read_as_one() {
+    for text in [
+        "python3 -m pytest \\\n  $(find tests -name migrations) \\\n  -m migrations\n",
+        "echo 'a \\\n$(cat x)'\n",
+        "echo 'a \\\nrm -rf x'\n",
+    ] {
+        assert!(!script(text), "{text}");
+    }
+    let make =
+        "t:\n\tpython3 -m pytest \\\n\t\t$$(find tests -name migrations) \\\n\t\t-m migrations\n";
+    assert!(!runs_computed("Makefile", make), "{make}");
+    for text in [
+        // An even run of backslashes ends the line: the next line is a command.
+        "echo a\\\\\n$(cat x)\n",
+        // A comment's backslash continues nothing.
+        "# see \\\n$(cat x)\n",
+        "echo a # see \\\n$(cat x)\n",
+        // Joined, a pipe into a shell still counts.
+        "cat x \\\n  | sh\n",
+        "echo \"a \\\n$(cat x | sh)\"\n",
+        // In single quotes the newline is the string's; the quote ends and a command follows.
+        "echo 'a \\\n' ; $(cat x)\n",
+        // A line still open at the end is read as it stands.
+        "echo a\n$(cat x) \\",
+        // A heredoc body an interpreter reads isn't joined.
+        "sh <<EOF\necho \\\n$(cat x)\nEOF\n",
+        "sh <<EOF\necho $(cat x) \\\nEOF\n",
+    ] {
+        assert!(script(text), "{text}");
+    }
+    let make = "t:\n\techo a\\\\\n\t$$(cat x)\n";
+    assert!(runs_computed("Makefile", make), "{make}");
+}
