@@ -183,7 +183,7 @@ Its hash step gets the value through its `env:`, never inside its script. When e
 (it reads only `github`, `vars` and `inputs`, and no job with an `environment` covers a runner reading `vars`), every
 hash step passes it, so the jobs that need it rerun too. A runner reading `needs`, `strategy` or `matrix` can be
 evaluated only in its own job. That job publishes the value as a job output, and every job that needs it, directly or
-through others, hashes it from there, so they rerun too (unreleased, on main). The planner runs before that job, so it
+through others, hashes it from there, so they rerun too. The planner runs before that job, so it
 leaves those jobs out, and `cigen explain` names the runner. To plan them, give the runner a `runner_platform` and have
 it read only `github`, `vars` or `inputs`.
 
