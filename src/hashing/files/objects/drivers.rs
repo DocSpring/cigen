@@ -56,6 +56,13 @@ pub(super) fn driven_files(top: &Path, commands: &[&str]) -> Result<String, Stri
     Ok(text)
 }
 
+/// Whether `word` is a long option that runs a command from another directory.
+fn changes_directory(word: &str) -> bool {
+    ["--git-dir", "--work-tree", "--directory", "--chdir"]
+        .iter()
+        .any(|option| word == *option || word.starts_with(&format!("{option}=")))
+}
+
 /// The digest of the tracked file `path` from `top`, read as data and not followed (Git LFS's
 /// `.lfsconfig`), or None when git doesn't track it.
 pub(super) fn data_file(top: &Path, path: &str) -> Result<Option<String>, String> {
@@ -89,7 +96,31 @@ fn words(text: &str, what: &str) -> Result<Vec<String>, String> {
                 "{what} holds `{c}`, which cigen doesn't read in a filter driver: `{line}`"
             ));
         }
-        let line_words: Vec<&str> = line.split_ascii_whitespace().collect();
+        let mut line_words: Vec<&str> = line.split_ascii_whitespace().collect();
+        // `env` sets variables (`env PATH=tools mytool`) and changes directory (`env -C`).
+        if line_words.contains(&"env") {
+            return Err(format!(
+                "{what} runs `env`, which can change what a command runs: `{line}`"
+            ));
+        }
+        // `exec mytool` and `command mytool` run `mytool`: read the words after them.
+        while line_words
+            .first()
+            .is_some_and(|word| matches!(*word, "exec" | "command"))
+        {
+            line_words.remove(0);
+        }
+        // An option that changes directory makes every later relative path name another file;
+        // an option holding a path (`--config=tools/c.yml`, `-ftools/c.yml`) names a file
+        // cigen would otherwise not see.
+        if let Some(word) = line_words.iter().find(|word| {
+            word.starts_with('-')
+                && (word.contains('/') || word.starts_with("-C") || changes_directory(word))
+        }) {
+            return Err(format!(
+                "{what} passes `{word}`, an option that names a path or changes directory: `{line}`"
+            ));
+        }
         // An assignment before the command (`PATH=tools mytool`, `GIT_DIR=x git`) changes what
         // it runs or reads; after it (`--opt=value`) it's an argument.
         if let Some(word) = line_words.first().filter(|word| word.contains('=')) {
@@ -192,6 +223,10 @@ mod tests {
         assert!(words("git-lfs smudge -- %f", "c").is_ok());
         assert!(words("#!/bin/sh\n\ncat\n", "c").is_ok());
         assert!(words("mytool --opt=value a=b", "c").is_ok());
+        assert_eq!(
+            words("exec command sh tools/x.sh", "c").unwrap(),
+            ["sh", "tools/x.sh"]
+        );
         for refused in [
             "sh $DIR/x.sh",
             "sh `x`",
@@ -214,6 +249,18 @@ mod tests {
             "cd tools",
             "pushd tools",
             "popd",
+            "mytool --config=tools/conf.yml",
+            "mytool -ftools/conf.yml",
+            "env PATH=tools mytool",
+            "exec env GIT_DIR=x git cat-file",
+            "exec PATH=tools mytool",
+            "command cd tools",
+            "git -C tools cat-file",
+            "make -Ctools",
+            "git --git-dir=x cat-file",
+            "git --work-tree x cat-file",
+            "tar --directory=x",
+            "mytool --chdir=x",
         ] {
             assert!(words(refused, "c").is_err(), "{refused}");
         }

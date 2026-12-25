@@ -3970,7 +3970,7 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     `smudge` ran in the repository, or `lfs.fetchinclude` and `lfs.fetchexclude`, never moved the hash. Now
     `hashing/files/objects/drivers.rs` reads the driver's `clean`, `smudge` and `process` commands and every tracked
     file they lead to with a strict grammar (each line blank, a comment, or plain words: no expansion, quote,
-    operator, redirection, glob, `cd`, `pushd`, `popd`, or assignment before the command). Each word naming a tracked
+    operator, redirection, glob, `cd`, `pushd`, `popd`, or assignment before the command; `env`, an option holding a `/`, `-C`, `--git-dir`, `--work-tree`, `--directory` or `--chdir`; `exec` and `command` are read through). Each word naming a tracked
     file from the top level is hashed by content and read the same way, up to 32 files. Text outside the grammar, a
     path git doesn't track, or more files make the files that filter covers hash as a value used once. A bare
     untracked word is a program. `lfs.fetchinclude`, `lfs.fetchexclude` and a tracked `.lfsconfig` go into the `lfs`
