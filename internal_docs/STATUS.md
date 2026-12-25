@@ -2889,9 +2889,10 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    alignments (`env_files/bytes.rs`), each reading searched and followed, a word looked up only when its last part is a
    part of a listed path (`cache::names`), and a non-UTF-8 file counts when named (`tests/env_file_bytes.rs`,
    `tests/env_file_views.rs`); a data file that another file's text only mentions is searched by its own text and
-   not followed (#780: Markdown files, by extension; now every file that isn't a program,
-   `scan/data.rs`: no script extension, no task runner's or package manager's file name, no `#!`, not git's mode 100755,
-   not a link or in a submodule; `tests/env_file_data_files.rs`) when every line naming
+   not followed (#780: Markdown files, by extension; now every data file,
+   `scan/data.rs`: an allowlist of extensions (prose, patches, tables, lock files, images, fonts), prose names
+   (`CHANGES`, `LICENSE`, `README`), and config extensions except `RUNS_COMMANDS`, with no `#!`, not git's mode 100755,
+   not a link or in a submodule; every other file is a program; `tests/env_file_data_files.rs`) when every line naming
    it is a comment line (`reach::comment`: `#` or `//` after leading blanks); one named on any other line is
    followed (`tests/env_file_markdown.rs`). Since #793 that rule holds for shell and every other text, but in a
    Python, Ruby, JavaScript or stylesheet file (`scan/mentions.rs::CODE`) only a line holding a word that may run the

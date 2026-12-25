@@ -76,6 +76,18 @@ fn a_data_file_a_text_only_names_isnt_followed() {
                 ("notes.txt", LEADS),
             ],
         ),
+        // A config file no tool runs commands from.
+        (
+            "python3 tools/a.py",
+            vec![
+                (
+                    "tools/a.py",
+                    "\"\"\"Reads config/settings.yaml\"\"\"\nprint(1)\n",
+                ),
+                ("config/settings.yaml", "hook: tools/b.sh\n"),
+                ("tools/b.sh", "sh tools/w.sh\n"),
+            ],
+        ),
         // A shell script's comment.
         (
             "sh tools/a.sh",
@@ -118,13 +130,13 @@ fn a_mentioned_data_file_that_names_one_still_counts() {
 #[test]
 fn programs_are_followed_from_a_mention() {
     let run = "sh tools/w.sh\n";
-    let mention = "\"\"\"See tools/run for more\"\"\"\nprint(1)\n";
-    // A `#!` line, without the executable bit.
+    let mention = "\"\"\"See tools/run.txt for more\"\"\"\nprint(1)\n";
+    // A `#!` line on a data-looking name, without the executable bit.
     assert!(follows(
         "python3 tools/a.py",
         &[
             ("tools/a.py", mention),
-            ("tools/run", &format!("#!/bin/sh\n{run}"))
+            ("tools/run.txt", &format!("#!/bin/sh\n{run}"))
         ]
     ));
     // A task runner's file.
@@ -151,7 +163,44 @@ fn programs_are_followed_from_a_mention() {
     ));
 }
 
-/// Git records the file as executable: a data-looking name may still be run.
+/// Data is a list: a script type, or a config file that runs commands, is followed from a
+/// mention whatever its name.
+#[test]
+fn script_types_and_configs_that_run_commands_are_followed() {
+    let leads = "sh tools/w.sh\n";
+    let mention = |file: &str| format!("\"\"\"See {file} for more\"\"\"\nprint(1)\n");
+    let hook = "repos:\n  - repo: local\n    hooks:\n      - id: env\n        name: env\n        entry: tools/b.sh\n        language: system\n";
+    let rows: Vec<(String, Vec<(&str, &str)>)> = vec![
+        (
+            mention(".pre-commit-config.yaml"),
+            vec![(".pre-commit-config.yaml", hook), ("tools/b.sh", leads)],
+        ),
+        (mention("tools/run.bat"), vec![("tools/run.bat", leads)]),
+        (mention("tools/run.zsh"), vec![("tools/run.zsh", leads)]),
+        (mention("tools/run.qq"), vec![("tools/run.qq", leads)]),
+        (
+            mention("lefthook.yml"),
+            vec![
+                (
+                    "lefthook.yml",
+                    "pre-commit:\n  commands:\n    env:\n      run: tools/b.sh\n",
+                ),
+                ("tools/b.sh", leads),
+            ],
+        ),
+    ];
+    let wrong: Vec<_> = (rows.iter())
+        .filter(|(text, files)| {
+            let mut all = files.clone();
+            all.push(("tools/a.py", text.as_str()));
+            !follows("python3 tools/a.py", &all)
+        })
+        .map(|(_, files)| files[0].0)
+        .collect();
+    assert!(wrong.is_empty(), "not followed: {wrong:?}");
+}
+
+/// Git records the file as executable: a data-looking name (`.txt`) may still be run.
 #[test]
 fn an_executable_file_is_a_program() {
     let repo = repo(
@@ -159,15 +208,15 @@ fn an_executable_file_is_a_program() {
         &[
             (
                 "tools/a.py",
-                "\"\"\"See tools/run for more\"\"\"\nprint(1)\n",
+                "\"\"\"See tools/run.txt for more\"\"\"\nprint(1)\n",
             ),
-            ("tools/run", "sh tools/w.sh\n"),
+            ("tools/run.txt", "sh tools/w.sh\n"),
         ],
     );
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let path = repo.path().join("tools/run");
+        let path = repo.path().join("tools/run.txt");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     assert!(reached(repo));

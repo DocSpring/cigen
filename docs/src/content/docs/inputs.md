@@ -788,11 +788,14 @@ __dir__)`). cigen follows the script either one names. A
   installer's shell header) counts, and literal moves count. A documentation file a script reaches (a `CHANGELOG.md` it
   reads) is read whole, prose included, like any other file: prose that names `$GITHUB_PATH` counts as a write.
   But a data file that another file names only on comment lines (a line that starts with `#` or `//`) isn't followed
-  onward: its own text is searched, and the files it names aren't, since data isn't run. A data file is any file that
-  isn't a program (unreleased, on main). Before, only Markdown files were. A program has a script's extension (`.sh`,
-  `.py`, `.rb`, `.js`, `.ts`, `.pl`, `.php`, `.lua`, `.ps1` and the like), starts with `#!`, is recorded by git as
-  executable, or is a task runner's file (`Makefile`, `package.json`, `justfile`, `Rakefile`, a package manager's
-  settings). `CHANGES`, a `.patch`, a `.yaml` or a `.md` file is data. One named on any other line, or by the step
+  onward: its own text is searched, and the files it names aren't, since data isn't run. Data files are a list
+  (unreleased, on main). Before, only Markdown files counted. Data is prose, a patch, a table, a lock file, an image or
+  a font (`.md`, `.txt`, `.rst`, `.patch`, `.diff`, `.csv`, `.lock`, `.svg`), a project's prose file (`CHANGES`,
+  `LICENSE`, `README`, `NOTICE`), or a `.json`, `.yaml`, `.toml`, `.ini` or `.cfg` config that no tool runs commands
+  from. Configs that run commands are programs: `package.json`, `pnpm-workspace.yaml`, `.pre-commit-config.yaml`,
+  `lefthook.yml`, `pyproject.toml`, `tox.ini`, `setup.cfg`, `mise.toml`, `deno.json`, `composer.json`, nx's
+  `project.json`, `action.yml` and compose files, among others. Every other file is a program, and so is a data file
+  that starts with `#!` or that git records as executable. One named on any other line, or by the step
   itself, is followed like any other file. In a Python, Ruby, JavaScript, TypeScript or stylesheet file, a data file is
   followed only from a line that also holds a program that may run it
   (`sh`, `bash`, `source`, `.`, `python`, `ruby`, `node`, `eval`, `runme` and the like), so a docstring or a string that
