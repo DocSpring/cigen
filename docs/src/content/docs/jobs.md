@@ -174,9 +174,15 @@ GitHub `environment` sees that environment's variables in `vars`, in place of th
 evaluate such a runner with other values than the runner was picked with, or than the other jobs. `cigen generate`
 refuses a stated runner that reads `vars` when any job whose hash covers it (the job itself, or one that needs it,
 directly or through others) has an `environment`, in either skip mode: give it a literal `runs-on`, have it read only
-`github` or `inputs`, or move the `environment` off. A runner the planner can't evaluate is hashed as unresolved, so a
-new value on the same OS and architecture doesn't rerun its job. Its pass is kept per OS and architecture (`runner.os`
-and `runner.arch` in its skip key), so a move to another architecture runs it.
+`github` or `inputs`, or move the `environment` off. Its pass is kept per OS and architecture (`runner.os` and
+`runner.arch` in its skip key), so a move to another architecture runs it.
+
+A job that checks its own pass hashes what its expression runner resolved to as well, with or without
+`runner_platform` (unreleased, on main). So a variable that moves it from `ubuntu-22.04` to `ubuntu-24.04` reruns it.
+Its hash step gets the value through its `env:`, never inside its script. When every job can evaluate the runner alike
+(it reads only `github`, `vars` and `inputs`, and no job with an `environment` covers a runner reading `vars`), every
+hash step passes it, so the jobs that need it rerun too. A runner reading `needs`, `strategy` or `matrix` is evaluated
+only in its own job's hash step: the job reruns, but the jobs that need it don't.
 
 Under the planner a pass is kept per label, not per machine, since the plan looks it up before a runner picks the job
 up. So the planner plans a job only when its runner fixes an architecture. These do: a label that

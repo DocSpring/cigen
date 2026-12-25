@@ -16,19 +16,50 @@ impl RunsOn {
     /// The jobs in `jobs` that state a platform and whose runner the planner can evaluate, by
     /// config id, or for an instance of a cigen `matrix:` job by the name it's generated as: each
     /// instance's `runs-on` has its own entry's values filled in, so each has its own value.
+    ///
+    /// A job whose runner is an expression and that states no platform is among them too, when
+    /// every job can evaluate it alike (STATUS known problem 46): it reads only `github`, `vars`
+    /// and `inputs`, and no `vars` beside a job with an `environment` that covers it. So a move
+    /// to another label reruns it and the jobs that need it. Any other such job passes its value
+    /// to its own hash step alone ([`RunsOn::with_own`]).
     pub(crate) fn of(jobs: &[JobDefinition]) -> Self {
         let mut values: Vec<(String, String)> = jobs
             .iter()
             .filter_map(|job| {
-                let value = cigen::planning::runs_on_value(job)?.ok()?;
-                let key = if job.matrix_entry.is_empty() {
-                    &job.config_id
-                } else {
-                    &job.id
+                let value = match cigen::planning::runs_on_value(job) {
+                    Some(value) => value.ok()?,
+                    None => {
+                        let (shared, _) = cigen::planning::expression_runner_values(job)?;
+                        let separate = cigen::planning::runner_reads_vars(job)
+                            && environment_covers(job, jobs);
+                        shared.ok().filter(|_| !separate)?
+                    }
                 };
-                Some((key.clone(), value))
+                Some((key(job).to_string(), value))
             })
             .collect();
+        values.sort();
+        Self(values)
+    }
+
+    /// These values, and `job`'s own if its runner is an expression that isn't among them (one
+    /// it states no platform for, or one reading `needs`, `strategy` or `matrix`): evaluated in its own hash step, where `needs`, `strategy`,
+    /// `matrix` and its `environment`'s `vars` are what the runner saw. A runner reading
+    /// anything else, which GitHub doesn't give a `runs-on`, gets a value used once
+    /// (`github.run_id` and `github.run_attempt`), so the job runs (fails closed).
+    pub(crate) fn with_own(&self, job: &JobDefinition) -> Self {
+        let key = key(job);
+        let Some((_, own)) = cigen::planning::expression_runner_values(job) else {
+            return self.clone();
+        };
+        if self.0.iter().any(|(id, _)| id == key) {
+            return self.clone();
+        }
+        let value = own.unwrap_or_else(|_| {
+            "unevaluable runs-on, run ${{ github.run_id }}-${{ github.run_attempt }}".to_string()
+        });
+        let mut values = self.0.clone();
+        values.push((key.to_string(), value));
         values.sort();
         Self(values)
     }
@@ -43,6 +74,16 @@ impl RunsOn {
     }
 }
 
+/// The id `cigen hash --runs-on` names `job` by: its config id, or for an instance of a cigen
+/// `matrix:` job the name it's generated as, since each instance has its own runner.
+fn key(job: &JobDefinition) -> &str {
+    if job.matrix_entry.is_empty() {
+        &job.config_id
+    } else {
+        &job.id
+    }
+}
+
 /// Why the workflow can't be generated, if a job with a GitHub `environment` has a hash that
 /// covers a stated runner reading `vars` (its own, or that of a job it needs, directly or through
 /// others). A job naming an environment sees the environment's variables in `vars`, in place of
@@ -54,20 +95,7 @@ pub(crate) fn environment_error(jobs: &[JobDefinition]) -> Option<String> {
         .iter()
         .filter(|job| cigen::planning::stated_runner_reads_vars(job))
     {
-        // The stated job, then every job that needs it, directly or through others.
-        let mut covering = vec![stated];
-        let mut index = 0;
-        while index < covering.len() {
-            let id = covering[index].id.as_str();
-            for job in jobs {
-                if job.needs.iter().any(|need| need == id)
-                    && !covering.iter().any(|seen| seen.id == job.id)
-                {
-                    covering.push(job);
-                }
-            }
-            index += 1;
-        }
+        let covering = covering(stated, jobs);
         if let Some(job) = covering
             .iter()
             .find(|job| job.extra.contains_key("environment"))
@@ -84,6 +112,32 @@ pub(crate) fn environment_error(jobs: &[JobDefinition]) -> Option<String> {
         }
     }
     None
+}
+
+/// `job`, then every job in `jobs` that needs it, directly or through others: the jobs whose
+/// hash covers its runner.
+fn covering<'a>(job: &'a JobDefinition, jobs: &'a [JobDefinition]) -> Vec<&'a JobDefinition> {
+    let mut covering = vec![job];
+    let mut index = 0;
+    while index < covering.len() {
+        let id = covering[index].id.as_str();
+        for other in jobs {
+            if other.needs.iter().any(|need| need == id)
+                && !covering.iter().any(|seen| seen.id == other.id)
+            {
+                covering.push(other);
+            }
+        }
+        index += 1;
+    }
+    covering
+}
+
+/// Whether some job whose hash covers `job`'s runner names a GitHub `environment`.
+fn environment_covers(job: &JobDefinition, jobs: &[JobDefinition]) -> bool {
+    covering(job, jobs)
+        .iter()
+        .any(|job| job.extra.contains_key("environment"))
 }
 
 /// For a job that states `runner_platform`, a first step that fails the job when GitHub runs it
@@ -121,3 +175,7 @@ pub(crate) fn platform_check_step(job: &JobDefinition) -> Option<Mapping> {
     );
     Some(step)
 }
+
+#[cfg(test)]
+#[path = "runs_on_tests.rs"]
+mod tests;

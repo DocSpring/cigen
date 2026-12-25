@@ -3871,17 +3871,22 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     compiles in (the modules' `SKILL.md`, the CircleCI provider's `shallow_checkout.yml`), `install.sh`, the scripts and
     fixtures the tests read, or the generated workflows mockci loads. `tests/own_ci_inputs.rs` changes one file from
     each input group in a copy of the repository and checks the job's hash changes.
-46. Partly resolved (issue #258): a runner cigen hashes as unresolved (an expression runner with no `runner_platform`,
-    or a stated one reading GitHub's `matrix`, `needs` or `env`) that moved from x64 to arm64 on the same OS found the
-    old pass and skipped, as the in-job skip key named only the OS. The key is now
-    `job-skip-<runner.os>-<runner.arch>-<job>-<hash>`, so it runs (`tests/runner_arch_key.rs`). A planned job's move
-    from one label to another (`ubuntu-24.04` to `ubuntu-24.04-arm`) already ran: the planner plans an expression
-    runner only when it states `runner_platform` and reads `github`, `vars` or `inputs`, and hashes the label it
-    resolved to. Its platform check only catches a move off the stated platform, and one without an architecture
-    (`linux`) allows both. A workflow `runs_on` that is an expression is the runner of each job that takes it, and is
-    hashed the same way (`tests/workflow_default_runner.rs`). What remains: moving such a runner to another label on the
-    same OS and architecture (`ubuntu-latest` to `ubuntu-24.04`) doesn't rerun the job, and a label that two
-    architectures serve is 49.
+46. Resolved (issues #258, #1015): a runner cigen hashes as unresolved (an expression runner with no
+    `runner_platform`, or a stated one reading GitHub's `matrix`, `needs` or `strategy`) found the old pass and
+    skipped when it moved. A move from x64 to arm64 on the same OS runs since the in-job skip key became
+    `job-skip-<runner.os>-<runner.arch>-<job>-<hash>` (#258, `tests/runner_arch_key.rs`). A move to another label
+    on the same OS and architecture (`ubuntu-22.04` to `ubuntu-24.04`) runs since #1015: a job's hash step passes
+    what its expression runner resolved to (`--runs-on`, from `CIGEN_RUNS_ON_<n>: ${{ toJSON(<expr>) }}` in its
+    `env:`, never in `run:`), and the hasher mixes any value it's given (`hashing/runs_on.rs`). An unstated runner
+    every job can evaluate alike (only `github`, `vars`, `inputs`, and no `environment` covering a `vars` reader)
+    goes to every hash step (`RunsOn::of`), so the jobs that need it rerun too. Any other one goes to its own
+    job's step alone (`RunsOn::with_own`, `schema::runs_on_value_in_job`); one reading what GitHub doesn't give a
+    `runs-on` gets a value used once, so it runs. What remains: a job that needs a runner reading `needs`,
+    `strategy` or `matrix` doesn't rerun when that runner moves. A planned job's move from one label to another
+    already ran: the planner plans an expression runner only when it states `runner_platform` and reads `github`,
+    `vars` or `inputs`, and hashes the label it resolved to. A label that two architectures serve is 49. Tests:
+    `tests/in_job_runner_moves.rs` (a quote and a newline in the value, `env:` only, an environment's runner,
+    a dependent), `runs_on_tests.rs`.
 47. Resolved (PR #424): on CircleCI the generated steps wrote their state under `${TMPDIR:-/tmp}` while the cache,
     workspace and `checksum` paths read the literal `/tmp`, so a job whose `TMPDIR` was elsewhere (a macOS executor)
     failed at the gate's `persist_to_workspace`. The steps now write to `${MOCKCI_TMP:-/tmp}` (#422).

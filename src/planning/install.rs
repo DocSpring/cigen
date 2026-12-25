@@ -142,6 +142,34 @@ pub fn runs_on_value(job: &JobDefinition) -> Option<Result<String, String>> {
     Some(schema::runs_on_value(runs_on.as_ref(), &job.image))
 }
 
+/// For a job whose runner is an expression (STATUS known problem 46): what another job's hash
+/// step can pass for it (`schema::runs_on_value`, `Err` when it reads `needs`, `matrix` or
+/// `strategy`), and what its own hash step can pass (`schema::runs_on_value_in_job`). `None`
+/// for a runner with no expression.
+pub fn expression_runner_values(
+    job: &JobDefinition,
+) -> Option<(Result<String, String>, Result<String, String>)> {
+    let runs_on = runs_on(job);
+    let mut texts = String::new();
+    match &runs_on {
+        Some(value) => texts.push_str(&serde_yaml::to_string(value).unwrap_or_default()),
+        None => texts.push_str(&job.image),
+    }
+    if !texts.contains("${{") {
+        return None;
+    }
+    Some((
+        schema::runs_on_value(runs_on.as_ref(), &job.image),
+        schema::runs_on_value_in_job(runs_on.as_ref(), &job.image),
+    ))
+}
+
+/// Whether `job` reads `vars` in its runner (stated or not).
+pub fn runner_reads_vars(job: &JobDefinition) -> bool {
+    let runs_on = runs_on(job);
+    schema::runner_reads_vars(runs_on.as_ref(), &job.image)
+}
+
 /// Whether `job` states `runner_platform` and its runner reads `vars`, which a job with a GitHub
 /// `environment` sees differently from the planner.
 pub fn stated_runner_reads_vars(job: &JobDefinition) -> bool {

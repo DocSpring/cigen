@@ -108,7 +108,7 @@ pub(crate) fn render_job(
             planning,
             scripts,
             matrix: &matrix,
-            runs_on: resolved_runners,
+            runs_on: &resolved_runners.with_own(job),
             planned_matrix,
             actions,
         };

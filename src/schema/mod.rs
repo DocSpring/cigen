@@ -65,7 +65,7 @@ pub use runner_os::{
     RunnerOs, labels as runner_labels, runner_arch_fixed, runner_oses, runner_platforms,
 };
 pub use runner_speedups::{ResolvedSpeedups, RunnerSpeedups, RunnerSpeedupsSetting, is_tmpfs_size};
-pub use runs_on_value::{runner_reads_vars, runs_on_value};
+pub use runs_on_value::{runner_reads_vars, runs_on_value, runs_on_value_in_job};
 pub use step::{
     Artifact, RestoreCacheDefinition, RunCommand, RunStep, RunStepOptions, SaveCacheDefinition,
     Step, UsesStep,
