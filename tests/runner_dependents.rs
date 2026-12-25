@@ -144,10 +144,16 @@ fn forwarded_values_reach_the_hash_step_through_env_only() {
             }
         }
         assert!(forwarded > 0, "{job}: {text}");
-        let output = workflow["jobs"][job]["outputs"]["cigen_runs_on_0"].as_str();
-        assert!(
-            output.is_some_and(|o| o.contains("outputs.cigen_runs_on_0")),
-            "{job}: {text}"
-        );
     }
+    // `test` publishes it again for `report`; nothing after `report` hashes, so it publishes
+    // nothing.
+    let output = workflow["jobs"]["test"]["outputs"]["cigen_runs_on_0"].as_str();
+    assert!(
+        output.is_some_and(|o| o.contains("outputs.cigen_runs_on_0")),
+        "{text}"
+    );
+    assert!(
+        workflow["jobs"]["report"]["outputs"]["cigen_runs_on_0"].is_null(),
+        "{text}"
+    );
 }

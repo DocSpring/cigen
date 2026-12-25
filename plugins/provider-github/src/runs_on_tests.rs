@@ -128,8 +128,9 @@ fn a_separate_runner_is_forwarded_to_the_jobs_that_need_it() {
     );
 }
 
-/// Each job publishes the separate runners it covers: its own value, or what its direct needs
-/// publish; a GitHub matrix publishes a value used once.
+/// Each job that a job hashing in its own run needs publishes the separate runners it covers:
+/// its own value, or what its direct needs publish; a GitHub matrix publishes a value used once.
+/// Where nothing after it hashes (a release workflow), it publishes nothing.
 #[test]
 fn jobs_publish_the_runner_values_they_carry() {
     let outputs = |job: &JobDefinition, jobs: &[JobDefinition]| {
@@ -140,25 +141,47 @@ fn jobs_publish_the_runner_values_they_carry() {
     let lane = job("lane", "${{ matrix.os }}", &[]);
     let mut test = job("test", "ubuntu-latest", &[]);
     test.needs = vec!["lane".into()];
-    let plain = job("plain", "ubuntu-latest", &[]);
-    let jobs = vec![lane, test, plain];
+    test.skip_flow = true;
+    let mut report = job("report", "ubuntu-latest", &[]);
+    report.needs = vec!["test".into()];
+    report.skip_flow = true;
+    let jobs = vec![lane, test, report];
+    let published = outputs(&jobs[0], &jobs);
     assert!(
-        outputs(&jobs[0], &jobs).contains("cigen_runs_on_0: ${{ toJSON(matrix.os) }}"),
-        "{}",
-        outputs(&jobs[0], &jobs)
+        published.contains("cigen_runs_on_0: ${{ toJSON(matrix.os) }}"),
+        "{published}"
     );
+    let published = outputs(&jobs[1], &jobs);
     assert!(
-        outputs(&jobs[1], &jobs)
-            .contains("cigen_runs_on_0: ${{ needs.lane.outputs.cigen_runs_on_0 }}"),
-        "{}",
-        outputs(&jobs[1], &jobs)
+        published.contains("cigen_runs_on_0: ${{ needs.lane.outputs.cigen_runs_on_0 }}"),
+        "{published}"
     );
-    assert_eq!(outputs(&jobs[2], &jobs), "{}\n");
+    assert_eq!(
+        outputs(&jobs[2], &jobs),
+        "{}\n",
+        "nothing after `report` hashes"
+    );
+
+    let unread: Vec<JobDefinition> = jobs
+        .iter()
+        .cloned()
+        .map(|mut job| {
+            job.skip_flow = false;
+            job
+        })
+        .collect();
+    for job in &unread {
+        assert_eq!(outputs(job, &unread), "{}\n", "{}: nothing hashes", job.id);
+    }
+
     let matrix = job(
         "lane",
         "${{ matrix.os }}",
         &[("strategy", "matrix:\n  os: [a, b]")],
     );
-    let published = outputs(&matrix, std::slice::from_ref(&matrix));
+    let mut after = job("after", "ubuntu-latest", &[]);
+    after.needs = vec!["lane".into()];
+    after.skip_flow = true;
+    let published = outputs(&matrix, &[matrix.clone(), after]);
     assert!(published.contains("github.run_id"), "{published}");
 }

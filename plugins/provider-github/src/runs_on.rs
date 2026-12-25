@@ -78,6 +78,15 @@ pub(crate) fn add_runner_outputs(
     jobs: &[JobDefinition],
     job_map: &mut Mapping,
 ) -> anyhow::Result<()> {
+    // Only a job that a job hashing in its own run needs, directly or through others, carries a
+    // value: in a workflow nothing hashes in (a release), the outputs would only be noise.
+    let read_later = runners::covering(job, jobs)
+        .iter()
+        .skip(1)
+        .any(|later| later.skip_flow);
+    if !read_later {
+        return Ok(());
+    }
     let mut published = Vec::new();
     if runners::separate_runner_value(job, jobs).is_some() {
         let index = runners::separate_runners(jobs)
