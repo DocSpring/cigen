@@ -741,9 +741,11 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   that writes one, `sh tools/setup_path.sh`), or that isn't text, makes cigen refuse the step that names it if a
   later step runs a command. Write such lines in the step instead, or make each of them a line the step could write
   itself: a script the step names, runs or sources is read when every line of it that mentions
-  one of the names is read alone as a step's own write, as in `echo "S3_DIR=$HOME/s3" >> "$GITHUB_ENV"`. Two more
-  shapes read too, in a script and in a step: a guard, `if [ -n "${GITHUB_ENV:-}" ]; then`, and a brace group of such
-  lines with one redirect, `{ echo A=1; echo B=2; } >> "$GITHUB_ENV"`. A script that defines an alias or a function
+  one of the names is read alone as a step's own write, as in `echo "S3_DIR=$HOME/s3" >> "$GITHUB_ENV"`. Three more
+  shapes read too, in a script and in a step: a guard, `if [ -n "${GITHUB_ENV:-}" ]; then`, a check that the
+  variable is set, `: "${GITHUB_ENV:?}"` (unreleased, on main), and a brace group of such lines with one redirect,
+  `{ echo A=1; echo B=2; } >> "$GITHUB_ENV"`. The check may carry a literal message (`${GITHUB_ENV:?not on CI}`) but
+  no `$`, backtick, quote or backslash. A script that defines an alias or a function
   named `echo`, turns off a builtin, holds a heredoc, continues such a line onto the next, uses an indirect expansion (`${!v}`), or names `RUNNER_TEMP` or `_runner_file_commands` is searched as before. So
   is any file the script leads to. A file the step only reads isn't searched: one
   named only as an argument of `cat`, `cp`, `grep`, `head`, `tail`, `wc`, `diff` or `cmp`, in a pipeline of those
@@ -1591,6 +1593,17 @@ workflows:
               done
             trust_inputs: links gems from the image; writes no project file the specs run
           - run: bin/rspec
+```
+
+A step cigen could clear only by reading prose as prose needs trust too. In a Python, Ruby, JavaScript or TypeScript
+file, a line that names a runner counts as running it, and only a line that starts with `#` or `//` is a comment. So
+`make` in a docstring or a `/* */` comment leads the search for `$GITHUB_ENV` writes to the `Makefile`, and if the
+`Makefile` leads to one, cigen refuses the step. When the script never runs `make`, say so and list what it reads:
+
+```yaml
+# fragment
+- run: python3 tools/bootstrap.py
+  trust_inputs: bootstrap.py names make only in its docstring; it reads only files under tools/
 ```
 
 **A step that fetches code or data at its latest version has no honest reason.** A `git clone` of another repository,

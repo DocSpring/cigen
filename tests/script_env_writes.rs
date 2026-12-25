@@ -50,6 +50,32 @@ const S3: &str = "#!/bin/sh\nset -eu\nport=9000\nstart-server \"$port\"\n\
                   if [ -n \"${GITHUB_ENV:-}\" ]; then\n  \
                   { echo \"S3_REGION=us-east-1\"; echo \"S3_DIR=$HOME/s3\"; } >>\"$GITHUB_ENV\"\nfi\n";
 
+/// A check that the variable is set, then a write inside a wait loop, run by name (sourced, the
+/// step grammar reads the whole script, and the loop isn't a step it reads).
+const WAITS: &str = "#!/bin/sh\nset -eu\n\n: \"${GITHUB_ENV:?}\"\n\nmkdir -p /tmp/sock\n\
+                     for _ in $(seq 1 60); do\n  \
+                     if [ -S \"/tmp/sock/.s.5432\" ] &&\n    pg_isready --quiet; then\n    \
+                     echo \"DB_SOCKET=/tmp/sock\" >>\"$GITHUB_ENV\"\n    exit 0\n  fi\n  sleep 1\ndone\n\
+                     exit 1\n";
+
+#[test]
+fn a_check_that_the_variable_is_set_reads_as_nothing() {
+    let repo = repo(RUNS[0], WAITS);
+    if let Err(error) = repo.try_generate() {
+        panic!("{error}");
+    }
+    assert!(moves(&repo, "tools/run.sh"));
+    assert!(moves(&repo, "tools/s3.sh"));
+    // A value other than a literal message may run a command.
+    let computed = WAITS.replace(":?}", ":?$(sh tools/other.sh)}");
+    assert!(repo_refused(&computed), "{computed}");
+}
+
+/// Whether the job is refused with `tools/s3.sh` holding `script`, run by name.
+fn repo_refused(script: &str) -> bool {
+    repo(RUNS[0], script).try_generate().is_err()
+}
+
 #[test]
 fn a_script_whose_writes_a_step_could_make_is_read() {
     for first in RUNS {
