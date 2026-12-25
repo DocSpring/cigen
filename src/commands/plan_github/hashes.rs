@@ -91,7 +91,11 @@ pub(super) fn hashes(
     }
     let runs_on = cigen::hashing::PipelineValues::default().with_runs_on(runs_on)?;
     let hashes: Vec<Option<Result<cigen::hashing::JobHash>>> = match job_hashes(
-        base_dir, config, &requests, &runs_on,
+        base_dir,
+        config,
+        &requests,
+        &runs_on,
+        crate::commands::hash::Runs::Elsewhere,
     ) {
         Ok(hashes) if hashes.len() == jobs.len() => hashes.into_iter().map(Some).collect(),
         Ok(hashes) => bail!(
@@ -109,6 +113,15 @@ pub(super) fn hashes(
     let mut outputs = Vec::new();
     for ((name, id, ..), hash) in jobs.into_iter().zip(hashes) {
         let hash = match hash {
+            Some(Ok(job_hash))
+                if cigen::hashing::reads_untracked_elsewhere(&job_hash.used_once) =>
+            {
+                println!(
+                    "::notice title=cigen plan::job `{id}` reads a file git doesn't track, so it hashes itself: {}",
+                    job_hash.used_once.join("; ")
+                );
+                unplanned::value(Some(unplanned::Reason::ReadsUntracked))
+            }
             Some(Ok(job_hash)) => {
                 outputs.extend(handed(&name, &job_hash));
                 job_hash.hash

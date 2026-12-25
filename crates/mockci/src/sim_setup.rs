@@ -22,6 +22,22 @@ impl Simulator {
         self
     }
 
+    /// Places `source` at `destination` after every checkout in the job `job` alone, as a
+    /// self-hosted runner that doesn't clean its workspace might leave a file there.
+    pub fn provide_file_in(
+        &mut self,
+        job: &str,
+        destination: &str,
+        source: impl AsRef<Path>,
+    ) -> &mut Self {
+        self.job_files.push((
+            job.to_string(),
+            destination.to_string(),
+            source.as_ref().to_path_buf(),
+        ));
+        self
+    }
+
     /// Makes `uses: <name>@...` succeed without doing anything, with these outputs.
     pub fn stub_action<'a>(
         &mut self,
