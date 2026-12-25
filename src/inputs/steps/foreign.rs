@@ -1,8 +1,8 @@
 //! Steps that may write anywhere outside the project, from files cigen can't name (STATUS 58):
 //! an action cigen doesn't model (a third-party cache such as `Swatinem/rust-cache`, a fork of
 //! `actions/cache`, a JavaScript or Docker action), and on CircleCI `restore_cache` and an orb's
-//! command. A later script run by a path outside the project makes the job always run
-//! (`Carried::foreign`). The restores cigen reads (`actions/cache` and the rest) note where they
+//! command. A later command naming a path outside the project makes the job always run, unless
+//! it's a utility that never runs its operands (`Carried::foreign`). The restores cigen reads (`actions/cache` and the rest) note where they
 //! write instead (`restored`). A CircleCI `attach_workspace` holds what the jobs it needs
 //! persisted, whose hashes are in its own.
 

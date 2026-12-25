@@ -157,7 +157,7 @@ reasons! {
     RunsWritten => "a file the step wrote, run or read by a command that may run it",
     RunsTemporary => "a script run from a temporary directory, which an earlier step, a cache or an artifact may have filled with files cigen never saw",
     NamesRestored => "a path under a directory outside the project a cache or an artifact restored, which holds files cigen never saw",
-    RunsAfterForeign => "a script run by a path outside the project after a step that may have written anywhere there (an action cigen doesn't model, a cache it can't place, a CircleCI `restore_cache` or orb step) from files cigen never saw",
+    RunsAfterForeign => "a path outside the project, named by a program other than a file utility after a step that may have written anywhere there (an action cigen doesn't model, a cache it can't place, a CircleCI `restore_cache` or orb step) from files cigen never saw",
     SystemSettings => "a write outside the project, where a program may run or read it in a later step (`/etc/apt/…`, `/usr/local/bin/…`, `~/.bashrc`), of content cigen didn't see or doesn't allow",
     FunctionAfterWrite => "a function called after a write it may run",
     Function => "a function cigen can't read",

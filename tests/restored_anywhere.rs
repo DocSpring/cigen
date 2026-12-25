@@ -3,7 +3,8 @@
 //! noted like one into `/tmp`, so a later word under it makes the job always run. A step cigen
 //! doesn't model may write anywhere outside the project (a third-party cache, a fork of
 //! `actions/cache`, a restore whose `path:` it can't place, CircleCI's `restore_cache` and orb
-//! steps), so after one a script run by a path outside the project makes the job always run.
+//! steps), so after one a command that names a path outside the project makes the job always run,
+//! unless it's a utility that never runs its operands.
 
 mod support;
 
@@ -14,10 +15,9 @@ use support::working_directory::{always_runs_because, always_runs_warning};
 const RESTORED: &str =
     "a path under a directory outside the project a cache or an artifact restored";
 
-/// What generate says of a script run by a path outside the project after a step cigen doesn't
+/// What generate says of a path outside the project a command names after a step cigen doesn't
 /// model.
-const AFTER_FOREIGN: &str =
-    "a script run by a path outside the project after a step that may have written anywhere there";
+const AFTER_FOREIGN: &str = "a path outside the project, named by a program other than a file utility after a step that may have written anywhere there";
 
 /// A GitHub job with `src/**` as inputs that runs `before` (steps, each a list item), then
 /// `command` as its tests.
@@ -137,6 +137,15 @@ fn an_action_cigen_does_not_model_may_write_anywhere() {
             "bash -o pipefail /tmp/tools/build.sh",
             "deno run /opt/tools/x.ts",
             "python3 ~/tools/x.py",
+            // Any program may run what a word names: an operand, an option's value or a
+            // variable's.
+            "tsx /opt/tools/x.ts",
+            "npx ts-node ~/tools/x.ts",
+            "java -jar ~/tools/x.jar",
+            "node -r /opt/tools/hook.js app.js",
+            "make -f ~/tools/Makefile",
+            "make INCLUDE=/opt/tools/x.mk",
+            "perl -I/opt/tools tools/x.pl",
         ] {
             let repo = github(action, command);
             always_runs_because(&repo, AFTER_FOREIGN);
@@ -160,6 +169,10 @@ fn steps_cigen_models_and_scripts_in_the_project_still_skip() {
     for command in [
         "echo test",
         "/usr/bin/env true",
+        // Utilities that never run their operands.
+        "sudo mkdir -p ~/.ssh",
+        "cat ~/tools/build.sh",
+        "grep -c build /dev/null",
         "sh tools/build.sh",
         "./tools/build.sh",
         "sh \"$GITHUB_WORKSPACE/tools/build.sh\"",

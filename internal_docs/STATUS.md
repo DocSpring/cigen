@@ -4007,10 +4007,11 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     `actions/upload-artifact`, `actions/cache` with its save and restore, `actions/download-artifact`, and the setup
     actions the modules use), a local action that isn't composite, or a restore whose `path:` holds a variable, an
     expression or a glob from the root. On CircleCI it's `restore_cache` and an orb's command. After
-    one, a script run by a path outside the project makes the job always run: the command past any wrapper
-    (`sudo /opt/d/x`), or the script a shell or an interpreter runs past its options (`bash -o pipefail ~/d/x`,
-    `deno run /opt/d/x.ts`). Programs on `PATH` and in `/usr/bin`, `/bin` and the `sbin` folders still skip, and so
-    does a script in the project. A CircleCI `attach_workspace` holds what the jobs it needs persisted, whose hashes
+    one, a command that names a path outside the project makes the job always run. That's its program past any
+    wrapper (`sudo /opt/d/x`), or any word it's given, an option's value included (`tsx /opt/d/x.ts`,
+    `node -r /opt/d/hook.js app.js`, `make -f ~/d/Makefile`). A few utilities that never run their operands are
+    exempt (`mkdir`, `cp`, `cat`, `tar` and the like, as in `sudo mkdir -p ~/.ssh`). Programs on `PATH` and in
+    `/usr/bin`, `/bin` and the `sbin` folders still skip, and so does a script in the project. A CircleCI `attach_workspace` holds what the jobs it needs persisted, whose hashes
     are in its own, so it isn't noted. The cost: a job that caches `~/.local`, then names `~/.local/bin` in a command,
     always runs. `tests/restored_anywhere.rs` covers each case, and fails on main.
 

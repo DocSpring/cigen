@@ -58,7 +58,7 @@ impl Parser<'_> {
 /// The script file a shell with `args` runs: its first operand, past its options (`-e`, `-o
 /// pipefail`, `--norc`). None when it reads its commands from `-c`'s text or standard input
 /// (`-s`, or no operand).
-pub(super) fn shell_script(args: &[Word]) -> Option<&Word> {
+fn shell_script(args: &[Word]) -> Option<&Word> {
     let mut words = args.iter();
     while let Some(word) = words.next() {
         let text = word.text.as_str();
