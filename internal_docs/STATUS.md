@@ -4018,11 +4018,21 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     are in its own, so it isn't noted. The cost: a job that caches `~/.local`, then names `~/.local/bin` in a command,
     always runs. `tests/restored_anywhere.rs` covers each case, and fails on main.
 
-59. **Extractors other than tar, bsdtar, unzip and 7-Zip aren't checked for member paths.** `cpio -idm` (without
-    `--no-absolute-filenames`), `jar -xPf`, `python3 -m tarfile -e` (Python before 3.14 extracts with no filter),
-    `pax -r` and `dpkg -x` may write a member's absolute or `..` path wherever the archive says. As root (a container
-    job), a committed archive holding `/etc/apt/apt.conf.d/99x` sets what the next `apt-get` runs, and editing the
-    script it names doesn't move the hash.
+59. Resolved: extractors other than tar, bsdtar, unzip and 7-Zip weren't checked for member paths, so a committed
+    archive could write an absolute or `..` member (as root, `/etc/apt/apt.conf.d/99x`) and an edit to the script it
+    named didn't move the hash. `strict/writers/options/extractors.rs` now refuses an extraction by any program whose
+    manual doesn't say it strips both, as `tar -P` is refused. Each was checked against its manual, and the installed
+    ones tried with a crafted archive. GNU `cpio -i` 2.15 writes both by default; `--no-absolute-filenames` strips a
+    leading `/` and `../` there, but older releases strip only `/`, so every copy-in is refused (`bsdcpio` too).
+    `jar x`'s manual says nothing of member paths, and a hidden `-P` keeps both. Python 3.13's `-m tarfile -e` writes
+    both (before 3.14 it has no filter), however the interpreter is spelled (`python3.12`, `py`, options before
+    `-m`). `pax -r` writes absolute members, as its manual's `-s` example shows. `dpkg -x` and `dpkg-deb -x` hand
+    the archive to GNU tar, which refuses `..` and strips `/`, but dpkg-deb's manual promises neither. GNU ar 2.44
+    refuses an absolute member even with `P` ("use full path names"), and older releases needn't, so `ar xP` is
+    refused and `ar x` isn't. The manuals of `unrar` (`x`, `e`), `unar`, `ditto -x`, `unsquashfs`, `cabextract`,
+    `bsdunzip`, `lha` and `lhasa` (`x`, `e`) and `arj` (`x`, `e`) say nothing of absolute or `..` names. `lsar` only
+    lists, `cpio -o` and `jar tf` extract nothing, and `python3 -m zipfile -e` strips both, as its documentation says. `tests/extract_member_paths.rs` covers each, and
+    fails on main.
 
 60. **A cgo build depends on the runner image, which the `go` module doesn't hash.** With cgo on (the default where a C
     compiler is found), `go build` and `go test` compile `.c` files and link with the runner image's C compiler and

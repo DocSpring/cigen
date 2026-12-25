@@ -1062,7 +1062,11 @@ __dir__)`). cigen follows the script either one names. A
   `pytest --junitxml=/tmp/artifacts/junit.xml` makes cigen refuse the step, so write reports to a directory of their
   own. A path through a symbolic link in the checkout that leads out of it makes cigen refuse the step, and so does an
   extraction that retains its members' absolute or `..` paths (`tar -P`, `--absolute-names`, `unzip -:`), wherever it
-  points. Only an option that names a directory counts as where a copy or extraction writes (`-C./build`,
+  points. So does any extraction by a program whose manual doesn't say it strips both: `cpio -i` (even with
+  `--no-absolute-filenames`), `jar x`, `python3 -m tarfile -e`, `pax -r`, `dpkg -x` and `dpkg-deb -x`, `ar xP`,
+  `unrar x`, `unar`, `ditto -x`, `unsquashfs`, `cabextract`, `bsdunzip`, `lha x` and `arj x` (unreleased, on main).
+  Their other commands (`cpio -o`, `jar tf`, `ar x`, `lsar`) and `python3 -m zipfile -e`, which strips both, still read.
+  Only an option that names a directory counts as where a copy or extraction writes (`-C./build`,
   `--target-directory=/tmp/d`), so `rsync --exclude=/node_modules` and `cp --suffix=/x` don't.
   Running a script from a temporary directory as the command or by a shell or interpreter (`sh /tmp/d/x.sh`,
   `python3 $RUNNER_TEMP/x.py`) makes cigen refuse the step in any step. The one exception is a script under a directory
