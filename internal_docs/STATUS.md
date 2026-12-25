@@ -2948,7 +2948,9 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    as a command or a script (Ruby, Python, JS and Perl: pipes and shell scripts only), `scan/computed_runs.rs`, #994;
    `$(MAKE) -C sub` is followed to `sub`'s makefile, `tests/env_file_followed_runs.rs`). Names match
    in any letter case, and a file name in another case leads to each case match (`Scan::case_matches`, the `lowered`
-   map in `cache.rs`); a quoted name holding a space is followed in `reach.rs`; `tests/env_file_unseen_reach.rs`), a change
+   map in `cache.rs`), except in a job whose every run is on a GitHub-hosted Linux runner or a CircleCI cloud Linux
+   executor, whose workspace is case-sensitive (`steps/case_platform.rs`, `Job::github_hosted_linux`,
+   `tests/env_file_case_platform.rs`; a self-hosted runner's workspace may fold case, so it follows them); a quoted name holding a space is followed in `reach.rs`; `tests/env_file_unseen_reach.rs`), a change
    to `PATH` or a `$GITHUB_PATH` line that may name a project directory
    (only runner directories and absolute paths under a system or home directory may join it, read with `.` and `//`
    dropped, never a `work` under a home directory or a `_work`, `strict/path_var.rs`; `PATH=tools:$PATH`,

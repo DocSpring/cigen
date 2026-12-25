@@ -846,7 +846,11 @@ __dir__)`). cigen follows the script either one names. A
   given its program as an option (`python3 -c`, `ruby -e`) reads stdin as data. In Ruby,
   Python, JavaScript and Perl files, a pipe into a shell or a computed script for one counts the same way.
   `GITHUB_ENV`, `GITHUB_PATH` and `BASH_ENV` match in any letter case (Windows reads `github_path`). A file name in
-  another case leads to every project file with that name in any case on a runner whose file system ignores case. A variable
+  another case leads to every project file with that name in any case, since macOS and Windows runners ignore case. A
+  job that runs only on GitHub-hosted Linux runners (`ubuntu-latest`, `ubuntu-24.04-arm`, a container on one) or on
+  CircleCI's cloud Linux executors (Docker, CircleCI's `ubuntu-*` machine images) doesn't follow such a name
+  (unreleased, on main): its workspace is case-sensitive. A self-hosted runner still follows it, whatever its labels or
+  `runner_platform` say, since its workspace may ignore case (ext4's casefold, a directory mounted from a Mac). A variable
   that makes a program run another one or load files
   (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`, `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`,
   `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`,

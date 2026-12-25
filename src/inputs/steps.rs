@@ -37,6 +37,7 @@ mod action_steps;
 mod actions;
 mod artifacts;
 mod bash_env;
+mod case_platform;
 mod conditional;
 mod docker;
 mod env_files;
@@ -212,6 +213,9 @@ pub(super) struct Walk<'a> {
     /// Every run of the job is on a GitHub-hosted runner, a new machine: `/tmp` holds nothing an
     /// earlier job left, so a needed job's artifact downloaded there is only that job's (#605).
     hosted: bool,
+    /// Every run of the job is on Linux, whose file names are case-sensitive: the
+    /// environment-file search doesn't follow a name in another letter case (`case_platform`).
+    case_sensitive: bool,
     /// The config generates for CircleCI, whose own steps and orbs `foreign` checks.
     circleci: bool,
     /// How deep in a step's mappings the walk is: 0 between steps. Only a step's own mapping
@@ -290,6 +294,7 @@ impl<'a> Walk<'a> {
             outside_written: Default::default(),
             uploads: artifacts::Uploads::default(),
             hosted: false,
+            case_sensitive: false,
             circleci: false,
             depth: 0,
             resolved_env: Vec::new(),
@@ -356,6 +361,7 @@ impl<'a> Walk<'a> {
         self.step_sql_env = self.job_sql_env.clone();
         self.env_written = false;
         self.hosted = job.github_hosted(config.default_runs_on(job));
+        self.case_sensitive = case_platform::linux_only(config, job);
         self.checkout = super::checkout_path::checkout_dir(job);
         self.builder = docker::JobBuilder::of(config, job, commands);
         self.resolved_env = (crate::modules::resolved_env(config, job).into_iter())
