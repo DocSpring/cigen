@@ -3966,11 +3966,15 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     stricter than GitHub's in some layouts, such as a flow sequence whose `]` sits at its key's indent. Rules still run
     on the values, but those findings have line 1 and no edits, so an agent follows the prompt.
 
-54. **A filter driver is hashed by its config, not by the program it runs.** With `filter.<name>.smudge` naming a
-    script in the repository, changing that script changes the bytes a checkout writes but not the hash, unless the
-    script is one of the job's inputs; so do `lfs.fetchinclude` and `lfs.fetchexclude`, which decide whether Git LFS
-    writes a pointer or the content. Before object IDs, the checked-out bytes were hashed. A filter has to be set up in
-    CI before the checkout for this to matter. Add the script to the job's `inputs`.
+54. Resolved: a filter driver was hashed by its config, not by the program it runs, so editing a script its
+    `smudge` ran in the repository, or `lfs.fetchinclude` and `lfs.fetchexclude`, never moved the hash. Now
+    `hashing/files/objects/drivers.rs` reads the driver's `clean`, `smudge` and `process` commands and every tracked
+    file they lead to with a strict grammar (each line blank, a comment, or plain words: no expansion, quote,
+    operator, redirection, glob, `cd`, `pushd`, `popd`, or assignment before the command; `env`, an option holding a `/`, `-C`, `--git-dir`, `--work-tree`, `--directory` or `--chdir`; `exec` and `command` are read through). Each word naming a tracked
+    file from the top level is hashed by content and read the same way, up to 32 files. Text outside the grammar, a
+    path git doesn't track, or more files make the files that filter covers hash as a value used once. A bare
+    untracked word is a program. `lfs.fetchinclude`, `lfs.fetchexclude` and a tracked `.lfsconfig` go into the `lfs`
+    driver's text. Tests: `tests/hash_filter_driver.rs`.
 55. **CircleCI tag pipelines use legacy job filters.** A workflow with `triggers: tags` gives its jobs
     `filters: { tags: { only: /.*/ } }`, the branch-and-tag filters CircleCI marks deprecated in favour of expression
     filters. If CircleCI removes them, `tag_pipelines::filter()` (the one place it's written, pinned by its unit test)
