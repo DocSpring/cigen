@@ -110,8 +110,8 @@ impl Scan<'_> {
             .collect();
         // Fail closed: every name on a line that isn't a comment counts as run (#780). In `code`
         // (`mentions.rs`), only one on a line that holds a word that may run it (#793). Only a
-        // Markdown file's mention is told apart, so a text that names none skips the work.
-        let run: Vec<String> = if next.iter().any(|path| super::markdown(path)) {
+        // data file's mention is told apart (`data.rs`), so a text that names none skips the work.
+        let run: Vec<String> = if next.iter().any(|path| self.data(path)) {
             let on_run_lines: HashSet<&str> = (text.lines())
                 .filter(|line| match code {
                     true => super::mentions::runs_on_line(line),

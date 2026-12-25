@@ -170,6 +170,26 @@ pub fn need_blobs(top: &Path, oids: &BTreeSet<String>, what: &str) -> Result<()>
     Ok(())
 }
 
+/// Whether `rel` may run as a program in CI's checkout: git records it as executable (mode
+/// 100755), or, for a file git doesn't answer for (untracked, outside a repository, or with no
+/// snapshot to hold git's listing), the disk does. Where the disk can't say (not Unix, or a file
+/// a sparse checkout left off it), it may.
+pub fn is_executable(base: &Path, rel: &Path) -> Result<bool> {
+    if crate::pathspec::snapshot_active()
+        && let Some(executable) = super::listed::executable(base, rel)?
+    {
+        return Ok(executable);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        Ok(std::fs::metadata(full(base, rel))
+            .map_or(true, |meta| meta.permissions().mode() & 0o111 != 0))
+    }
+    #[cfg(not(unix))]
+    Ok(true)
+}
+
 /// Whether `rel` is a link in CI's checkout: one on disk, or a tracked link (mode 120000) a
 /// sparse checkout left off the disk.
 pub fn is_link(base: &Path, rel: &Path) -> Result<bool> {

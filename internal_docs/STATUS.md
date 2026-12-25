@@ -2888,15 +2888,19 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    step after one, is unhashable; every file is read as UTF-8 or Latin-1 and, with a NUL, as UTF-16 LE and BE at both
    alignments (`env_files/bytes.rs`), each reading searched and followed, a word looked up only when its last part is a
    part of a listed path (`cache::names`), and a non-UTF-8 file counts when named (`tests/env_file_bytes.rs`,
-   `tests/env_file_views.rs`); a Markdown file (`.md`, `.markdown`, by extension) that another file's text only
-   mentions is searched by its own text and not followed (`scan::markdown`, `DOC_KEY`, #780) when every line naming
+   `tests/env_file_views.rs`); a data file that another file's text only mentions is searched by its own text and
+   not followed (#780: Markdown files, by extension; now every data file,
+   `scan/data.rs`: an allowlist of extensions (prose, patches, tables, lock files, images, fonts), prose names
+   (`CHANGES`, `LICENSE`, `README`), and config extensions except `RUNS_COMMANDS`, with no `#!`, not git's mode 100755,
+   not a link or in a submodule; every other file is a program; `tests/env_file_data_files.rs`) when every line naming
    it is a comment line (`reach::comment`: `#` or `//` after leading blanks); one named on any other line is
    followed (`tests/env_file_markdown.rs`). Since #793 that rule holds for shell and every other text, but in a
    Python, Ruby, JavaScript or stylesheet file (`scan/mentions.rs::CODE`) only a line holding a word that may run the
    doc (`mentions::RUNNERS`, or `.` as a command) runs it, unless the file holds anything that may run text or a file by
    a value on another line (`mentions::RUNS` as substrings, `system` and `load` where a word starts, a Ruby
    backquote): then the comment-line rule. A `package.json`'s names under its data keys (`mentions::DATA_KEYS`, and
-   `pnpm.overrides`) that no other key names are mentioned the same way (`Facts::mentioned`, `MENTION_KEY`), one hop:
+   `pnpm.overrides`), and a `pnpm-workspace.yaml`'s (`mentions::WORKSPACE_DATA_KEYS`), that no other key names are
+   mentioned the same way (`Facts::mentioned`, `MENTION_KEY`), one hop:
    searched by their own text, not followed; an unknown key or one that isn't JSON is followed
    (`tests/env_file_mentions.rs`). Since #816 a package manager's `package.json` (`runners.rs`) is read for the
    scripts the text's commands run (`npm.rs::select`: `exec`, `dlx` and `npx` none, `run x` x and its hooks, the

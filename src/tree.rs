@@ -34,8 +34,8 @@ use entry::{read_entry, submodule};
 pub use links::links_under;
 pub use prefetch::{prefetch, prefetch_links};
 pub use reads::{
-    exists, is_dir, is_file, is_link, left_out_attributes, link_text, need_blobs, read,
-    read_at_most, read_file, read_to_string,
+    exists, is_dir, is_executable, is_file, is_link, left_out_attributes, link_text, need_blobs,
+    read, read_at_most, read_file, read_to_string,
 };
 pub use under::files_under;
 

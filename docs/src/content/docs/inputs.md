@@ -787,18 +787,27 @@ __dir__)`). cigen follows the script either one names. A
   its comment is dropped, being more often bytes that look like one, while one on a clean line (a self-extracting
   installer's shell header) counts, and literal moves count. A documentation file a script reaches (a `CHANGELOG.md` it
   reads) is read whole, prose included, like any other file: prose that names `$GITHUB_PATH` counts as a write.
-  But a Markdown file (`.md` or `.markdown`) that another file names only on comment lines (a line that starts with `#`
-  or `//`) isn't followed onward: its own text is searched, and the files it names aren't, since a doc isn't run. One
-  named on any other line, or by the step itself, is followed like any other file. In a Python, Ruby, JavaScript,
-  TypeScript or stylesheet file, a Markdown file is followed only from a line that also holds a program that may run it
+  But a data file that another file names only on comment lines (a line that starts with `#` or `//`) isn't followed
+  onward: its own text is searched, and the files it names aren't, since data isn't run. Data files are a list
+  (unreleased, on main). Before, only Markdown files counted. Data is prose, a patch, a table, a lock file, an image or
+  a font (`.md`, `.txt`, `.rst`, `.patch`, `.diff`, `.csv`, `.lock`, `.svg`), a project's prose file (`CHANGES`,
+  `LICENSE`, `README`, `NOTICE`), or a `.json`, `.yaml`, `.toml`, `.ini` or `.cfg` config that no tool runs commands
+  from. Configs that run commands are programs: `package.json`, `pnpm-workspace.yaml`, `.pre-commit-config.yaml`,
+  `lefthook.yml`, `pyproject.toml`, `tox.ini`, `setup.cfg`, `mise.toml`, `deno.json`, `composer.json`, nx's
+  `project.json`, `action.yml` and compose files, among others. Every other file is a program, and so is a data file
+  that starts with `#!` or that git records as executable. One named on any other line, or by the step
+  itself, is followed like any other file. In a Python, Ruby, JavaScript, TypeScript or stylesheet file, a data file is
+  followed only from a line that also holds a program that may run it
   (`sh`, `bash`, `source`, `.`, `python`, `ruby`, `node`, `eval`, `runme` and the like), so a docstring or a string that
   names `README.md` isn't followed. That holds only when the file runs nothing it reads on another line: one that holds
   `eval`, `exec`, `system`, `load`, `subprocess`, `getoutput`, `getstatusoutput`, `spawn`, `child_process`, `Open3`, a
   Ruby backquote or a pipe open (`open("|" + cmd)`) gets the comment-line rule. A file a `package.json` names only under
   a key tools read as data (`sideEffects`, `files`, `browserslist`, `repository`, the dependency maps, `overrides`,
-  `resolutions` and `pnpm.overrides`) is searched by its own text and not followed either; one it also names under any
-  other key, such as `scripts`, `main`, `bin` or a tool's settings, is followed. A package
-  manager's command reads only the scripts it runs: none for `pnpm exec`, `npx` and `dlx`, `build`
+  `resolutions` and `pnpm.overrides`) is searched by its own text and not followed either. So is a file a
+  `pnpm-workspace.yaml` names only under a data key such as `packages`, `catalog`, `overrides` or `patchedDependencies`
+  (unreleased, on main). One also named under any other key, such as `scripts`, `main`, `bin`, `pnpmfile` or a tool's
+  settings, is followed.
+  A package manager's command reads only the scripts it runs: none for `pnpm exec`, `npx` and `dlx`, `build`
   with `prebuild` and `postbuild` for `pnpm run build`, the lifecycle scripts for `install` or `ci`, and `test`,
   `start`, `pack`, `publish` and `version` likewise. A run in every workspace member (`pnpm -r run setup`,
   `npm run setup --workspaces`, `yarn workspaces foreach -A run setup`) reads `setup` and its hooks in each member's

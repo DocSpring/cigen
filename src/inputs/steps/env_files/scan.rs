@@ -23,14 +23,6 @@ const MENTION_KEY: &str = "\0mention:";
 /// searched for the files it leads to, apart from the same file searched whole.
 const OWN_KEY: &str = "\0own:";
 
-/// Whether `relative` is a Markdown file, by its extension alone (#780).
-pub(super) fn markdown(relative: &str) -> bool {
-    let name = relative.rsplit('/').next().unwrap_or(relative);
-    name.rsplit_once('.').is_some_and(|(_, ext)| {
-        ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown")
-    })
-}
-
 /// Extensions of scripts a shell or an interpreter runs.
 const SCRIPTS: &[&str] = &[
     ".sh", ".bash", ".zsh", ".ksh", ".pl", ".py", ".rb", ".js", ".mjs", ".cjs", ".ts", ".mk",
@@ -320,6 +312,8 @@ impl<'r> Scan<'r> {
             // or in Latin-1 isn't one.
             let binary = not_utf8 && bytes.contains(&0);
             let npm = relative == "package.json" || relative.ends_with("/package.json");
+            let workspace =
+                relative == "pnpm-workspace.yaml" || relative.ends_with("/pnpm-workspace.yaml");
             let mut views = views(&bytes);
             if npm && let Some(selected) = &selected {
                 for view in &mut views {
@@ -354,15 +348,21 @@ impl<'r> Scan<'r> {
                 // isn't known. What the text names literally is followed all the same.
                 let (files, runs, runners, computed_link) =
                     self.links(dir, text, true, code, Some(relative));
-                // A Markdown file it names but doesn't run is mentioned (#780).
+                // A data file it names but doesn't run is mentioned (#780, `scan/data.rs`).
                 (followed).extend(
                     files
                         .iter()
-                        .filter(|file| !markdown(file) || runs.contains(file))
+                        .filter(|file| !self.data(file) || runs.contains(file))
                         .cloned(),
                 );
-                // A `package.json`'s data: what only its data keys name is mentioned (#793).
-                if npm && let Some((data, rest)) = mentions::npm_data(text) {
+                // A `package.json`'s or a `pnpm-workspace.yaml`'s data: what only its data keys
+                // name is mentioned (#793).
+                let split = match () {
+                    _ if npm => mentions::npm_data(text),
+                    _ if workspace => mentions::workspace_data(text),
+                    _ => None,
+                };
+                if let Some((data, rest)) = split {
                     let (in_rest, ..) = self.links(dir, &rest, true, false, Some(relative));
                     let (in_data, ..) = self.links(dir, &data, true, false, Some(relative));
                     followed.retain(|file| !in_data.contains(file) || in_rest.contains(file));
@@ -436,7 +436,7 @@ impl<'r> Scan<'r> {
                 scan.trail = vec!["a script by a path cigen can't see".to_string()];
                 true
             }) || (next.iter()).any(|file| {
-                let mentioned = markdown(file) && !run.contains(file);
+                let mentioned = scan.data(file) && !run.contains(file);
                 match nested {
                     false => scan.reached_named(file, false, mentioned),
                     true => scan.reached(file, false, false, mentioned),
@@ -447,6 +447,7 @@ impl<'r> Scan<'r> {
 }
 
 mod computed_runs;
+mod data;
 mod make_shell;
 mod mentions;
 mod reach;
