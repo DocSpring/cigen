@@ -179,7 +179,7 @@ new value on the same OS and architecture doesn't rerun its job. Its pass is kep
 and `runner.arch` in its skip key), so a move to another architecture runs it.
 
 Under the planner a pass is kept per label, not per machine, since the plan looks it up before a runner picks the job
-up. So the planner plans a job only when its runner fixes an architecture (unreleased, on main). These do: a label that
+up. So the planner plans a job only when its runner fixes an architecture. These do: a label that
 names it (`X64`, `ARM64`, `ubuntu-24.04-arm`, `macos-15-intel`), one of GitHub's hosted labels on its own, or
 `runner_platform` with an architecture (`linux-x64`). cigen takes `ubuntu-*` and `windows-*` as x64 unless they end in
 `-arm`, since GitHub gives its Arm images their own labels. `macos-latest` doesn't fix one: it moved from Intel to Arm
