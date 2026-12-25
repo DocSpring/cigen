@@ -84,6 +84,8 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::RunsTemporary => (false, "sh /tmp/d/x.sh"),
         // After a cache restored into `/tmp/d` (`moves`).
         Why::NamesRestored => (false, "nohup /tmp/d/x"),
+        // After a step cigen doesn't model (`moves`).
+        Why::RunsAfterForeign => (false, "sudo /opt/d/x"),
         Why::FunctionAfterWrite => (false, "f() { cat a.txt; }; echo x > a.txt; f"),
         Why::Function => (false, "echo f() { echo; }"),
         Why::FunctionBody => (false, "f() echo x"),
@@ -158,12 +160,14 @@ fn example(hint: &str) -> &str {
 }
 
 /// What the grammar reads in `line`, after a cache restored into `/tmp/d` for
-/// [`Why::NamesRestored`], or after an earlier step left what refuses it.
+/// [`Why::NamesRestored`], after a step cigen doesn't model for [`Why::RunsAfterForeign`], or
+/// after an earlier step left what refuses it.
 fn moves(why: Why, line: &str, windows: bool) -> Vec<Move> {
     let mut carried = super::super::Carried::default();
     if matches!(why, Why::NamesRestored) {
         carried.restored.push("/tmp/d".to_string());
     }
+    carried.foreign = matches!(why, Why::RunsAfterForeign);
     carried.unnamed = matches!(why, Why::AfterUnnamedStep);
     carried.hooks = matches!(why, Why::AfterHooksInstalled);
     carried.env_file = matches!(why, Why::AfterScriptEnv);

@@ -51,11 +51,15 @@ impl Walk<'_> {
         if self.reading.contains(&key) {
             return Ok(());
         }
+        // A JavaScript or Docker action, or one cigen can't read, may write anywhere outside
+        // the project (STATUS 58).
         let Some((file, metadata)) = metadata(root, relative)? else {
+            self.note_foreign();
             return Ok(());
         };
         let runs = &metadata["runs"];
         if runs["using"].as_str() != Some("composite") {
+            self.note_foreign();
             return Ok(());
         }
         let steps = runs["steps"].as_array().cloned().unwrap_or_default();

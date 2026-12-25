@@ -23,6 +23,7 @@ impl Parser<'_> {
             written: Vec::new(),
             carried: Vec::new(),
             restored: self.restored,
+            foreign: self.foreign,
             artifacts: &[],
             fetched: self.fetched,
             tainted: std::mem::take(&mut self.tainted),

@@ -91,6 +91,10 @@ impl Why {
                 "Run the script from the project, never a copy of it in a temporary directory: cigen hashes a \
                  committed script, as in `sh tools/build.sh`."
             }
+            Why::RunsAfterForeign => {
+                "Run the script from the project, or restore it with `actions/cache` into a path cigen can name: \
+                 cigen hashes a committed script, as in `sh tools/build.sh`."
+            }
             Why::NamesRestored => {
                 "Restore the cache or artifact into the project, or run what the step needs from committed files: \
                  cigen hashes a committed script, as in `sh tools/build.sh`."

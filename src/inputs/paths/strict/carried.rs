@@ -23,12 +23,17 @@ pub(super) mod targets;
 pub(in crate::inputs) mod unseen;
 
 /// What the steps read so far left for the ones after them: the names of files they wrote,
-/// outside the project or in it (`carried`, #500), and the temporary directories a cache or an
-/// artifact restored into (`restored`).
+/// outside the project or in it (`carried`, #500), and the directories outside the project a
+/// cache or an artifact restored into (`restored`).
 #[derive(Default, Clone)]
 pub(in crate::inputs) struct Carried {
     pub names: Vec<String>,
     pub restored: Vec<String>,
+    /// An earlier step may have written anywhere outside the project, from files cigen can't
+    /// name: an action it doesn't model (a third-party cache, a fork of `actions/cache`), a
+    /// restore whose `path:` it can't place, or a CircleCI `restore_cache` or orb step. A later
+    /// script run by a path outside the project makes the job always run (STATUS 58).
+    pub foreign: bool,
     /// Project directories an artifact from this run downloaded into (`./`, `dist`): extracting
     /// an archive there writes what a needed job, whose hash is in this one's, put in it (#512).
     pub artifacts: Vec<String>,
@@ -308,6 +313,52 @@ pub(super) fn runs_temporary(name: &str, args: &[Word], fetched: &[String]) -> b
         }
     }
     false
+}
+
+/// Programs' own directories in a runner image, which no cache or action restores into.
+const SYSTEM: &[&str] = &["/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/"];
+
+/// Interpreters whose subcommand comes before the script (`deno run x.ts`, `bun run x.ts`).
+const SUBCOMMANDS: &[&str] = &["deno", "bun"];
+
+/// Whether the command `name` with `args` runs a script by a path outside the project: the
+/// program, past any wrapper (`sudo /opt/d/x`), or the script a shell or interpreter runs past
+/// its options (`bash -o pipefail ~/d/x`, `deno run /opt/d/x.ts`). Outside is from `/` other
+/// than the [`SYSTEM`] directories, from `~`, a drive, or a variable other than the workspace's.
+/// After a step that may have written anywhere outside the project, that script may hold what it
+/// wrote (`Carried::foreign`, STATUS 58).
+pub(super) fn runs_outside(name: &str, args: &[Word], rules: &super::super::Rules) -> bool {
+    let outside = |text: &str| {
+        let text = rules.rooted(text.trim_matches(['"', '\'']));
+        let mut chars = text.chars();
+        let drive = chars
+            .next()
+            .is_some_and(|letter| letter.is_ascii_alphabetic())
+            && chars.next() == Some(':');
+        !text.starts_with(super::super::ROOT)
+            && (text.starts_with(['/', '~', '$']) || drive)
+            && !SYSTEM.iter().any(|system| text.starts_with(system))
+    };
+    let (program, rest) = super::unwrap::unwrapped(name, args).unwrap_or((name, args));
+    // The wrapped program's word, as written (`unwrapped` gives its base name): the one before
+    // its arguments.
+    let at = args.len() - rest.len();
+    let written = at.checked_sub(1).and_then(|at| args.get(at));
+    if outside(name) || written.is_some_and(|word| outside(&word.text)) {
+        return true;
+    }
+    let base = super::unwrap::base(program);
+    let script = if super::programs::is_shell(base) {
+        super::scripts::shell_script(rest)
+    } else if RUN_SCRIPTS.contains(&base) || SUBCOMMANDS.contains(&base) {
+        let skip = usize::from(SUBCOMMANDS.contains(&base));
+        rest.iter()
+            .filter(|word| !word.text.starts_with('-'))
+            .nth(skip)
+    } else {
+        None
+    };
+    script.is_some_and(|word| outside(&word.text))
 }
 
 /// A path component without the `$` and braces a variable is spelled with (`${RUNNER_TEMP}`).
