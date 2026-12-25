@@ -178,7 +178,7 @@ directly or through others) has an `environment`, in either skip mode: give it a
 `runner.arch` in its skip key), so a move to another architecture runs it.
 
 A job that checks its own pass hashes what its expression runner resolved to as well, with or without
-`runner_platform` (unreleased, on main). So a variable that moves it from `ubuntu-22.04` to `ubuntu-24.04` reruns it.
+`runner_platform`. So a variable that moves it from `ubuntu-22.04` to `ubuntu-24.04` reruns it.
 Its hash step gets the value through its `env:`, never inside its script. When every job can evaluate the runner alike
 (it reads only `github`, `vars` and `inputs`, and no job with an `environment` covers a runner reading `vars`), every
 hash step passes it, so the jobs that need it rerun too. A runner reading `needs`, `strategy` or `matrix` is evaluated
