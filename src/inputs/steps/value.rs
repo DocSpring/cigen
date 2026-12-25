@@ -14,6 +14,7 @@ impl Walk<'_> {
             Value::String(text) => {
                 if self.depth == 0 {
                     self.note_opaque_step(value);
+                    self.foreign_step(value);
                 }
                 self.text(text, starts, false);
             }
@@ -25,6 +26,7 @@ impl Walk<'_> {
             Value::Object(map) => {
                 if self.depth == 0 {
                     self.note_opaque_step(value);
+                    self.foreign_step(value);
                 }
                 self.depth += 1;
                 let read = self.object(map, starts);

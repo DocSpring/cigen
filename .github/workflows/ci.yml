@@ -43,12 +43,16 @@ jobs:
       node_releases_0: ${{ steps.hashes.outputs.node_releases_0 }}
       rust_channels_0: ${{ steps.hashes.outputs.rust_channels_0 }}
       node_releases_2: ${{ steps.hashes.outputs.node_releases_2 }}
+      action_refs_2: ${{ steps.hashes.outputs.action_refs_2 }}
       node_releases_3: ${{ steps.hashes.outputs.node_releases_3 }}
       rust_channels_3: ${{ steps.hashes.outputs.rust_channels_3 }}
+      action_refs_3: ${{ steps.hashes.outputs.action_refs_3 }}
       node_releases_4: ${{ steps.hashes.outputs.node_releases_4 }}
       rust_channels_4: ${{ steps.hashes.outputs.rust_channels_4 }}
+      action_refs_4: ${{ steps.hashes.outputs.action_refs_4 }}
       node_releases_5: ${{ steps.hashes.outputs.node_releases_5 }}
       rust_channels_5: ${{ steps.hashes.outputs.rust_channels_5 }}
+      action_refs_5: ${{ steps.hashes.outputs.action_refs_5 }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -77,12 +81,12 @@ jobs:
         cigen plan --github-hashes \
           --github-job 'clippy#0:clippy=2a399793a7cdb1e4@57519ae2e0c6d16a' \
           --github-job 'docker_ignore#1:docker_ignore@daf8773c497bdfc6' \
-          --github-job 'lint#2:lint=c863aa3223e6989c@6099d556fd7cb5da' \
-          --github-job 'test-1#3:test=2a399793a7cdb1e4@e67d88fbf0b30c05' \
+          --github-job 'lint#2:lint=c863aa3223e6989c@6f9191fb6a552c99' \
+          --github-job 'test-1#3:test=2a399793a7cdb1e4@a25e6c967143ed33' \
           --github-matrix 'test-1={"shard":"1"}' \
-          --github-job 'test-2#4:test=2a399793a7cdb1e4@e67d88fbf0b30c05' \
+          --github-job 'test-2#4:test=2a399793a7cdb1e4@a25e6c967143ed33' \
           --github-matrix 'test-2={"shard":"2"}' \
-          --github-job 'test-3#5:test=2a399793a7cdb1e4@e67d88fbf0b30c05' \
+          --github-job 'test-3#5:test=2a399793a7cdb1e4@a25e6c967143ed33' \
           --github-matrix 'test-3={"shard":"3"}'
       shell: bash
     - name: Look up clippy
@@ -522,7 +526,7 @@ jobs:
           --job lint \
           --base-dir . \
           --modules-digest c863aa3223e6989c \
-          --definition-digest 6099d556fd7cb5da \
+          --definition-digest 6f9191fb6a552c99 \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
           --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json" \
@@ -531,6 +535,7 @@ jobs:
       env:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_2 }}
         CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_2 }}
+        CIGEN_ACTION_REFS: ${{ needs.cigen_plan.outputs.action_refs_2 }}
       shell: bash
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
@@ -571,6 +576,10 @@ jobs:
         key: node-v1-${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
         path: ${{ steps.node_cache_dir.outputs.dir }}
       if: (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && steps.node_cache.outputs.cache-hit != 'true'
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: cigen-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/tool') }}
+        path: ~/.cache/cigen-tools
     - name: Spelling
       run: sh scripts/tool typos
     - name: Workflows
@@ -677,7 +686,7 @@ jobs:
           --job test \
           --base-dir . \
           --modules-digest 2a399793a7cdb1e4 \
-          --definition-digest e67d88fbf0b30c05 \
+          --definition-digest a25e6c967143ed33 \
           --matrix "$CIGEN_MATRIX" \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
@@ -689,6 +698,7 @@ jobs:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_3 }}
         CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_3 }}
         CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_3 }}
+        CIGEN_ACTION_REFS: ${{ needs.cigen_plan.outputs.action_refs_3 }}
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
@@ -722,6 +732,10 @@ jobs:
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         save-if: ${{ (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: cigen-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/tool') }}
+        path: ~/.cache/cigen-tools
     - name: Install protobuf compiler
       run: |
         set -e
@@ -793,7 +807,7 @@ jobs:
           --job test \
           --base-dir . \
           --modules-digest 2a399793a7cdb1e4 \
-          --definition-digest e67d88fbf0b30c05 \
+          --definition-digest a25e6c967143ed33 \
           --matrix "$CIGEN_MATRIX" \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
@@ -805,6 +819,7 @@ jobs:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_4 }}
         CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_4 }}
         CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_4 }}
+        CIGEN_ACTION_REFS: ${{ needs.cigen_plan.outputs.action_refs_4 }}
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
@@ -838,6 +853,10 @@ jobs:
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         save-if: ${{ (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: cigen-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/tool') }}
+        path: ~/.cache/cigen-tools
     - name: Install protobuf compiler
       run: |
         set -e
@@ -909,7 +928,7 @@ jobs:
           --job test \
           --base-dir . \
           --modules-digest 2a399793a7cdb1e4 \
-          --definition-digest e67d88fbf0b30c05 \
+          --definition-digest a25e6c967143ed33 \
           --matrix "$CIGEN_MATRIX" \
           --expect "$CIGEN_EXPECT" \
           --node-releases "$CIGEN_NODE_RELEASES" \
@@ -921,6 +940,7 @@ jobs:
         CIGEN_EXPECT: ${{ needs.cigen_plan.outputs.hash_5 }}
         CIGEN_NODE_RELEASES: ${{ needs.cigen_plan.outputs.node_releases_5 }}
         CIGEN_RUST_CHANNELS: ${{ needs.cigen_plan.outputs.rust_channels_5 }}
+        CIGEN_ACTION_REFS: ${{ needs.cigen_plan.outputs.action_refs_5 }}
     - name: Prepare Node runtime for actions
       if: ${{ env.ACT == 'true' }}
       run: |
@@ -954,6 +974,10 @@ jobs:
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         save-if: ${{ (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: cigen-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/tool') }}
+        path: ~/.cache/cigen-tools
     - name: Install protobuf compiler
       run: |
         set -e

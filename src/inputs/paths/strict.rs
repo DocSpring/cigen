@@ -74,7 +74,7 @@ pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use literals::literal_words;
 pub(in crate::inputs) use refusals::{EarlierStep, after_earlier_step};
 pub(crate) use refusals::{download_run, leaves_outside, refusal_hint};
-pub(in crate::inputs) use restored::restored_prefix;
+pub(in crate::inputs) use restored::{Restore, restored_prefix};
 pub(in crate::inputs) use script_args::script_arguments;
 pub(in crate::inputs) use script_writes::{env_file_shapes, script_writes_read};
 use wording::numbered;
@@ -166,8 +166,10 @@ struct Parser<'a> {
     written: Vec<String>,
     /// Files earlier steps of the job wrote outside the project, by name (`carried`)
     carried: Vec<String>,
-    /// Temporary directories a cache or an artifact restored into (`restored`)
+    /// Directories outside the project a cache or an artifact restored into (`restored`)
     restored: &'a [String],
+    /// An earlier step may have written anywhere outside the project (`Carried::foreign`).
+    foreign: bool,
     /// Where artifacts from this run were downloaded (`Carried::artifacts`).
     artifacts: &'a [String],
     /// Temporary directories a needed job's artifact was downloaded into (`Carried::fetched`).

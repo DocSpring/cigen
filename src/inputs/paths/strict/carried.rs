@@ -23,12 +23,17 @@ pub(super) mod targets;
 pub(in crate::inputs) mod unseen;
 
 /// What the steps read so far left for the ones after them: the names of files they wrote,
-/// outside the project or in it (`carried`, #500), and the temporary directories a cache or an
-/// artifact restored into (`restored`).
+/// outside the project or in it (`carried`, #500), and the directories outside the project a
+/// cache or an artifact restored into (`restored`).
 #[derive(Default, Clone)]
 pub(in crate::inputs) struct Carried {
     pub names: Vec<String>,
     pub restored: Vec<String>,
+    /// An earlier step may have written anywhere outside the project, from files cigen can't
+    /// name: an action it doesn't model (a third-party cache, a fork of `actions/cache`), a
+    /// restore whose `path:` it can't place, or a CircleCI `restore_cache` or orb step. A later
+    /// command naming a path outside the project makes the job always run (STATUS 58).
+    pub foreign: bool,
     /// Project directories an artifact from this run downloaded into (`./`, `dist`): extracting
     /// an archive there writes what a needed job, whose hash is in this one's, put in it (#512).
     pub artifacts: Vec<String>,
@@ -308,6 +313,67 @@ pub(super) fn runs_temporary(name: &str, args: &[Word], fetched: &[String]) -> b
         }
     }
     false
+}
+
+/// Programs' own directories in a runner image, which no cache or action restores into, and the
+/// devices a command names for its input or output.
+const SYSTEM: &[&str] = &[
+    "/usr/bin/",
+    "/usr/sbin/",
+    "/bin/",
+    "/sbin/",
+    "/dev/null",
+    "/dev/stdin",
+    "/dev/stdout",
+    "/dev/stderr",
+    "/dev/fd/",
+];
+
+/// Utilities that never run their operands, so a path outside the project they name is a file
+/// they copy, move, list or print, never one they run. Not `tar` (`-I prog`, `--to-command`,
+/// `--checkpoint-action=exec=`) nor `install` (`--strip-program`), which may run one.
+const UTILITIES: &[&str] = &[
+    "mkdir", "cp", "mv", "rm", "ln", "chmod", "chown", "touch", "ls", "cat", "echo", "printf",
+    "test", "[", "tee", "unzip",
+];
+
+/// Whether the command `name` with `args` may run something by a path outside the project: the
+/// program itself, past any wrapper (`sudo /opt/d/x`), or any word it's given, an option's value
+/// included (`tsx /opt/d/x.ts`, `node -r /opt/d/hook.js app.js`, `make -f ~/d/Makefile`), unless
+/// the program is one of the [`UTILITIES`] (`sudo mkdir -p ~/.ssh`). Outside is from `/` other
+/// than the [`SYSTEM`] paths, from `~`, a drive, or a variable other than the workspace's. After
+/// a step that may have written anywhere outside the project, what's there may hold what it wrote
+/// (`Carried::foreign`, STATUS 58), and cigen can't tell which commands run what they name.
+pub(super) fn runs_outside(name: &str, args: &[Word], rules: &super::super::Rules) -> bool {
+    let outside = |text: &str| {
+        let text = rules.rooted(text.trim_matches(['"', '\'']));
+        let mut chars = text.chars();
+        let drive = chars
+            .next()
+            .is_some_and(|letter| letter.is_ascii_alphabetic())
+            && chars.next() == Some(':');
+        !text.starts_with(super::super::ROOT)
+            && (text.starts_with(['/', '~', '$']) || drive)
+            && !SYSTEM.iter().any(|system| text.starts_with(system))
+    };
+    let (program, rest) = super::unwrap::unwrapped(name, args).unwrap_or((name, args));
+    // The wrapped program's word, as written (`unwrapped` gives its base name): the one before
+    // its arguments.
+    let at = args.len() - rest.len();
+    let written = at.checked_sub(1).and_then(|at| args.get(at));
+    if outside(name) || written.is_some_and(|word| outside(&word.text)) {
+        return true;
+    }
+    if UTILITIES.contains(&super::unwrap::base(program)) {
+        return false;
+    }
+    rest.iter().any(|word| {
+        let text = word.text.as_str();
+        // The word (`path_text` gives it whole, or a short option's from its first `/`, `~` or
+        // `$`, as in `-I/opt/d`), or its value after `=` (`--rcfile=~/d/rc`, `FOO=/opt/d`).
+        let value = text.split_once('=').map(|(_, value)| value);
+        path_text(text).is_some_and(outside) || value.is_some_and(outside)
+    })
 }
 
 /// A path component without the `$` and braces a variable is spelled with (`${RUNNER_TEMP}`).

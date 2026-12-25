@@ -51,6 +51,7 @@ impl Parser<'_> {
             written: std::mem::take(&mut self.written),
             carried: std::mem::take(&mut self.carried),
             restored: self.restored,
+            foreign: self.foreign,
             // After a change of directory a name no longer leads to the artifact (#579).
             artifacts: if self.moves.iter().any(|step| step.changes_directory()) {
                 &[]

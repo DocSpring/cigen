@@ -1,10 +1,12 @@
-//! Directories a step restores from a cache or an artifact into a temporary directory
-//! (`actions/cache` with `path: /tmp/d`): their files come from wherever the cache was saved, and
-//! cigen never sees them, so a later word under one makes the job always run
-//! (`crate::inputs::paths::strict::restored`). An artifact from outside the run, or in a job that
+//! Directories outside the project a step restores from a cache or an artifact into
+//! (`actions/cache` with `path: /tmp/d` or `~/.cache/d`): their files come from wherever the
+//! cache was saved, and cigen never sees them, so a later word under one makes the job always run
+//! (`crate::inputs::paths::strict::restored`). A `path:` line cigen can't place (a variable, an
+//! expression, a glob from the root) may restore anywhere (`Walk::note_foreign`, STATUS 58). An artifact from outside the run, or in a job that
 //! needs no other, is a write cigen can't list (`Carried::unnamed`).
 
 use super::Walk;
+use crate::inputs::paths::Restore;
 use serde_json::{Map, Value};
 
 /// The actions that put a cache's or an artifact's files at `with.path`.
@@ -39,6 +41,9 @@ impl Walk<'_> {
         // Inputs cigen can't read (one set in two cases) may restore anywhere, from anywhere.
         let Ok(with) = crate::action_inputs::json_inputs(map.get("with")) else {
             self.outside_written.borrow_mut().fetched.clear();
+            if RESTORES.contains(&action) {
+                self.note_foreign();
+            }
             if action.contains("download-artifact") || RESTORES.contains(&action) {
                 self.unnamed_writer(uses);
             }
@@ -81,18 +86,23 @@ impl Walk<'_> {
         if !RESTORES.contains(&action) {
             return;
         }
-        let Some(Value::String(paths)) = input("path") else {
-            return;
+        let paths = match input("path") {
+            None => return,
+            Some(Value::String(paths)) => paths,
+            Some(_) => return self.note_foreign(),
         };
         // A needed job's artifact in a directory of its own is that job's (`same_run_artifact`):
         // it restores nothing cigen never saw. A cache before or after it there still does.
-        let mut carried = self.outside_written.borrow_mut();
         for line in paths.lines().filter(|_| !covered) {
-            let Some(prefix) = super::super::paths::restored_prefix(line) else {
-                continue;
-            };
-            if !carried.restored.contains(&prefix) {
-                carried.restored.push(prefix);
+            match super::super::paths::restored_prefix(line) {
+                Restore::Inside => {}
+                Restore::Outside(prefix) => {
+                    let mut carried = self.outside_written.borrow_mut();
+                    if !carried.restored.contains(&prefix) {
+                        carried.restored.push(prefix);
+                    }
+                }
+                Restore::Unknown => self.note_foreign(),
             }
         }
     }

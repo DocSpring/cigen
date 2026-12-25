@@ -208,6 +208,9 @@ impl Parser<'_> {
         if super::carried::runs_temporary(&name, rest, self.fetched) {
             return Err((Why::RunsTemporary, at));
         }
+        if self.foreign && super::carried::runs_outside(&name, rest, self.rules) {
+            return Err((Why::RunsAfterForeign, at));
+        }
         // A build tool reading a build file the job wrote runs it as `sh` a written script (#659),
         // by itself, by a path (`/usr/bin/make`) or as a word another program may run (`nice make`,
         // `flock l make`).
