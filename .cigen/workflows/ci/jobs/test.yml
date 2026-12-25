@@ -14,6 +14,13 @@ modules:
   - rust
 
 steps:
+  # The tools scripts/tool fetches from GitHub's release downloads (cargo-nextest here, zizmor,
+  # actionlint and shellcheck for the tests that lint generated workflows), keyed on the script,
+  # which pins each version: an outage of those downloads can't fail a shard that has them.
+  - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    with:
+      path: ~/.cache/cigen-tools
+      key: cigen-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/tool') }}
   - run:
       name: Install protobuf compiler
       command: |
