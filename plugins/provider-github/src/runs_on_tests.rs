@@ -27,10 +27,8 @@ fn ids(runs_on: &RunsOn) -> Vec<(&str, &str)> {
 /// `vars` beside an `environment` that covers it, goes only to its own; a literal runner to none.
 #[test]
 fn shared_runners_go_to_every_step_and_others_to_their_own() {
-    let mut deploy = job("deploy", "${{ vars.DEPLOY_RUNNER }}", &[]);
-    deploy.needs = vec!["ship".into()];
-    let ship = job("ship", "ubuntu-latest", &[("environment", "production")]);
-    let mut ship = ship;
+    let deploy = job("deploy", "${{ vars.DEPLOY_RUNNER }}", &[]);
+    let mut ship = job("ship", "ubuntu-latest", &[("environment", "production")]);
     ship.needs = vec!["deploy".into()];
     let jobs = vec![
         job("build", "${{ vars.RUNNER }}", &[]),
@@ -42,17 +40,17 @@ fn shared_runners_go_to_every_step_and_others_to_their_own() {
     let shared = RunsOn::of(&jobs);
     assert_eq!(ids(&shared), [("build", "${{ toJSON(vars.RUNNER) }}")]);
 
-    assert_eq!(ids(&shared.with_own(&jobs[0])), ids(&shared));
-    assert_eq!(ids(&shared.with_own(&jobs[2])), ids(&shared));
+    assert_eq!(ids(&shared.with_own(&jobs[0], &jobs)), ids(&shared));
+    assert_eq!(ids(&shared.with_own(&jobs[2], &jobs)), ids(&shared));
     assert_eq!(
-        ids(&shared.with_own(&jobs[1])),
+        ids(&shared.with_own(&jobs[1], &jobs)),
         [
             ("build", "${{ toJSON(vars.RUNNER) }}"),
             ("lane", "${{ toJSON(matrix.os) }}")
         ]
     );
     assert_eq!(
-        ids(&shared.with_own(&jobs[3])),
+        ids(&shared.with_own(&jobs[3], &jobs)),
         [
             ("build", "${{ toJSON(vars.RUNNER) }}"),
             ("deploy", "${{ toJSON(vars.DEPLOY_RUNNER) }}")
@@ -65,7 +63,7 @@ fn shared_runners_go_to_every_step_and_others_to_their_own() {
 #[test]
 fn an_unevaluable_runner_gets_a_value_used_once() {
     let job = job("odd", "${{ env.RUNNER }}", &[]);
-    let own = RunsOn::default().with_own(&job);
+    let own = RunsOn::default().with_own(&job, std::slice::from_ref(&job));
     let [(id, value)] = ids(&own)[..] else {
         panic!("{own:?}");
     };
@@ -85,12 +83,82 @@ fn a_stated_runner_reading_the_matrix_goes_to_its_own_step() {
     let jobs = vec![build, lane];
     let shared = RunsOn::of(&jobs);
     assert_eq!(ids(&shared), [("build", "${{ toJSON(vars.RUNNER) }}")]);
-    assert_eq!(ids(&shared.with_own(&jobs[0])), ids(&shared));
+    assert_eq!(ids(&shared.with_own(&jobs[0], &jobs)), ids(&shared));
     assert_eq!(
-        ids(&shared.with_own(&jobs[1])),
+        ids(&shared.with_own(&jobs[1], &jobs)),
         [
             ("build", "${{ toJSON(vars.RUNNER) }}"),
             ("lane", "${{ toJSON(matrix.os) }}")
         ]
     );
+}
+
+/// A job that needs a separate runner, directly or through another job, passes the value its
+/// direct needs publish, with a value used once when they publish none (#1019).
+#[test]
+fn a_separate_runner_is_forwarded_to_the_jobs_that_need_it() {
+    let lane = job(
+        "lane",
+        "${{ needs.pick.result == 'success' && 'a' || 'b' }}",
+        &[],
+    );
+    let mut test = job("test", "ubuntu-latest", &[]);
+    test.needs = vec!["lane".into()];
+    let mut report = job("report", "ubuntu-latest", &[]);
+    report.needs = vec!["test".into(), "lane".into()];
+    // `test` before `lane`, so the carriers come in id order, not `jobs` order.
+    let jobs = vec![test, lane, report];
+    let fallback = cigen::planning::runners::USED_ONCE_RUNNER_EXPRESSION;
+    assert_eq!(
+        ids(&RunsOn::of(&jobs).with_own(&jobs[0], &jobs)),
+        [(
+            "lane",
+            format!("${{{{ needs.lane.outputs.cigen_runs_on_0 || {fallback} }}}}").as_str()
+        )]
+    );
+    assert_eq!(
+        ids(&RunsOn::of(&jobs).with_own(&jobs[2], &jobs)),
+        [(
+            "lane",
+            format!(
+                "${{{{ needs.lane.outputs.cigen_runs_on_0 || needs.test.outputs.cigen_runs_on_0 || {fallback} }}}}"
+            )
+            .as_str()
+        )]
+    );
+}
+
+/// Each job publishes the separate runners it covers: its own value, or what its direct needs
+/// publish; a GitHub matrix publishes a value used once.
+#[test]
+fn jobs_publish_the_runner_values_they_carry() {
+    let outputs = |job: &JobDefinition, jobs: &[JobDefinition]| {
+        let mut map = serde_yaml::Mapping::new();
+        super::add_runner_outputs(job, jobs, &mut map).unwrap();
+        serde_yaml::to_string(&map).unwrap()
+    };
+    let lane = job("lane", "${{ matrix.os }}", &[]);
+    let mut test = job("test", "ubuntu-latest", &[]);
+    test.needs = vec!["lane".into()];
+    let plain = job("plain", "ubuntu-latest", &[]);
+    let jobs = vec![lane, test, plain];
+    assert!(
+        outputs(&jobs[0], &jobs).contains("cigen_runs_on_0: ${{ toJSON(matrix.os) }}"),
+        "{}",
+        outputs(&jobs[0], &jobs)
+    );
+    assert!(
+        outputs(&jobs[1], &jobs)
+            .contains("cigen_runs_on_0: ${{ needs.lane.outputs.cigen_runs_on_0 }}"),
+        "{}",
+        outputs(&jobs[1], &jobs)
+    );
+    assert_eq!(outputs(&jobs[2], &jobs), "{}\n");
+    let matrix = job(
+        "lane",
+        "${{ matrix.os }}",
+        &[("strategy", "matrix:\n  os: [a, b]")],
+    );
+    let published = outputs(&matrix, std::slice::from_ref(&matrix));
+    assert!(published.contains("github.run_id"), "{published}");
 }
