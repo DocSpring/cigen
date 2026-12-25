@@ -1640,7 +1640,8 @@ Next, in this order of weight (the pillars in "What cigen is"):
    the config saved, alongside the minutes. A module that's missing (Python, #310) comes before more skipping work.
 3. **Restoring a skipped producer's outputs**: the largest cap on skipping after Windows. Built on GitHub's cache
    (STATUS.md known problem 17 has its limits), with Windows and macOS consumers too (#861), and counted by
-   `cigen replay` and the local `cigen plan`. Next on CircleCI. See "Restoring a skipped producer's outputs" for the design.
+   `cigen replay` and the local `cigen plan`, and on CircleCI (STATUS.md known problem 17). See "Restoring a skipped
+   producer's outputs" for the design.
 4. **Fast defaults.** Efficient checkouts for every generated job (done: STATUS "Checkouts"); the self-hosted runner
    local clone (done: STATUS "Local clone", and [the guide](../docs/src/content/docs/local-clone.md)); module caches
    reviewed against current best practice (reviewed in [MODULE_CACHES.md](MODULE_CACHES.md): the rust module's CircleCI
