@@ -91,11 +91,12 @@ fn every_spelling_of_a_writer_counts() {
         "xz -d a.xz\nmake",
         "bsdtar xf a.tar\nmake",
         "split -l 1 a\nmake",
-        "cpio -i < a.cpio\nmake",
         "python3 -m zipfile -e a.zip .\nmake",
     ] {
         refused_because(text, WROTE);
     }
+    // `cpio -i` may write its members anywhere, so it's refused for that first (STATUS 59).
+    refused_because("cpio -i < a.cpio\nmake", "a write outside the project");
     // A write to the build file `make` reads runs it (#659).
     for text in [
         "shuf a -o Makefile\nmake",
