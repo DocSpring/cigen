@@ -39,14 +39,27 @@ pub(super) fn writes(text: &str) -> bool {
         || lower.contains("::set-env ")
 }
 
+/// The cache's key for a search from `dirs`: their paths, and a line of its own when a name in
+/// another letter case leads nowhere, since the files a text leads to differ then.
+fn context(dirs: &BTreeSet<String>, case_sensitive: bool) -> String {
+    let mut context = dirs.iter().cloned().collect::<Vec<_>>().join("\n");
+    if case_sensitive {
+        context.push_str("\n\0case-sensitive");
+    }
+    context
+}
+
 pub(super) struct Scan<'r> {
     pub root: &'r Path,
     seen: BTreeSet<String>,
     /// The directories the step runs in (its start, and each it moves to), where a script it
     /// runs finds its task runner's files and relative names.
     dirs: BTreeSet<String>,
-    /// `dirs` joined, for the cache.
+    /// `dirs` joined, for the cache, with a mark when `case_sensitive`.
     context: String,
+    /// Every run of the job is on Linux: a name in another letter case leads nowhere
+    /// (`case_matches`).
+    case_sensitive: bool,
     /// Each part of the paths in the project (`cache::names`).
     names: Arc<Option<HashSet<String>>>,
     /// Every listed path by its lower case (`cache::lowered`), read the first time a name isn't
@@ -79,8 +92,9 @@ impl<'r> Scan<'r> {
         Self {
             root,
             seen: BTreeSet::new(),
-            context: dirs.iter().cloned().collect::<Vec<_>>().join("\n"),
+            context: context(&dirs, false),
             dirs,
+            case_sensitive: false,
             names: cache::names(root),
             lowered: std::cell::OnceCell::new(),
             submodules: crate::pathspec::submodule_pins(root)
@@ -101,6 +115,13 @@ impl<'r> Scan<'r> {
     /// The search, leaving out `files` where the step's own script names them (#775).
     pub fn only_reading(mut self, files: BTreeSet<String>) -> Self {
         self.only_read = files;
+        self
+    }
+
+    /// The search for a job whose every run is on Linux (`case_sensitive`), or not.
+    pub fn case_sensitive(mut self, case_sensitive: bool) -> Self {
+        self.case_sensitive = case_sensitive;
+        self.context = context(&self.dirs, case_sensitive);
         self
     }
 
@@ -130,13 +151,17 @@ impl<'r> Scan<'r> {
                 return false;
             }
             self.dirs.extend(new);
-            self.context = self.dirs.iter().cloned().collect::<Vec<_>>().join("\n");
+            self.context = context(&self.dirs, self.case_sensitive);
             self.seen.clear();
         }
     }
 
-    /// The listed files whose path is `path` in another letter case (#570).
+    /// The listed files whose path is `path` in another letter case (#570): none when every
+    /// run is on Linux, where the name can only be the file it spells.
     pub(super) fn case_matches(&self, path: &str) -> Vec<String> {
+        if self.case_sensitive {
+            return Vec::new();
+        }
         let lowered = self.lowered.get_or_init(|| cache::lowered(self.root));
         (lowered.get(&path.to_lowercase()).into_iter().flatten())
             .filter(|listed| listed.as_str() != path)

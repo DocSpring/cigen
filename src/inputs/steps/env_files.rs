@@ -72,7 +72,8 @@ impl Walk<'_> {
         if !script || self.left_env_file() {
             return;
         }
-        let mut scan = Scan::new(root, dirs.iter().map(String::as_str));
+        let mut scan =
+            Scan::new(root, dirs.iter().map(String::as_str)).case_sensitive(self.case_sensitive);
         let found = scan.file(relative);
         // Writes read as the step's own (#586): what reads a value a later step may hold
         // treats it as written here.
@@ -99,7 +100,9 @@ impl Walk<'_> {
         let only_read =
             only_read_paths(root, script, dirs.iter().map(String::as_str).chain([start]));
         let dirs = dirs.iter().map(String::as_str).chain([start]);
-        let mut scan = Scan::new(root, dirs).only_reading(only_read);
+        let mut scan = Scan::new(root, dirs)
+            .only_reading(only_read)
+            .case_sensitive(self.case_sensitive);
         let found = scan.text(start, script, false);
         self.env_file_mentioned |= scan.read_own;
         if scan.finish(found) {
@@ -111,7 +114,7 @@ impl Walk<'_> {
     /// that may write an environment file makes the job unhashable, and one that writes it
     /// changes what the job's later steps run.
     pub(super) fn notes_action_env_file(&mut self, root: &Path, relative: &str) {
-        let mut scan = Scan::new(root, [relative]);
+        let mut scan = Scan::new(root, [relative]).case_sensitive(self.case_sensitive);
         let mut actions = BTreeSet::new();
         let (writes, after) = action_writes(&mut scan, &mut actions, relative);
         if after {
