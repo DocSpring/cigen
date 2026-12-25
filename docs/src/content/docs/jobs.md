@@ -181,8 +181,11 @@ A job that checks its own pass hashes what its expression runner resolved to as 
 `runner_platform`. So a variable that moves it from `ubuntu-22.04` to `ubuntu-24.04` reruns it.
 Its hash step gets the value through its `env:`, never inside its script. When every job can evaluate the runner alike
 (it reads only `github`, `vars` and `inputs`, and no job with an `environment` covers a runner reading `vars`), every
-hash step passes it, so the jobs that need it rerun too. A runner reading `needs`, `strategy` or `matrix` is evaluated
-only in its own job's hash step: the job reruns, but the jobs that need it don't.
+hash step passes it, so the jobs that need it rerun too. A runner reading `needs`, `strategy` or `matrix` can be
+evaluated only in its own job. That job publishes the value as a job output, and every job that needs it, directly or
+through others, hashes it from there, so they rerun too (unreleased, on main). The planner runs before that job, so it
+leaves those jobs out, and `cigen explain` names the runner. To plan them, give the runner a `runner_platform` and have
+it read only `github`, `vars` or `inputs`.
 
 Under the planner a pass is kept per label, not per machine, since the plan looks it up before a runner picks the job
 up. So the planner plans a job only when its runner fixes an architecture. These do: a label that
