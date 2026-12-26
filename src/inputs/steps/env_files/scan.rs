@@ -57,6 +57,9 @@ pub(super) struct Scan<'r> {
     dirs: BTreeSet<String>,
     /// `dirs` joined, for the cache, with a mark when `case_sensitive`.
     context: String,
+    /// The step's or the job's `env:` sets a variable that changes what make reads or runs
+    /// (`make_goals::MAKE_VARIABLES`): every makefile is read for every target.
+    make_env: bool,
     /// Every run of the job is on Linux: a name in another letter case leads nowhere
     /// (`case_matches`).
     case_sensitive: bool,
@@ -93,6 +96,7 @@ impl<'r> Scan<'r> {
             root,
             seen: BTreeSet::new(),
             context: context(&dirs, false),
+            make_env: false,
             dirs,
             case_sensitive: false,
             names: cache::names(root),
@@ -125,9 +129,21 @@ impl<'r> Scan<'r> {
         self
     }
 
+    /// The search for a step whose `env:` (or its job's) sets a variable that changes what
+    /// make reads or runs (`make_env`), or not.
+    pub fn make_env(mut self, make_env: bool) -> Self {
+        self.make_env = make_env;
+        self
+    }
+
+    /// Whether the makefiles this search reads are read for every target.
+    pub(super) fn every_make_target(&self) -> bool {
+        self.make_env
+    }
+
     /// Whether `path` is inside a submodule, as written or through a tracked link
     /// (`libs -> vendor/lib`, `libs/setup.sh`).
-    fn in_submodule(&self, path: &str) -> bool {
+    pub(super) fn in_submodule(&self, path: &str) -> bool {
         let inside = |path: &str| {
             (self.submodules.iter()).any(|link| {
                 (path.strip_prefix(link.as_str())).is_some_and(|rest| rest.starts_with('/'))
@@ -278,8 +294,10 @@ impl<'r> Scan<'r> {
     /// mentions of an environment file are the step's own writes (#586): its names are
     /// gathered all the same, under a key of their own.
     fn facts(&self, file: &str, own: bool) -> Arc<Facts> {
+        // A makefile read for the targets a `make` runs (`make_goals.rs`).
+        let (relative, goals) = super::make_goals::split(file);
         // A `package.json` read for the scripts a command runs (`npm.rs`, #816).
-        let (relative, selected) = super::npm::split(file);
+        let (relative, selected) = super::npm::split(relative);
         // A makefile read by a `make` that runs in a known directory (`runners.rs`).
         let (relative, curdir) = split_curdir(relative);
         let key = match own {
@@ -318,6 +336,14 @@ impl<'r> Scan<'r> {
             if npm && let Some(selected) = &selected {
                 for view in &mut views {
                     if let Some(narrowed) = super::npm::narrowed(view, selected) {
+                        *view = narrowed;
+                    }
+                }
+            }
+            if let Some(goals) = &goals {
+                for view in &mut views {
+                    // A form this can't narrow: the whole file is read.
+                    if let Some(narrowed) = super::make_narrow::narrowed(view, goals) {
                         *view = narrowed;
                     }
                 }

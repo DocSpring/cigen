@@ -6,6 +6,8 @@
 
 mod bytes;
 mod cache;
+mod make_goals;
+mod make_narrow;
 mod moves;
 mod npm;
 mod own_dirs;
@@ -36,6 +38,42 @@ pub(super) fn only_read_paths<'d>(
     })
 }
 
+/// Variables that change what make reads or runs when the environment sets them, or that
+/// this reads as a recipe's shell: every makefile a step reads is then read for every target.
+const MAKE_ENV: &[&str] = &[
+    "MAKEFLAGS",
+    "MFLAGS",
+    "GNUMAKEFLAGS",
+    "MAKEFILES",
+    "SHELL",
+    "SHELLFLAGS",
+];
+
+/// Whether `value`, a provider block, a job's or a step's `env:`, may set one of [`MAKE_ENV`]:
+/// a key with its name anywhere in it, or an `env:` or `environment:` given by an expression.
+pub(super) fn sets_make_env(value: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    match value {
+        Value::Object(map) => map.iter().any(|(key, item)| {
+            MAKE_ENV.contains(&key.as_str())
+                || (matches!(key.as_str(), "env" | "environment")
+                    && !matches!(item, Value::Object(_) | Value::Null))
+                || sets_make_env(item)
+        }),
+        Value::Array(items) => items.iter().any(sets_make_env),
+        _ => false,
+    }
+}
+
+/// Whether a step's `script` names one of [`MAKE_ENV`] (`export MAKEFLAGS=-e`), which every
+/// `make` it runs, through a script too, inherits.
+pub(super) fn script_sets_make_env(script: &str) -> bool {
+    MAKE_ENV
+        .iter()
+        .filter(|name| **name != "SHELL")
+        .any(|name| script.contains(name))
+}
+
 impl Walk<'_> {
     /// Whether the step being read already names a file that may write an environment file:
     /// searching again finds nothing new. What earlier steps left doesn't stop the search, so
@@ -43,6 +81,12 @@ impl Walk<'_> {
     /// trusted one, whose flag is dropped, doesn't hide the next (#626).
     pub(super) fn left_env_file(&self) -> bool {
         self.outside_written.borrow().left.env_file
+    }
+
+    /// Whether the job's or the step's `env:`, or the step's script, may set a variable that
+    /// changes what make reads or runs (`MAKE_ENV`).
+    fn make_env(&self) -> bool {
+        self.job_make_env || self.step_make_env
     }
 
     /// Notes that the step being read may write an environment file, for later steps and as
@@ -72,8 +116,9 @@ impl Walk<'_> {
         if !script || self.left_env_file() {
             return;
         }
-        let mut scan =
-            Scan::new(root, dirs.iter().map(String::as_str)).case_sensitive(self.case_sensitive);
+        let mut scan = Scan::new(root, dirs.iter().map(String::as_str))
+            .case_sensitive(self.case_sensitive)
+            .make_env(self.make_env());
         let found = scan.file(relative);
         // Writes read as the step's own (#586): what reads a value a later step may hold
         // treats it as written here.
@@ -102,7 +147,8 @@ impl Walk<'_> {
         let dirs = dirs.iter().map(String::as_str).chain([start]);
         let mut scan = Scan::new(root, dirs)
             .only_reading(only_read)
-            .case_sensitive(self.case_sensitive);
+            .case_sensitive(self.case_sensitive)
+            .make_env(self.make_env());
         let found = scan.text(start, script, false);
         self.env_file_mentioned |= scan.read_own;
         if scan.finish(found) {

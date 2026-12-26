@@ -763,7 +763,27 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   write only by its text: `$GITHUB_ENV`, `$GITHUB_PATH`, `$BASH_ENV`, `::add-path::` or `::set-env::`. A script there
   run by a computed path (`sh ${dir}x.sh`) doesn't count there. It still counts in a script the step names, and the
   scripts the task file names literally beside it are still read. make's `$(CURDIR)` is the directory make runs in, in
-  the makefile and every makefile it includes (`sh $(CURDIR)/scripts/env.sh`). Ruby's `__dir__` in a Rakefile or a
+  the makefile and every makefile it includes (`sh $(CURDIR)/scripts/env.sh`). make reads the first of `GNUmakefile`,
+  `makefile` and `Makefile` that exists, and so does cigen (unreleased, on main). A `make X` reads only the recipes make
+  can run for X (unreleased, on main): X's own, those of its prerequisites (order-only ones too, all the way down) and
+  those of a literal recursive `$(MAKE) Y`. Every other line of the makefile is still read, since make reads it as it
+  parses the file (`V := $(shell sh tools/env.sh)`, `define`, a target's `a: X = …`). A header with several targets
+  (`a b: c`, `a b &: c`) and a later prerequisite-only line (`a: d`) all count. A prerequisite with a variable in it
+  is expanded when the file sets the variable once, outside a conditional, with `=` or `:=` to a value with no `$`.
+  The whole makefile is read when cigen can't tell which recipes run:
+  - the command: no goal, a computed or quoted goal, or an option other than `-j N`, `-k`, `-s`, `-B`,
+    `--no-print-directory` and their long forms (`-n` included, since a `+` line still runs under it);
+  - the environment: `MAKEFLAGS`, `MFLAGS`, `GNUMAKEFLAGS`, `MAKEFILES`, `SHELL` or `SHELLFLAGS` in the step's script,
+    in its `env:` or the job's, or an `env:` given by an expression;
+  - the makefile: `include`, `-include` or `sinclude`, `MAKECMDGOALS`, `MAKEFLAGS`, `.DEFAULT`, `.SUFFIXES`, a suffix
+    rule (`.c.o`), `.RECIPEPREFIX`, `$(eval`, `.SHELLFLAGS`, `.SECONDEXPANSION`, an assignment to `SHELL`, or a target
+    with a `$` in it;
+  - a target it reaches: one a pattern rule (`%.o:`), a static pattern rule (`a b: %: %.y`) or a double-colon rule
+    may build, one with no rule in the file (a source file a prerequisite names, which make's built-in rules may
+    build), a prerequisite it can't expand, and a recursive make with no goal, a computed one, `-C` or `-f`.
+
+  A makefile reached any other way (a step that names it, an `include`) is read whole. `make` run from JavaScript
+  (`spawn('make')`) or any other program reads it whole as well. Ruby's `__dir__` in a Rakefile or a
   `.rake` file is the file's own directory
   (`"#{__dir__}/scripts/env.sh"`, `File.join(__dir__, "scripts", "env.sh")`, `File.expand_path("scripts/env.sh",
 __dir__)`). cigen follows the script either one names. A
@@ -1224,6 +1244,7 @@ __dir__)`). cigen follows the script either one names. A
   literal holding a space or other shell syntax, an empty literal after `&&`, and a conditional in `working-directory:`.
   This errs towards refusing: a step with no change of directory at all is still refused when the grammar can't read it
   (`git commit -m "cd fix"`, an arithmetic expansion).
+
 - A value cigen can't see (a variable, a command's output, a glob, or a `$` or backtick in quoted text another program
   may expand, such as `bash -c 'sh $0' tools/check.sh`) may name the script a command runs, by any route: a shell, an
   interpreter, a wrapper (`timeout`, `nice`, `xargs`), a pipe into a shell (`cat $S | sh`), or a script file another

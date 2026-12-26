@@ -142,10 +142,12 @@ impl Scan<'_> {
         // The scripts the text's package-manager commands run (#816).
         let syntax = super::super::npm::syntax(file, text);
         let selection = super::super::npm::select_in(text, syntax);
+        // The targets the text's `make` runs, which a makefile is read for.
+        let goals = super::super::make_goals::select(text);
         let mut runner_next = Vec::new();
         for dir in &dirs {
             for runner in &runners {
-                runner_next.extend(self.runner_files(dir, runner, &selection));
+                runner_next.extend(self.runner_files(dir, runner, &selection, &goals));
             }
         }
         (next, run, runner_next, computed)
