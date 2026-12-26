@@ -2,6 +2,25 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.29
+
+### Skipping
+
+- `toolchains: none` (on a job, a template or a workflow) says a job uses no toolchain: it hashes no root lockfile or
+  pin, so a `Cargo.lock` or `yarn.lock` bump no longer reruns a job that only checks Markdown or shell scripts.
+  `cigen validate` refuses it when a step, a command the job uses or a module runs a toolchain (`rustup`, `cargo`,
+  `pnpm` and the rest), naming the toolchain, the word and the pin to list. A job that lists that toolchain's pin in
+  its `inputs` (`/rust-toolchain.toml`) passes, and hashes the pin but not the toolchain's lockfiles. A toolchain only
+  a script the step runs names is still hashed. `toolchains: []` is still refused, and its message now points to
+  `none`.
+
+### GitHub Actions
+
+- A job on a larger runner's own label (`ubuntu-24.04-8core`) or a self-hosted pool's (`[self-hosted, linux]`) can now
+  state `runner_platform: linux-x64` to be planned. `cigen validate` refused it, saying cigen could tell the platform,
+  while the planner left the job out for lack of an architecture. cigen no longer reads x64 from a label it only
+  guesses at (`ubuntu-24.04-arm-8core` read as x64). A stated OS the labels contradict is refused.
+
 ## 0.13.28
 
 ### Skipping

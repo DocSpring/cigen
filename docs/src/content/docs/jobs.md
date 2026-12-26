@@ -167,7 +167,7 @@ GitHub matrix, it fills in only the entries cigen can't resolve.
 A label can say the OS but not the architecture: a self-hosted pool (`[self-hosted, linux]`), or a larger runner's own
 name, which its owner chose (`ubuntu-24.04-8core`, even `ubuntu-24.04-arm-8core`). cigen reads an architecture only from
 GitHub's own image names (`ubuntu-24.04`, `ubuntu-24.04-arm`) and from labels such as `X64` or `ARM64`. For other labels
-the planner leaves the job out, and `runner_platform` with an architecture plans it (unreleased, on main). The stated OS
+the planner leaves the job out, and `runner_platform` with an architecture plans it. The stated OS
 must be the one the labels say. The job's first step fails it on a runner of another architecture, so a pass from one
 architecture never skips it on the other.
 

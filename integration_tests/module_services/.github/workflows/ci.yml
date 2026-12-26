@@ -29,15 +29,15 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        8b9c48f66ee3c3f13b5068ead5c8644d34e0a7b807861cfdc1302790dcc8c9de  .github/cigen/skip-start/action.yml
+        8acfb5ee4cb95700682aeec8c1e3ad4edc2a0bad56831b390087bb7ef12d5a3a  .github/cigen/skip-start/action.yml
         E
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: migrate-16
-        digest: 9b58264335272c720264cf656091c86ea43ba6500d36e0b91fcd304793ef7409
+        digest: b6adf64427a91b18bdcab8dc3d757d8c5d51ce8287d684ec8ef9ceff9e685556
         hash-args: --job migrate --base-dir . --modules-digest eb25c59fe3354d9d --definition-digest 04c5d682fa5ddff4 --matrix "$CIGEN_MATRIX" --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.13.28
+        cigen-version: 0.13.29
         matrix: '{"postgres":"16"}'
     - name: Connect to the job's services
       run: |
@@ -83,15 +83,15 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        8b9c48f66ee3c3f13b5068ead5c8644d34e0a7b807861cfdc1302790dcc8c9de  .github/cigen/skip-start/action.yml
+        8acfb5ee4cb95700682aeec8c1e3ad4edc2a0bad56831b390087bb7ef12d5a3a  .github/cigen/skip-start/action.yml
         E
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: migrate-17
-        digest: 9b58264335272c720264cf656091c86ea43ba6500d36e0b91fcd304793ef7409
+        digest: b6adf64427a91b18bdcab8dc3d757d8c5d51ce8287d684ec8ef9ceff9e685556
         hash-args: --job migrate --base-dir . --modules-digest 3451724d27afa954 --definition-digest 04c5d682fa5ddff4 --matrix "$CIGEN_MATRIX" --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.13.28
+        cigen-version: 0.13.29
         matrix: '{"postgres":"17"}'
     - name: Connect to the job's services
       run: |
@@ -138,15 +138,15 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        8b9c48f66ee3c3f13b5068ead5c8644d34e0a7b807861cfdc1302790dcc8c9de  .github/cigen/skip-start/action.yml
+        8acfb5ee4cb95700682aeec8c1e3ad4edc2a0bad56831b390087bb7ef12d5a3a  .github/cigen/skip-start/action.yml
         E
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: mysql
-        digest: 9b58264335272c720264cf656091c86ea43ba6500d36e0b91fcd304793ef7409
+        digest: b6adf64427a91b18bdcab8dc3d757d8c5d51ce8287d684ec8ef9ceff9e685556
         hash-args: --job mysql --base-dir . --modules-digest 8d1b355f9494931a --definition-digest a1b8461b4ce51a9f --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.13.28
+        cigen-version: 0.13.29
     - name: Connect to the job's services
       run: |
         {
@@ -195,15 +195,15 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        8b9c48f66ee3c3f13b5068ead5c8644d34e0a7b807861cfdc1302790dcc8c9de  .github/cigen/skip-start/action.yml
+        8acfb5ee4cb95700682aeec8c1e3ad4edc2a0bad56831b390087bb7ef12d5a3a  .github/cigen/skip-start/action.yml
         E
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: test
-        digest: 9b58264335272c720264cf656091c86ea43ba6500d36e0b91fcd304793ef7409
+        digest: b6adf64427a91b18bdcab8dc3d757d8c5d51ce8287d684ec8ef9ceff9e685556
         hash-args: --job test --base-dir . --modules-digest 7f59697ba7a2a98a --definition-digest abc38c9f29dacdf3 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.13.28
+        cigen-version: 0.13.29
     - name: Connect to the job's services
       run: |
         {

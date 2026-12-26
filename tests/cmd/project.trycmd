@@ -32,7 +32,7 @@ Also hashed:
   the actions cigen writes for it: `actions/checkout` v7.0.1
   image `rust:latest` (sha256:0000000000000000000000000000000000000000000000000000000000000000, the digest its registry gives now)
 
-Hash: 575d59f52b5ebb222cbcaf654567e2d60f9572aff4b36fc691a944826042a3dd
+Hash: 06523c8020daf200c4b2d05bb47a06b6e5ca1496253e294678604657683ef0cf
 
 On GitHub its hash step also hashes cigen's skip actions (.github/cigen/skip-start and skip-end), so CI's hash is this one with their digest added: `cigen plan` shows it.
 
@@ -100,7 +100,7 @@ $ cigen explain test --format json
   ],
   "runs_matrix": false,
   "matrix_entry": null,
-  "hash": "575d59f52b5ebb222cbcaf654567e2d60f9572aff4b36fc691a944826042a3dd",
+  "hash": "06523c8020daf200c4b2d05bb47a06b6e5ca1496253e294678604657683ef0cf",
   "skip_actions": true
 }
 
