@@ -494,6 +494,11 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   `src/orchestrator/after_checks.rs`). `generate` and `validate` warn about an `after_all` job that added nothing
   (`after_all_waits_for_nothing`) and `gates: false` in a workflow with no `after_all` job (`gates_false_unseen`).
   `gates: false` leaves out only the job that sets it, not the jobs that need it. Tests: `tests/after_all.rs`.
+- **Constant matrix conditions fold** (#1068, unreleased, on main): after a cigen `matrix:` instance's values are filled
+  in, a step `if:` that a small grammar reads as constant (string literals, `true`, `false`, `==` case-insensitively,
+  `!=`, `!`, `&&`, `||`, parentheses; `orchestrator/matrix_fold.rs`) is folded in `matrix::substitute`: always true
+  drops the `if:`, always false drops the step, so the instance hashes only what it runs. The job's `github: { if: }`
+  folds only when true, so a job that never runs stays there for its dependents and the gate. `tests/matrix_conditions.rs`.
 - **Placements** (`placements:`, `when_placed:`, #863, unreleased, on main, CircleCI only): a job's other forms, by
   placement name (`schema/job_placements.rs`). `config/placements.rs` `place` swaps the job for its form: the form's
   `needs`, `after`, `steps` and `circleci` replace the job's, `needs` takes the job's own in as well for the hash
