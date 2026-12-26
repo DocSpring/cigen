@@ -1,5 +1,5 @@
-# The SSH host keys of github.com, bitbucket.org and gitlab.com, which a sparse setup checkout
-# writes to ~/.ssh/known_hosts in place of CircleCI's built-in checkout (sparse.rs). From each
+# The SSH host keys of github.com, bitbucket.org and gitlab.com, which every checkout cigen
+# generates writes to ~/.ssh/known_hosts in place of CircleCI's built-in checkout (ssh.rs). From each
 # provider's published source, and each SHA256 fingerprint checked against the one it publishes
 # (11 December 2026):
 #   github.com:    https://api.github.com/meta (ssh_keys, ssh_key_fingerprints)
