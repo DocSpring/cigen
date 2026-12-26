@@ -202,7 +202,15 @@ commands:
               # that tested or hashed it would report on the wrong code.
               git fetch $FETCH_OPTIONS origin "$CIRCLE_SHA1" || \
               git fetch $FETCH_OPTIONS origin "$FETCH_REF" || true
-              if ! git checkout "$CIRCLE_SHA1"; then
+              # On a branch build, check the commit out on a local branch of that name, as
+              # CircleCI's own checkout does: secret scanners diff against it, and a job that
+              # pushes back names it. A tag build, or one with no branch, stays detached.
+              if [ -n "$CIRCLE_BRANCH" ]; then
+                  checked_out() { git checkout --force -B "$CIRCLE_BRANCH" "$CIRCLE_SHA1"; }
+              else
+                  checked_out() { git checkout "$CIRCLE_SHA1"; }
+              fi
+              if ! checked_out; then
                   if [ -n "$CIRCLE_BRANCH" ]; then
                       instead="$CIRCLE_BRANCH's tip"
                   else
@@ -380,7 +388,7 @@ jobs:
             : > "${MOCKCI_TMP:-/tmp}/cigen/placed"
           else
             cigen plan --circleci-place "${MOCKCI_TMP:-/tmp}/cigen/placed" --place-command 'scripts/place-jobs' --form test=home: \
-              || { echo "WARNING: cigen plan couldn't place jobs, so every job runs in its default form"; : > "${MOCKCI_TMP:-/tmp}/cigen/placed"; }
+              || { status=$?; if [ "$status" -eq 78 ]; then echo "ERROR: the placements command couldn't run on the setup image, cimg/base:2026.11: give it the command's interpreter, or set setup_options.image" >&2; exit 1; fi; echo "WARNING: cigen plan couldn't place jobs, so every job runs in its default form"; : > "${MOCKCI_TMP:-/tmp}/cigen/placed"; }
           fi
     - run:
         name: Hash jobs
