@@ -77,22 +77,6 @@ impl ImageRef {
         }))
     }
 
-    /// For a reference pinned by both tag and digest (`app:1.4@sha256:…`), the tag's reference
-    /// (`app:1.4`), as parsed, and the pinned digest. `None` for any other reference, a digest
-    /// alone (`app@sha256:…`) included.
-    pub fn tag_and_digest(reference: &str) -> Option<(String, Self, String)> {
-        if !matches!(Self::parse(reference), Ok(None)) {
-            return None;
-        }
-        let (tagged, digest) = reference.trim().split_once('@')?;
-        let last = tagged.rsplit('/').next().unwrap_or_default();
-        if !last.contains(':') {
-            return None;
-        }
-        let image = Self::parse(tagged).ok()??;
-        Some((tagged.to_string(), image, digest.to_string()))
-    }
-
     /// The registry's base URL: `http` for one on this machine, as Docker reaches it.
     pub(super) fn base_url(&self) -> String {
         let host = self.registry.split(':').next().unwrap_or_default();

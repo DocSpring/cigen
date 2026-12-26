@@ -97,12 +97,6 @@ pub fn job_hashes(
                 job.matrix_entry.as_deref(),
                 pipeline,
             )?;
-            // A pin whose tag moved off it is this job's error: the job runs, and its own hash
-            // step fails with the same message.
-            let stale = cigen::hashing::floating::take_stale_pins();
-            if !stale.is_empty() {
-                anyhow::bail!("{}", stale.join("\n"));
-            }
             Ok(hashed)
         })
         .collect())

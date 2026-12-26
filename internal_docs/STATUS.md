@@ -3567,9 +3567,10 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    DIRECTION.md); a private image is looked up with the job's login read from the hash step's environment, or
    Docker's own (`image/login.rs`, #952, `tests/image_registry_logins.rs`); a GitHub expression the step can't read
    itself (`${{ secrets.X }}`) goes in the hash step's `env`, and the planner's, as `CIGEN_LOGIN_<hex>`
-   (`login_variable`, the provider's `logins.rs`, #956, `tests/github_login_secrets.rs`); a pin by tag
-   and digest is checked against the tag, failing the hash when they differ and running the job when the tag can't be
-   looked up; an image from an expression
+   (`login_variable`, the provider's `logins.rs`, #956, `tests/github_login_secrets.rs`); a pin by digest,
+   with or without a tag (`app:1.4@sha256:…`), is exact: its text is hashed and no registry is asked, since Docker
+   pulls the digest whatever the tag says (a tag republished upstream once failed every hash step until a Dockerfile
+   changed; `tests/image_registry_logins.rs`, `tests/build_image_digests.rs`); an image from an expression
    other than `${{ matrix.<key> }}` or a pipeline value the hash step was given runs every time; hosted runner images
    (`ubuntu-latest`) aren't resolved, nor is the `cimg/base` tag (`SETUP_IMAGE`) a CircleCI job runs in when it leaves
    `image` at its default; replay can't know a tag's past digests, so a job with one counts as running on every commit
