@@ -1,6 +1,6 @@
 ---
 title: Vector
-description: Vector's pull request tests ported to cigen as one 219-line file, in place of two workflows, a composite action and ten path filters. Over 100 commits it skipped as much as Vector's hand-written filters, and it ran a docs check those filters missed.
+description: Vector's pull request tests ported to cigen as one 222-line file, in place of two workflows, a composite action and ten path filters. Over 100 commits it skipped as much as Vector's hand-written filters, and it ran a docs check those filters missed.
 project: vectordotdev/vector
 repository: https://github.com/vectordotdev/vector
 commit: a95afb8c281820c77e3fb974d17041442ac321dd
@@ -17,7 +17,7 @@ We ported those jobs to one cigen config, without changing Vector, and replayed 
 built from main. What we found:
 
 - **One file in place of four.** Vector's jobs live in `test.yml` and `unit-tests.yml`. They share a 283-line
-  composite action, and ten path filters in `changes.yml` decide which of them run. The port is one 219-line file.
+  composite action, and ten path filters in `changes.yml` decide which of them run. The port is one 222-line file.
 - **No hand-pinned actions.** Vector's jobs name five third-party actions 19 times, each pinned to a commit by hand
   with its tag in a comment. The port names none: cigen's `rust` module brings the setup
   steps, and cigen pins each action it generates to a commit.
@@ -201,6 +201,7 @@ workflows:
         extends: [suite, rust]
         modules: [rust]
         image: ubuntu-24.04-8core
+        runner_platform: linux-x64 # a larger runner's own label names no architecture
         github:
           permissions: { contents: read, id-token: write }
         steps:
@@ -304,6 +305,7 @@ workflows:
         extends: [suite, rust]
         modules: [rust]
         image: ubuntu-24.04-8core
+        runner_platform: linux-x64 # a larger runner's own label names no architecture
         # make generate-docs runs website/Makefile's targets and writes into docs/generated and website/generated
         inputs:
           [
@@ -322,6 +324,7 @@ workflows:
         extends: [suite, rust]
         modules: [rust]
         image: ubuntu-24.04-8core
+        runner_platform: linux-x64 # a larger runner's own label names no architecture
         inputs: [/website/cue]
         steps:
           - modules: all
@@ -425,7 +428,7 @@ existing workflow to a cigen config.
 - **Vector's config:** read at
   [a95afb8c2](https://github.com/vectordotdev/vector/tree/a95afb8c281820c77e3fb974d17041442ac321dd) (23 December
   2026). `test.yml`, `unit-tests.yml` and `.github/actions/setup/action.yml` are 746 lines, 643 of them neither blank
-  nor a comment. The ten filters the ported jobs use are 95 lines of `changes.yml`. The port is 219 lines, 193 of them
+  nor a comment. The ten filters the ported jobs use are 95 lines of `changes.yml`. The port is 222 lines, 196 of them
   neither blank nor a comment.
 - **The replay:** the 100 first-parent commits on `master` from
   [aa0011609](https://github.com/vectordotdev/vector/commit/aa0011609b28b0fdebcb280ab48518548d8a289c) to a95afb8c2 (8
