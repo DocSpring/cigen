@@ -3248,7 +3248,10 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    step cigen couldn't read records `Made::Unread` when its words run `ln`, `link` or `cp -s` (`text.rs`, `LINKERS`), or
    `cp`, `mv`, `rsync` or `ditto` (`COPIERS`) while the checkout holds a link (`tree::links_under` of the root) or
    the job made one (#999): the literal folder each destination starts with (`unread_places`, `destination`, which
-   reads every spelling of `-t` and `ln`'s one-operand form, and `literal_folder`, which stops at a quote too), or
+   reads every spelling of `-t` and `ln`'s one-operand form, and `literal_folder`, which stops at a quote too; a
+   destination from the home folder, `text.rs::from_home`, is outside only when literal, with no `..`, on a runner
+   `case_platform::linux_only` places, and not holding the project, `Walk::home_holds_project`: CircleCI's
+   `working_directory` by `Rules::holds_working_directory` or `in_working_directory`, GitHub's home or `~/work`), or
    anywhere for none, for one that resolves to the root, or in a step with a `cd`. `cp -s` is read as `ln -s`
    (`copies::symbolic_copy`), and a word that names a link an earlier step made counts as through it
    (`through_links::through_a_link`). For a copy: where each source lands becomes a link when the source is one (the job's, or the
@@ -4020,7 +4023,7 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     project (`steps/foreign.rs`). That's an action off a short list (`actions/checkout`, `actions/setup-*`,
     `actions/upload-artifact`, `actions/cache` with its save and restore, `actions/download-artifact`, and the setup
     actions the modules use), a local action that isn't composite, or a restore whose `path:` holds a variable, an
-    expression or a glob from the root. On CircleCI it's `restore_cache` and an orb's command. After
+    expression or a glob from the root. On CircleCI it's `restore_cache` and an orb's command. A call to a config command isn't one (`Walk::own_commands`): its steps are read in turn. After
     one, a command that names a path outside the project makes the job always run. That's its program past any
     wrapper (`sudo /opt/d/x`), or any word it's given, an option's value included (`tsx /opt/d/x.ts`,
     `node -r /opt/d/hook.js app.js`, `make -f ~/d/Makefile`). A few utilities that never run their operands are

@@ -491,3 +491,138 @@ fn every_spelling_of_where_a_link_lands_counts() {
     );
     assert!(!explained.contains(RUNS), "{explained}");
 }
+
+/// A trusted step cigen can't read that moves or copies into the home folder (`mv /tmp/t/x
+/// "$HOME/.local/bin/"`) lands outside the project, so it leaves no link a later path goes
+/// through. A destination that holds the project (the home folder itself, GitHub's `~/work`,
+/// CircleCI's `working_directory`) may still put one there, and so may an archive extracted into
+/// the project in a step cigen reads.
+#[test]
+fn a_trusted_copy_into_the_home_folder_leaves_no_project_link() {
+    let trusted = |run: &str, then: &str| {
+        let steps = format!(
+            "{}            trust_inputs: covered by the inputs\n{}",
+            step(&format!("'{run}'")),
+            step(&format!("'{then}'"))
+        );
+        let repo = fixture("", "", &steps);
+        std::os::unix::fs::symlink("../..", repo.path().join("tools/sub/up")).unwrap();
+        repo.commit("a link up");
+        explained(&repo)
+    };
+    for run in [
+        "mv /tmp/t/tool \"$HOME/.local/bin/\"",
+        "mv /tmp/t/tool \"${HOME}/.local/bin/\"",
+        "cp -a /tmp/t/tool $HOME/.local/bin",
+        "cp -a /tmp/t/tool ~/.local/bin/",
+        "tar -xzf /tmp/t.tgz -C /tmp && mv /tmp/t/tool \"$HOME/.local/bin/\"",
+    ] {
+        let explained = trusted(run, "sh tools/check.sh");
+        assert!(!explained.contains("symbolic link"), "{run}: {explained}");
+    }
+    for run in [
+        "cp -a /tmp/t \"$HOME/\"",
+        "cp -a /tmp/t \"$HOME\"",
+        "cp -a /tmp/t ~",
+        "cp -a /tmp/t \"$HOME/work/\"",
+        "cp -a /tmp/t \"$HOME/$X/bin\"",
+        "cp -a /tmp/t \"$HOME/.local/$X\"/..",
+    ] {
+        let explained = trusted(run, "sh tools/check.sh");
+        assert!(explained.contains(RUNS), "{run}: {explained}");
+    }
+}
+
+/// A self-hosted runner may hold its workspace under the home folder
+/// (`~/actions-runner/_work/r/r`), so a trusted copy into any home folder may land in it.
+#[test]
+fn a_trusted_copy_into_home_on_a_self_hosted_runner_may_leave_a_link() {
+    let steps = format!(
+        "{}            trust_inputs: covered by the inputs\n{}",
+        step("'mv /tmp/t/tool \"$HOME/.local/bin/\"'"),
+        step("'sh tools/check.sh'")
+    );
+    let repo = fixture(
+        "",
+        "        github:\n          runs-on: [self-hosted, linux]\n",
+        &steps,
+    );
+    std::os::unix::fs::symlink("../..", repo.path().join("tools/sub/up")).unwrap();
+    repo.commit("a link up");
+    let explained = explained(&repo);
+    assert!(explained.contains(RUNS), "{explained}");
+}
+
+/// A CircleCI job (`keys` added to it) whose trusted first step runs `run`, then runs `then`,
+/// with a link up two folders at `tools/sub/up`.
+fn trusted_in(keys: &str, run: &str, then: &str) -> String {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &format!(
+            "provider: circleci\nworkflows:\n  ci:\n    jobs:\n      test:\n        image: cimg/base:current\n{keys}        \
+             inputs: ['src/**']\n        steps:\n          - run: '{run}'\n            trust_inputs: covered by the inputs\n          \
+             - run: '{then}'\n"
+        ),
+    )
+    .write("tools/sub/check.sh", "echo checked\n")
+    .write("src/lib.rs", "pub fn one() {}\n");
+    std::os::unix::fs::symlink("../..", repo.path().join("tools/sub/up")).unwrap();
+    repo.commit("a link up");
+    explained(&repo)
+}
+
+/// On CircleCI the project is under the home folder (`~/project`): a trusted copy into the home
+/// folder itself may land in it, while one into another folder there doesn't.
+#[test]
+fn a_trusted_copy_into_circleci_home_counts_only_where_it_holds_the_project() {
+    let trusted = |run: &str| trusted_in("", run, "sh tools/sub/check.sh");
+    let explained = trusted("mv /tmp/t/tool \"$HOME/.local/bin/\"");
+    assert!(!explained.contains("symbolic link"), "{explained}");
+    for run in ["cp -a /tmp/t \"$HOME/\"", "cp -a /tmp/t ~"] {
+        let explained = trusted(run);
+        assert!(explained.contains(RUNS), "{run}: {explained}");
+    }
+    // Another working directory: a folder on the way to it holds it.
+    let keys = "        circleci:\n          working_directory: ~/code/app\n";
+    let explained = trusted_in(
+        keys,
+        "cp -a /tmp/t \"$HOME/code/\"",
+        "sh tools/sub/check.sh",
+    );
+    assert!(explained.contains(RUNS), "{explained}");
+    let explained = trusted_in(
+        keys,
+        "mv /tmp/t/tool \"$HOME/.local/bin/\"",
+        "sh tools/sub/check.sh",
+    );
+    assert!(!explained.contains("symbolic link"), "{explained}");
+    // A copy into the project, by its path from home, in a step cigen can't read, may carry a
+    // link there.
+    let run = "eval \"$SETUP\"; cp -a tools/sub \"$HOME/project/x\"";
+    let explained = trusted_in("", run, "echo hi > x/up/q.log");
+    assert!(explained.contains(RUNS), "{explained}");
+}
+
+/// An archive extracted into the project, in a step cigen reads, may hold a link; one extracted
+/// into `/tmp` can't put one in the project.
+#[test]
+fn an_archive_extracted_into_the_project_may_hold_a_link() {
+    let read = |run: &str| {
+        let steps = format!(
+            "{}{}",
+            step(&format!("'{run}'")),
+            step("'sh tools/sub/check.sh'")
+        );
+        let repo = fixture("", "", &steps);
+        repo.write("t.tgz", "an archive\n");
+        repo.commit("an archive");
+        explained(&repo)
+    };
+    for run in ["tar -xzf t.tgz -C .", "tar -xzf t.tgz -C tools"] {
+        let explained = read(run);
+        assert!(explained.contains(RUNS), "{run}: {explained}");
+    }
+    let explained = read("tar -xzf t.tgz -C /tmp");
+    assert!(!explained.contains("symbolic link"), "{explained}");
+}

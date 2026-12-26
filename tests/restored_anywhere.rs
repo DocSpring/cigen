@@ -270,3 +270,66 @@ fn circleci_restores_and_orb_steps_always_run() {
         );
     }
 }
+
+/// The project's own command (`.cigen/commands/`) is read step by step as the job's own, so
+/// calling it writes nothing cigen doesn't see. An orb step inside one still may, and so does
+/// `restore_cache`.
+#[test]
+fn circleci_project_commands_are_read_as_the_jobs_own_steps() {
+    let with_command = |before: &str, command: &str, body: &str| {
+        let repo = circleci(before, command);
+        repo.write(".cigen/commands/set_vars.yml", body);
+        repo
+    };
+    let plain = "description: sets a value\nsteps:\n  - run: echo set\n";
+    let remote = "          - set_vars\n          - setup_remote_docker: { version: edge }\n";
+    for (before, command) in [
+        (
+            remote,
+            "echo \"$TOKEN\" | docker login -u \"$USER\" --password-stdin",
+        ),
+        (remote, "docker manifest inspect \"$IMAGE\""),
+        (
+            "          - set_vars\n",
+            "docker login -u \"$USER\" --password-stdin",
+        ),
+        (
+            "          - set_vars: {}\n",
+            "docker manifest inspect \"$IMAGE\"",
+        ),
+    ] {
+        assert_eq!(
+            always_runs_warning(&with_command(before, command, plain)),
+            None,
+            "{before} {command}"
+        );
+    }
+    // What the command's own steps do still counts.
+    for (before, body) in [
+        (
+            "          - set_vars\n",
+            "description: installs\nsteps:\n  - node/install-packages\n",
+        ),
+        (
+            "          - set_vars\n",
+            "description: restores\nsteps:\n  - restore_cache: { keys: [tools-v1] }\n",
+        ),
+    ] {
+        let warning = always_runs_warning(&with_command(before, "/opt/tools/build.sh", body));
+        assert!(
+            warning
+                .as_deref()
+                .is_some_and(|w| w.contains(AFTER_FOREIGN)),
+            "{body}: {warning:?}"
+        );
+    }
+    // A real outside path after `setup_remote_docker` still refuses, after an orb step.
+    let orb = "          - node/install-packages\n          - setup_remote_docker\n";
+    let warning = always_runs_warning(&with_command(orb, "docker login -u \"$USER\"", plain));
+    assert!(
+        warning
+            .as_deref()
+            .is_some_and(|w| w.contains(AFTER_FOREIGN)),
+        "{warning:?}"
+    );
+}

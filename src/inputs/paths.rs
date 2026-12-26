@@ -132,6 +132,22 @@ impl Rules {
             .any(|spelling| parts(spelling).starts_with(&path))
     }
 
+    /// Whether `path` (absolute or from home) is inside CircleCI's working directory, however
+    /// it's spelled (`~/project/x`, `/home/circleci/project/x`).
+    pub(super) fn in_working_directory(&self, path: &str) -> bool {
+        let parts = |path: &str| -> Vec<String> {
+            path.split('/')
+                .filter(|part| !part.is_empty() && *part != ".")
+                .map(str::to_string)
+                .collect()
+        };
+        let path = parts(path);
+        self.circleci
+            .iter()
+            .flatten()
+            .any(|spelling| path.starts_with(&parts(spelling)))
+    }
+
     /// `word` (quotes already removed) with the workspace, however it's written, as [`ROOT`].
     pub(super) fn rooted(&self, word: &str) -> String {
         let mut word = GITHUB_WORKSPACE.replace_all(word, ROOT).into_owned();

@@ -78,14 +78,15 @@ impl Walk<'_> {
     }
 
     /// Notes a CircleCI step that may write anywhere outside the project: `restore_cache`, whose
-    /// paths are the ones a save recorded, and an orb's command or one cigen doesn't know.
+    /// paths are the ones a save recorded, and an orb's command or one cigen doesn't know. A call
+    /// of the config's own command isn't one: its steps are read in turn, each checked here.
     fn circleci_step(&self, step: &Value) {
         let name = match step {
             Value::String(name) => name,
             Value::Object(map) if map.len() == 1 => map.keys().next().expect("one key"),
             _ => return,
         };
-        if !CIRCLECI_STEPS.contains(&name.as_str()) {
+        if !CIRCLECI_STEPS.contains(&name.as_str()) && !self.own_commands.contains(name) {
             self.note_foreign();
         }
     }
