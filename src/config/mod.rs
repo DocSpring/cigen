@@ -47,6 +47,7 @@ mod trust_inputs;
 pub mod unmatched_inputs;
 mod when_skipped;
 mod workflow_runner;
+mod working_directory;
 
 pub use code::ErrorCode;
 pub use error::{ConfigError, ConfigErrors};
