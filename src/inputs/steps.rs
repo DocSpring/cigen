@@ -179,6 +179,11 @@ pub(super) struct Walk<'a> {
     job_sql_env: BTreeMap<String, Option<String>>,
     /// [`Walk::job_sql_env`] with the step's own `env:` over it.
     step_sql_env: BTreeMap<String, Option<String>>,
+    /// The job's `env:` or a provider block may set a variable that changes what make reads or
+    /// runs (`env_files::sets_make_env`): every makefile is read for every target.
+    job_make_env: bool,
+    /// [`Walk::job_make_env`] for the step being read: its `env:` or its script.
+    step_make_env: bool,
     /// A step read so far names `$GITHUB_ENV` or `$BASH_ENV`, so it may have set any variable
     /// for the steps after it: none of the job's `env:` values is known after it (#980).
     env_written: bool,
@@ -284,6 +289,8 @@ impl<'a> Walk<'a> {
             bash_env_unread: false,
             job_sql_env: BTreeMap::new(),
             step_sql_env: BTreeMap::new(),
+            job_make_env: false,
+            step_make_env: false,
             env_written: false,
             env_file_mentioned: false,
             left_running: false,
@@ -364,6 +371,8 @@ impl<'a> Walk<'a> {
         self.matrix = matrix::values(job.github.as_ref());
         self.job_sql_env = sql_env::of_job(config, job);
         self.step_sql_env = self.job_sql_env.clone();
+        self.job_make_env = job_make_env(config, job);
+        self.step_make_env = false;
         self.env_written = false;
         self.hosted = job.github_hosted(config.default_runs_on(job));
         self.case_sensitive = case_platform::linux_only(config, job);
@@ -490,4 +499,25 @@ impl<'a> Walk<'a> {
         }
         self.steps_in_order(config, job, commands, &starts, &environments)
     }
+}
+
+/// Whether the job's `env:`, or a provider block of its own, its workflow's or the config's,
+/// may set a variable that changes what make reads or runs (`env_files::sets_make_env`).
+fn job_make_env(config: &CigenConfig, job: &Job) -> bool {
+    let workflow = (job.workflow.as_ref()).and_then(|name| config.workflows.get(name));
+    let blocks = [
+        config.github.as_ref(),
+        config.circleci.as_ref(),
+        workflow.and_then(|workflow| workflow.github.as_ref()),
+        workflow.and_then(|workflow| workflow.circleci.as_ref()),
+        job.github.as_ref(),
+        job.circleci.as_ref(),
+    ];
+    let names = job.env.keys().map(String::as_str);
+    names
+        .into_iter()
+        .any(|name| env_files::script_sets_make_env(name) || name == "SHELL")
+        || blocks.into_iter().flatten().any(|block| {
+            serde_json::to_value(block).is_ok_and(|value| env_files::sets_make_env(&value))
+        })
 }

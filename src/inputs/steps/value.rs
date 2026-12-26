@@ -51,6 +51,15 @@ impl Walk<'_> {
         // The step's own mapping: its `env:` decides over the job's for its SQL (#980).
         if self.depth == 1 {
             self.step_sql_env = sql_env::of_step(&self.job_sql_env, map.get("env"));
+            // What the step's `env:` or its script sets for every `make` it runs.
+            let script = ["run", "command"]
+                .iter()
+                .filter_map(|key| map.get(*key).and_then(Value::as_str));
+            self.step_make_env = (map.get("env")).is_some_and(|env| {
+                super::env_files::sets_make_env(&serde_json::json!({"env": env}))
+            }) || script
+                .into_iter()
+                .any(super::env_files::script_sets_make_env);
         }
         if let Some(Value::Object(env)) = map.get("env") {
             self.env_vars(

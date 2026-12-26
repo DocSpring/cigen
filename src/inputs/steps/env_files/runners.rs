@@ -1,6 +1,7 @@
 //! The files a task runner reads in the directory it runs in without being told (`Makefile`,
 //! `package.json`, `rakelib/*.rake`), which the environment-file search follows (`scan.rs`).
 
+use super::make_goals::{self, Goals};
 use super::npm::{self, Selection};
 use super::scan::Scan;
 use crate::inputs::paths::resolve;
@@ -15,12 +16,14 @@ pub(super) const RUNNERS: &[&str] = &[
 impl Scan<'_> {
     /// The files `runner` reads in `dir` without being told. A package manager's `package.json`
     /// files carry the scripts the text runs (`selection`, `npm.rs`), and its settings in `dir`
-    /// and each directory above are read whole.
+    /// and each directory above are read whole. A makefile carries the targets the text's
+    /// `make` runs (`goals`, `make_goals.rs`).
     pub(super) fn runner_files(
         &self,
         dir: &str,
         runner: &str,
         selection: &Selection,
+        goals: &Goals,
     ) -> Vec<String> {
         if npm::MANAGERS.contains(&runner) || npm::EXECUTORS.contains(&runner) {
             let mut files: Vec<String> = Vec::new();
@@ -40,7 +43,8 @@ impl Scan<'_> {
             return files;
         }
         let names: &[&str] = match runner {
-            "make" | "gmake" => &["Makefile", "makefile", "GNUmakefile"],
+            // make reads the first of these that exists.
+            "make" | "gmake" => &["GNUmakefile", "makefile", "Makefile"],
             "rake" | "rails" => &["Rakefile", "rakefile", "Rakefile.rb"],
             "just" => &["justfile", "Justfile", ".justfile"],
             "task" => &[
@@ -55,9 +59,30 @@ impl Scan<'_> {
         // make's `$(CURDIR)` is `dir`, in the makefile and every one it includes (#705's review).
         if matches!(runner, "make" | "gmake") {
             let curdir = dir.trim_matches('/');
-            files = (files.iter())
-                .map(|file| super::own_dirs::with_curdir(file, curdir))
-                .collect();
+            let goals = if self.every_make_target() {
+                &None
+            } else {
+                goals
+            };
+            // make reads the first that exists. One cigen can't tell about (in a submodule, or
+            // unreadable) is read, and the search goes on past it.
+            let mut read = Vec::new();
+            for file in files {
+                let exists = match self.in_submodule(&file) {
+                    true => None,
+                    false => crate::tree::is_file(self.root, Path::new(&file)).ok(),
+                };
+                if exists != Some(false) {
+                    read.push(make_goals::with_goals(
+                        super::own_dirs::with_curdir(&file, curdir),
+                        goals,
+                    ));
+                }
+                if exists == Some(true) {
+                    break;
+                }
+            }
+            files = read;
         }
         // rake imports `rakelib/*.rake`, and Rails `lib/tasks/**/*.rake`.
         if matches!(runner, "rake" | "rails") {

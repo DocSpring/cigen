@@ -2884,7 +2884,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
 a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `tests/read_only_file_scan.rs`), a file
    that isn't text counting as a match, followed through every name each holds (the
    seen set bounds it), a script's own directory resolved, a nested script by an unseen directory refused, the files of
-   a task runner the text runs in each directory it names, and a local action's steps read in order, nested ones
+   a task runner the text runs in each directory it names (a makefile only for the recipes the text's `make X`
+   reaches, with every line make reads as it parses the file, and whole on any form it can't read:
+   `env_files/make_goals.rs`, `env_files/make_narrow.rs`, `tests/env_file_make_targets.rs`; only the first of
+   `GNUmakefile`, `makefile` and `Makefile` that exists), and a local action's steps read in order, nested ones
    included (#529, `steps/env_files/scan.rs`, `tests/env_file_reach*.rs`); a local action after such a write, or its own
    step after one, is unhashable; every file is read as UTF-8 or Latin-1 and, with a NUL, as UTF-16 LE and BE at both
    alignments (`env_files/bytes.rs`), each reading searched and followed, a word looked up only when its last part is a
@@ -4145,6 +4148,12 @@ create-vite@5.5.2` and `uvx ruff@0.6.9` read as pinned (#715), but the runner re
     script. A large public project's CI hits all three. The way out is `trust_inputs` on the step, with the files it
     reaches in the job's `inputs` (the prose example in `docs/src/content/docs/inputs.md`, "`trust_inputs` on a
     step").
+74. **A `make` a program runs reads the whole makefile.** The search for env-file writes reads only the recipes a
+    `make X` reaches when it finds `make X` in shell text (`env_files/make_goals.rs`). A JavaScript or Python file
+    that runs make (`spawn('make')`, `subprocess.run(["make", target])`) gives no goals cigen can read, so every
+    recipe counts, and one that writes `$GITHUB_ENV` refuses the job's later steps. A package script that runs a
+    JavaScript build file hits this. The refusal is sound, so it's no false skip. Reading goals out of each language's
+    call forms would fix it.
 
 ## Next
 
