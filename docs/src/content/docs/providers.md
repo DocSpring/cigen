@@ -95,8 +95,12 @@ covers your own workflows as well). Drop the ignore once you run an actionlint r
   job that records its pass once every container has passed.
 - `.circleci/ungated.yml`, with any job waiting for a commit flag: `main.yml` without those jobs, which the setup job
   continues with when it can't tell which flags the commit set ([commit flags](/docs/configuration/#commit-flags)).
+- `.circleci/graph.yml`, with any job in another's `after`, any job that restores a need's outputs, or any placed
+  job: the job graph the setup job's plan reads (unreleased, on main). It used to be flags on each plan command.
+  CircleCI passes a step's command to bash as one argument, and Linux caps one argument at 128 KiB, so a project of
+  about 150 jobs failed with "argument list too long".
 
-Both start with the header a GitHub workflow has, naming the config and the command that regenerates them (see
+Each starts with the header a GitHub workflow has, naming the config and the command that regenerates them (see
 [the files cigen owns](/docs/cli/#the-files-cigen-owns)).
 
 Jobs check out with CircleCI's `checkout` step, or with the shallow-checkout command when the top-level `circleci:`

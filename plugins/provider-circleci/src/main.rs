@@ -28,6 +28,7 @@ mod outputs_warnings;
 mod passes;
 mod pipeline_values;
 mod placements;
+mod plan_graph;
 mod recorder;
 mod setup_config;
 mod setup_job;

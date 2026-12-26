@@ -14,6 +14,7 @@ mod approvals;
 pub(crate) mod channels;
 mod continuation;
 mod entries;
+pub mod graph;
 mod images;
 mod look_up;
 mod own_jobs;

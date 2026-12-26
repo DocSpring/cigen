@@ -159,16 +159,18 @@ fn on_circleci_the_approval_and_the_deploy_require_every_ci_job() {
     std::fs::write(dir.path().join("main.yml"), &main).unwrap();
     std::fs::create_dir_all(dir.path().join("passed")).unwrap();
     std::fs::write(dir.path().join("passed/lint"), "").unwrap();
-    // The `after` edges the setup job hands the plan, as generated.
+    // The `after` edges the setup job's plan reads, from the graph as generated.
     let setup = std::fs::read_to_string(repo.path().join(".circleci/config.yml")).unwrap();
-    let edges: Vec<&str> = setup
-        .split("--after ")
-        .skip(1)
-        .map(|rest| rest.split_whitespace().next().unwrap())
+    assert!(setup.contains("--graph .circleci/graph.yml"), "{setup}");
+    let graph_file = repo.path().join(".circleci/graph.yml");
+    let graph: serde_yaml::Value =
+        serde_yaml::from_str(&std::fs::read_to_string(&graph_file).unwrap()).unwrap();
+    let edges: Vec<&str> = (graph["after"].as_sequence().unwrap().iter())
+        .map(|edge| edge.as_str().unwrap())
         .collect();
     assert!(
         edges.contains(&"hold=lint") && edges.contains(&"deploy=lint"),
-        "{setup}"
+        "{graph:?}"
     );
     let mut args = vec![
         "plan",
@@ -178,10 +180,10 @@ fn on_circleci_the_approval_and_the_deploy_require_every_ci_job() {
         "passed",
         "--output",
         "planned.yml",
+        "--graph",
     ];
-    for edge in &edges {
-        args.extend(["--after", edge]);
-    }
+    let graph_path = graph_file.display().to_string();
+    args.push(&graph_path);
     let output = support::cigen()
         .current_dir(dir.path())
         .args(&args)

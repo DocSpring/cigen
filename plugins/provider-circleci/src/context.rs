@@ -96,6 +96,18 @@ pub(crate) fn build_circleci_fragments(
         order: 0,
     });
 
+    // The job graph the setup job's plan reads (`plan_graph.rs`).
+    let variants = crate::setup_config::all_job_variants(&context)?;
+    if let Some(yaml) = crate::plan_graph::Graph::of(&context, &variants)?.yaml()? {
+        fragments.push(Fragment {
+            path: crate::plan_graph::GRAPH.to_string(),
+            content: yaml,
+            strategy: 0, // Replace
+            format: "yaml".to_string(),
+            order: 0,
+        });
+    }
+
     // 3. With flag-gated jobs, the continued config without them: what the setup job continues
     // with when it can't establish the commit's flags, or can't plan.
     if crate::flag_gates::any(schema) {

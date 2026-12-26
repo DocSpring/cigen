@@ -62,6 +62,12 @@ pub(super) fn decide(
         Some(at) if at + 1 < args.len() => args[at + 1] = planned.display().to_string(),
         _ => return Err(format!("no `--output` in: {line}")),
     }
+    // The job graph is beside the config, from the directory the setup job runs in.
+    if let Some(at) = args.iter().position(|word| word == "--graph")
+        && let Some(graph) = args.get_mut(at + 1)
+    {
+        *graph = setup.dir.join(&*graph).display().to_string();
+    }
     // `cannot_plan`: the pipeline continues with every job but those waiting for a flag.
     let continued = match commands.plan(&args) {
         Ok(()) => std::fs::read_to_string(&planned).map_err(|e| format!("{e}"))?,
