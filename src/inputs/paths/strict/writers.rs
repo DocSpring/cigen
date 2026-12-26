@@ -162,17 +162,22 @@ impl Parser<'_> {
         let links_made = name == "ln" || symbolic.is_some();
         let links = links_made.then(|| links::placed(linked)).flatten();
         self.links.extend(links.iter().flatten().cloned());
+        // Where a copy or an extraction lands, with the workspace however it's spelled as the
+        // root (`~/project/x` on CircleCI, `$GITHUB_WORKSPACE/x`): one into the project by such a
+        // path is in the project (#1044). A symbolic link made there is refused already, as a
+        // write outside the project.
+        let rooted: Vec<String> = texts.iter().map(|text| self.rules.rooted(text)).collect();
         if links_made {
             self.made
                 .extend(links::made(linked).into_iter().map(Made::Link));
         }
         // A copy, move or hard link of a link is another link (#580).
-        self.made.extend(copies::copy(name, &texts));
+        self.made.extend(copies::copy(name, &rooted));
         // An archive may hold links cigen can't see, and so may another tree or a patch: any
         // write that may make a link (#588), unless it's a needed job's artifact extracted,
         // whose files that job's hash covers (#579).
         if !self.extracts_artifact(name, args) {
-            self.made.extend(extracts::extracted(name, &texts));
+            self.made.extend(extracts::extracted(name, &rooted));
         }
         let outside = match &links {
             // Each read with the operand it comes from: one that expands names nothing.

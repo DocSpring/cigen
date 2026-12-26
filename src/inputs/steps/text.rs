@@ -130,7 +130,10 @@ fn literal_folder(word: &str, holds: &dyn Fn(&str) -> bool) -> Option<String> {
     }
     let word = match word.strip_prefix(crate::inputs::paths::ROOT) {
         Some(rest) => rest.trim_start_matches('/'),
-        None if word.starts_with(['/', '~']) => return None,
+        None if word.starts_with('/') => return None,
+        // Another user's home (`~circleci/project` is CircleCI's project) or `~+` may hold the
+        // project (#1044).
+        None if word.starts_with('~') => return Some(String::new()),
         None => word,
     };
     let place = match word.find(['$', '`', '*', '?', '[', '{', '\\', '"', '\'']) {
@@ -569,6 +572,9 @@ mod unread_tests {
             "$HOME/.local/../x",
             "\"$HOME/.local/$X\"/..",
             "'$HOME'/x",
+            "~circleci/project/x",
+            "~runner/work",
+            "~+/x",
         ] {
             assert_eq!(literal_folder_(word).as_deref(), Some(""), "{word}");
         }

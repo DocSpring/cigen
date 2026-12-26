@@ -3251,10 +3251,11 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    reads every spelling of `-t` and `ln`'s one-operand form, and `literal_folder`, which stops at a quote too; a
    destination from the home folder, `text.rs::from_home`, is outside only when literal, with no `..`, on a runner
    `case_platform::linux_only` places, and not holding the project, `Walk::home_holds_project`: CircleCI's
-   `working_directory` by `Rules::holds_working_directory` or `in_working_directory`, GitHub's home or `~/work`), or
+   `working_directory` by `Rules::holds_working_directory` or `in_working_directory`, GitHub's home or `~/work`; another user's home or `~+` is anywhere, #1044), or
    anywhere for none, for one that resolves to the root, or in a step with a `cd`. `cp -s` is read as `ln -s`
    (`copies::symbolic_copy`), and a word that names a link an earlier step made counts as through it
-   (`through_links::through_a_link`). For a copy: where each source lands becomes a link when the source is one (the job's, or the
+   (`through_links::through_a_link`). The words a copy or extraction records go through `Rules::rooted` first
+   (#1044), so a destination spelled from the workspace lands in the project. For a copy: where each source lands becomes a link when the source is one (the job's, or the
    checkout's by `tree::is_link`; a failed question counts), and each link under a source folder, the job's or the
    checkout's (`tree::links_under`, from the index, so sparse-safe), lands under the destination, under both readings of
    a destination that may be a folder. Made links are stored and matched lowercased, as a disk that ignores case reads
