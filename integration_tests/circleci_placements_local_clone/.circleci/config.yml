@@ -86,13 +86,40 @@ commands:
               exit 1
           fi
 
-          # Create SSH directory if not exists
-          if [ ! -d ~/.ssh ]; then
-              mkdir -p ~/.ssh
-              chmod 700 ~/.ssh
+          # What CircleCI's built-in checkout writes: the hosts' published SSH keys (pinned, never
+          # scanned), and the project's checkout key.
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+          github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+          github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
+          bitbucket.org ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDQeJzhupRu0u0cdegZIa8e86EG2qOCsIsD1Xw0xSeiPDlCr7kq97NLmMbpKTX6Esc30NuoqEEHCuc7yWtwp8dI76EEEB1VqY9QJq6vk+aySyboD5QF61I/1WeTwu+deCbgKMGbUijeXhtfbxSxm6JwGrXrhBdofTsbKRUsrN1WoNgUa8uqN1Vx6WAJw1JHPhglEGGHea6QICwJOAr/6mrui/oB7pkaWKHj3z7d1IC4KWLtY47elvjbaTlkN04Kc/5LFEirorGYVbt15kAUlqGM65pk6ZBxtaO3+30LVlORZkxOh+LKL/BvbZ/iRNhItLqNyieoQj/uh/7Iv4uyH/cV/0b4WDSd3DptigWq84lJubb9t/DnZlrJazxyDCulTmKdOR7vs9gMTo+uoIrPSb8ScTtvw65+odKAlBj59dhnVp9zd7QUojOpXlL62Aw56U4oO+FALuevvMjiWeavKhJqlR7i5n9srYcrNV7ttmDw7kf/97P5zauIhxcjX+xHv4M=
+          bitbucket.org ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBPIQmuzMBuKdWeF4+a2sjSSpBK0iqitSQ+5BM9KhpexuGt20JpTVM7u5BDZngncgrqDMbWdxMWWOGtZ9UgbqgZE=
+          bitbucket.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIazEu89wgQZ4bqs3d63QSMzYVa0MuJ2e2gKTKqu+UUO
+          gitlab.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFSMqzJeV9rUzU4kWitGjeR4PWSa29SPqJ1fVkhtj3Hw9xjLVXVYrU9QlYWrOLXBpQ6KWjbjTDTdDkoohFzgbEY=
+          gitlab.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf
+          gitlab.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCsj2bNKTBSpIYDEGk9KxsGh3mySTRgMtXL583qmBpzeQ+jqCMRgBqB98u3z++J1sKlXHWfM9dyhSevkMwSbhoR8XIq/U0tCNyokEi/ueaBMCvbcTHhO7FcwzY92WK4Yt0aGROY5qX2UKSeOvuP4D6TPqKF1onrSzH9bx9XUf2lEdWT/ia1NEKjunUqu1xOB/StKDHMoX4/OKyIzuS0q/T1zOATthvasJFoPrAjkohTyaDUz2LN5JoH839hViyEG82yB+MjcFV5MU3N1l1QL3cVUCh93xSaua1N85qivl+siMkPGbO5xR/En4iEY6K2XPASUEMaieWVNTRCtJ4S8H+9' >> ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          # Batch mode: an unknown host or a missing key fails the fetch at once, where ssh would otherwise
+          # wait at a prompt until the step times out. Strict host key checking whatever the image's
+          # ssh_config says (`no` or `accept-new` would take an unknown or changed key): the known hosts
+          # are the keys above, the image's own and any scanned.
+          CIGEN_SSH="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"
+          if [ -n "${CHECKOUT_KEY:-}" ]; then
+            cigen_key="$HOME/.ssh/id_cigen_checkout"
+            (umask 077; printf '%s\n' "$CHECKOUT_KEY" > "$cigen_key")
+            # Only this key, whatever the image's ssh_config says.
+            CIGEN_SSH="$CIGEN_SSH -i '$cigen_key' -o IdentitiesOnly=yes"
+          elif ! ssh-add -l >/dev/null 2>&1; then
+            # CircleCI may load the checkout key into the job's SSH agent instead, which ssh uses.
+            case "${CIRCLE_REPOSITORY_URL:-}" in
+              git@*|ssh://*)
+                echo "WARNING: \$CHECKOUT_KEY isn't set and the SSH agent holds no key, so an SSH checkout of $CIRCLE_REPOSITORY_URL may fail: check the project has a checkout key (Project Settings, SSH Keys), or add one with add_ssh_keys" >&2
+                ;;
+            esac
           fi
 
-          # Add SSH host keys based on keyscan parameters
+          # Scan a host's SSH key too, when asked
           if [ "$KEYSCAN_GITHUB" = "true" ]; then
               echo "Adding GitHub SSH host key..."
               ssh-keyscan -H github.com >> ~/.ssh/known_hosts 2>/dev/null || true
@@ -157,8 +184,10 @@ commands:
               fi
           fi
 
-          # Configure Git for CircleCI
+          # Configure Git for CircleCI. The repository's own ssh command serves every later fetch
+          # too (cigen fetches blobs of a sparse checkout with it).
           git config gc.auto 0
+          git config core.sshCommand "$CIGEN_SSH"
 
           # Perform shallow fetch
           echo "Fetching with options: $FETCH_OPTIONS"
@@ -227,7 +256,40 @@ commands:
           CIGEN_LOCAL_CLONE: << parameters.mirrors >>
           CIGEN_LOCAL_CLONE_TIMEOUT: << parameters.timeout >>
           CIGEN_LOCAL_CLONE_KEYSCAN: << parameters.keyscan >>
-          CIGEN_LOCAL_CLONE_PREPARE: 'set +e +o pipefail; s() { echo "cigen local clone: $1, so the checkout fetches everything itself"; exit 0; }; G() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }; [ -z "${CIRCLE_PR_REPONAME-}" ] || s "it''s a pull request from a fork"; for h in ${CIGEN_LOCAL_CLONE_KEYSCAN-}; do mkdir -p ~/.ssh && ssh-keyscan -H "$h" >> ~/.ssh/known_hosts 2>/dev/null; done; [ "$(uname -s)" = Linux ] || s "it runs on Linux only"; for c in flock timeout split nproc sort comm; do command -v "$c" >/dev/null || s "this runner has no $c"; done; { [ "$(printf ''a\0'' | sed -z ''s/a/b/'' 2>/dev/null | tr -d ''\0'')" = b ] && printf ''a\0'' | sort -z >/dev/null 2>&1 && comm -z /dev/null /dev/null >/dev/null 2>&1; } || s "this runner''s sed, sort or comm has no -z"; r="${CIRCLE_WORKING_DIRECTORY/#\~/$HOME}"; g="$r/.git"; a="$g/objects/info/alternates"; if [ -f "$a" ]; then while IFS= read -r o; do [ -d "$o" ] || { echo "cigen local clone: $o is gone, so $g is removed"; rm -rf "$g"; break; }; done < "$a"; fi; if [ -f "$g/index" ]; then x=''^[a-zS] ''; [ "${CIGEN_LOCAL_CLONE_SPARSE-}" = true ] && x=''^[a-z] ''; G -C "$r" ls-files -v 2>/dev/null | grep -q "$x" && { echo "cigen local clone: $g/index marks files git doesn''t read, so it''s removed"; rm -f "$g/index"; }; fi; m="$CIGEN_LOCAL_CLONE/$CIRCLE_PROJECT_USERNAME/$CIRCLE_PROJECT_REPONAME.git"; t="${CIGEN_LOCAL_CLONE_TIMEOUT:-300}"; u="$CIRCLE_REPOSITORY_URL"; mkdir -p "${m%/*}" || s "it can''t create ${m%/*}"; exec 9>"$m.lock" || s "it can''t open $m.lock"; flock -w "$t" 9 || s "another job held the mirror for ${t}s"; if [ ! -d "$m/objects" ]; then rm -rf "$m"; G init -q --bare "$m" || s "it can''t create $m"; fi; printf ''[core]\n\trepositoryformatversion = 0\n\tbare = true\n[gc]\n\tauto = 0\n'' > "$m/config" || s "it can''t write $m/config"; find "$m" -name ''*.lock'' -type f -delete; f() { timeout "$t" git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "$m" -c protocol.version=2 fetch --quiet --no-tags "$@"; }; f --prune "$u" ''+refs/heads/*:refs/heads/*'' || echo "cigen local clone: the mirror''s branches weren''t updated (if this repeats, delete $m)"; f "$u" "+$CIGEN_LOCAL_CLONE_SHA:refs/cigen/last" || echo "cigen local clone: the mirror didn''t get $CIGEN_LOCAL_CLONE_SHA"; exec 9>&-; o="$m/objects"; if [ -d "$g" ]; then { mkdir -p "${a%/*}" && { grep -qxF "$o" "$a" 2>/dev/null || echo "$o" >> "$a"; }; } || s "it can''t write $a"; else h=$(G -C "$m" rev-parse -q --verify ''refs/cigen/last^{commit}'' || G -C "$m" for-each-ref --count=1 --format=''%(objectname)'' refs/heads); [ -n "$h" ] || s "the mirror is empty"; { mkdir -p "$r" && G init -q "$r" && echo "$o" > "$a" && G -C "$r" remote add origin "$u" && G -C "$r" update-ref --no-deref HEAD "$h"; } || { rm -rf "$g"; s "it couldn''t set up $g"; }; fi; echo "cigen local clone: $r borrows objects from $m"'
+          CIGEN_LOCAL_CLONE_SSH: |-
+            # What CircleCI's built-in checkout writes: the hosts' published SSH keys (pinned, never
+            # scanned), and the project's checkout key.
+            mkdir -p ~/.ssh
+            chmod 700 ~/.ssh
+            printf '%s\n' 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+            github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+            github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
+            bitbucket.org ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDQeJzhupRu0u0cdegZIa8e86EG2qOCsIsD1Xw0xSeiPDlCr7kq97NLmMbpKTX6Esc30NuoqEEHCuc7yWtwp8dI76EEEB1VqY9QJq6vk+aySyboD5QF61I/1WeTwu+deCbgKMGbUijeXhtfbxSxm6JwGrXrhBdofTsbKRUsrN1WoNgUa8uqN1Vx6WAJw1JHPhglEGGHea6QICwJOAr/6mrui/oB7pkaWKHj3z7d1IC4KWLtY47elvjbaTlkN04Kc/5LFEirorGYVbt15kAUlqGM65pk6ZBxtaO3+30LVlORZkxOh+LKL/BvbZ/iRNhItLqNyieoQj/uh/7Iv4uyH/cV/0b4WDSd3DptigWq84lJubb9t/DnZlrJazxyDCulTmKdOR7vs9gMTo+uoIrPSb8ScTtvw65+odKAlBj59dhnVp9zd7QUojOpXlL62Aw56U4oO+FALuevvMjiWeavKhJqlR7i5n9srYcrNV7ttmDw7kf/97P5zauIhxcjX+xHv4M=
+            bitbucket.org ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBPIQmuzMBuKdWeF4+a2sjSSpBK0iqitSQ+5BM9KhpexuGt20JpTVM7u5BDZngncgrqDMbWdxMWWOGtZ9UgbqgZE=
+            bitbucket.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIazEu89wgQZ4bqs3d63QSMzYVa0MuJ2e2gKTKqu+UUO
+            gitlab.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFSMqzJeV9rUzU4kWitGjeR4PWSa29SPqJ1fVkhtj3Hw9xjLVXVYrU9QlYWrOLXBpQ6KWjbjTDTdDkoohFzgbEY=
+            gitlab.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf
+            gitlab.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCsj2bNKTBSpIYDEGk9KxsGh3mySTRgMtXL583qmBpzeQ+jqCMRgBqB98u3z++J1sKlXHWfM9dyhSevkMwSbhoR8XIq/U0tCNyokEi/ueaBMCvbcTHhO7FcwzY92WK4Yt0aGROY5qX2UKSeOvuP4D6TPqKF1onrSzH9bx9XUf2lEdWT/ia1NEKjunUqu1xOB/StKDHMoX4/OKyIzuS0q/T1zOATthvasJFoPrAjkohTyaDUz2LN5JoH839hViyEG82yB+MjcFV5MU3N1l1QL3cVUCh93xSaua1N85qivl+siMkPGbO5xR/En4iEY6K2XPASUEMaieWVNTRCtJ4S8H+9' >> ~/.ssh/known_hosts
+            chmod 600 ~/.ssh/known_hosts
+            # Batch mode: an unknown host or a missing key fails the fetch at once, where ssh would otherwise
+            # wait at a prompt until the step times out. Strict host key checking whatever the image's
+            # ssh_config says (`no` or `accept-new` would take an unknown or changed key): the known hosts
+            # are the keys above, the image's own and any scanned.
+            CIGEN_SSH="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"
+            if [ -n "${CHECKOUT_KEY:-}" ]; then
+              cigen_key="$HOME/.ssh/id_cigen_checkout"
+              (umask 077; printf '%s\n' "$CHECKOUT_KEY" > "$cigen_key")
+              # Only this key, whatever the image's ssh_config says.
+              CIGEN_SSH="$CIGEN_SSH -i '$cigen_key' -o IdentitiesOnly=yes"
+            elif ! ssh-add -l >/dev/null 2>&1; then
+              # CircleCI may load the checkout key into the job's SSH agent instead, which ssh uses.
+              case "${CIRCLE_REPOSITORY_URL:-}" in
+                git@*|ssh://*)
+                  echo "WARNING: \$CHECKOUT_KEY isn't set and the SSH agent holds no key, so an SSH checkout of $CIRCLE_REPOSITORY_URL may fail: check the project has a checkout key (Project Settings, SSH Keys), or add one with add_ssh_keys" >&2
+                  ;;
+              esac
+            fi
+          CIGEN_LOCAL_CLONE_PREPARE: 'set +e +o pipefail; s() { echo "cigen local clone: $1, so the checkout fetches everything itself"; exit 0; }; G() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }; [ -z "${CIRCLE_PR_REPONAME-}" ] || s "it''s a pull request from a fork"; CIGEN_SSH="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"; eval "${CIGEN_LOCAL_CLONE_SSH-}"; for h in ${CIGEN_LOCAL_CLONE_KEYSCAN-}; do ssh-keyscan -H "$h" >> ~/.ssh/known_hosts 2>/dev/null; done; [ "$(uname -s)" = Linux ] || s "it runs on Linux only"; for c in flock timeout split nproc sort comm; do command -v "$c" >/dev/null || s "this runner has no $c"; done; { [ "$(printf ''a\0'' | sed -z ''s/a/b/'' 2>/dev/null | tr -d ''\0'')" = b ] && printf ''a\0'' | sort -z >/dev/null 2>&1 && comm -z /dev/null /dev/null >/dev/null 2>&1; } || s "this runner''s sed, sort or comm has no -z"; r="${CIRCLE_WORKING_DIRECTORY/#\~/$HOME}"; g="$r/.git"; a="$g/objects/info/alternates"; if [ -f "$a" ]; then while IFS= read -r o; do [ -d "$o" ] || { echo "cigen local clone: $o is gone, so $g is removed"; rm -rf "$g"; break; }; done < "$a"; fi; if [ -f "$g/index" ]; then x=''^[a-zS] ''; [ "${CIGEN_LOCAL_CLONE_SPARSE-}" = true ] && x=''^[a-z] ''; G -C "$r" ls-files -v 2>/dev/null | grep -q "$x" && { echo "cigen local clone: $g/index marks files git doesn''t read, so it''s removed"; rm -f "$g/index"; }; fi; m="$CIGEN_LOCAL_CLONE/$CIRCLE_PROJECT_USERNAME/$CIRCLE_PROJECT_REPONAME.git"; t="${CIGEN_LOCAL_CLONE_TIMEOUT:-300}"; u="$CIRCLE_REPOSITORY_URL"; mkdir -p "${m%/*}" || s "it can''t create ${m%/*}"; exec 9>"$m.lock" || s "it can''t open $m.lock"; flock -w "$t" 9 || s "another job held the mirror for ${t}s"; if [ ! -d "$m/objects" ]; then rm -rf "$m"; G init -q --bare "$m" || s "it can''t create $m"; fi; printf ''[core]\n\trepositoryformatversion = 0\n\tbare = true\n[gc]\n\tauto = 0\n'' > "$m/config" || s "it can''t write $m/config"; find "$m" -name ''*.lock'' -type f -delete; f() { GIT_SSH_COMMAND="$CIGEN_SSH" timeout "$t" git -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "$m" -c protocol.version=2 fetch --quiet --no-tags "$@"; }; f --prune "$u" ''+refs/heads/*:refs/heads/*'' || echo "cigen local clone: the mirror''s branches weren''t updated (if this repeats, delete $m)"; f "$u" "+$CIGEN_LOCAL_CLONE_SHA:refs/cigen/last" || echo "cigen local clone: the mirror didn''t get $CIGEN_LOCAL_CLONE_SHA"; exec 9>&-; o="$m/objects"; if [ -d "$g" ]; then { mkdir -p "${a%/*}" && { grep -qxF "$o" "$a" 2>/dev/null || echo "$o" >> "$a"; }; } || s "it can''t write $a"; else h=$(G -C "$m" rev-parse -q --verify ''refs/cigen/last^{commit}'' || G -C "$m" for-each-ref --count=1 --format=''%(objectname)'' refs/heads); [ -n "$h" ] || s "the mirror is empty"; { mkdir -p "$r" && G init -q "$r" && echo "$o" > "$a" && G -C "$r" remote add origin "$u" && G -C "$r" update-ref --no-deref HEAD "$h"; } || { rm -rf "$g"; s "it couldn''t set up $g"; }; fi; echo "cigen local clone: $r borrows objects from $m"'
         command: |
           export CIGEN_LOCAL_CLONE_SHA="$CIRCLE_SHA1"
           (eval "$CIGEN_LOCAL_CLONE_PREPARE") || echo "cigen local clone: Prepare failed, so the checkout fetches everything itself"

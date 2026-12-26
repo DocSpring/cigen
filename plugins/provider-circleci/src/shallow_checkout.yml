@@ -68,13 +68,9 @@ cigen_shallow_checkout:
               exit 1
           fi
 
-          # Create SSH directory if not exists
-          if [ ! -d ~/.ssh ]; then
-              mkdir -p ~/.ssh
-              chmod 700 ~/.ssh
-          fi
+          CIGEN_SSH_SETUP
 
-          # Add SSH host keys based on keyscan parameters
+          # Scan a host's SSH key too, when asked
           if [ "$KEYSCAN_GITHUB" = "true" ]; then
               echo "Adding GitHub SSH host key..."
               ssh-keyscan -H github.com >> ~/.ssh/known_hosts 2>/dev/null || true
@@ -139,8 +135,10 @@ cigen_shallow_checkout:
               fi
           fi
 
-          # Configure Git for CircleCI
+          # Configure Git for CircleCI. The repository's own ssh command serves every later fetch
+          # too (cigen fetches blobs of a sparse checkout with it).
           git config gc.auto 0
+          git config core.sshCommand "$CIGEN_SSH"
 
           # Perform shallow fetch
           echo "Fetching with options: $FETCH_OPTIONS"

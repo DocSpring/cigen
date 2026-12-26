@@ -10,11 +10,9 @@
 //! the repository there and fetches into it with `--filter=blob:none` added: the command every
 //! job shares is unchanged, so a config without the setting is too.
 //!
-//! CircleCI's built-in checkout writes the SSH host keys of GitHub and Bitbucket and the project's
-//! checkout key (`$CHECKOUT_KEY`); a custom checkout must do both itself. The preparing step writes
-//! the published host keys of github.com, bitbucket.org and gitlab.com (`known_hosts`, with its
-//! sources) and, when `$CHECKOUT_KEY` is set, the key, which the repository's `core.sshCommand`
-//! names, so the checkout and every blob cigen fetches later use it.
+//! The shallow checkout command prepares SSH (`crate::ssh`: the published host keys and the
+//! checkout key) and sets the repository's `core.sshCommand`, so the checkout and every blob
+//! cigen fetches later use it.
 
 use crate::job::build_checkout_invocation;
 use crate::options::CheckoutConfig;
@@ -24,9 +22,6 @@ use std::collections::BTreeSet;
 
 /// The shallow checkout command's own default fetch options (`shallow_checkout.yml`).
 const DEFAULT_FETCH: &str = "--depth 10";
-
-/// The published SSH host keys of github.com, bitbucket.org and gitlab.com, with their sources.
-const KNOWN_HOSTS: &str = include_str!("known_hosts");
 
 /// The folders a sparse setup checkout holds, beside the root's files: the config's folder,
 /// `.cigen/` (both in the project, `base_dir`), `.circleci/`, where the continuation reads the
@@ -77,8 +72,8 @@ pub(crate) fn checkout_steps(checkout: &CheckoutConfig, set: &[String]) -> Vec<V
 }
 
 /// Makes the working directory a repository whose `origin` is the project's, blobless, and
-/// sparse, with the SSH host keys and checkout key CircleCI's own checkout would write: what the
-/// shallow checkout then fetches and checks out into.
+/// sparse: what the shallow checkout then fetches and checks out into, writing the SSH host keys
+/// and the checkout key first.
 fn prepare_step(set: &[String]) -> Value {
     // Each folder is a project path cigen built (letters, digits, `.`, `_`, `-`, `/`), quoted for
     // the shell all the same.
@@ -96,33 +91,13 @@ if [ -e .git ] || [ -n "$(ls -A . 2>/dev/null)" ]; then
   echo "ERROR: the working directory isn't empty, so the sparse checkout can't start a repository in it" >&2
   exit 1
 fi
-# What CircleCI's built-in checkout writes: the hosts' SSH keys, and the project's checkout key.
-mkdir -p ~/.ssh
-chmod 700 ~/.ssh
-cat >> ~/.ssh/known_hosts \<<'CIGEN_KNOWN_HOSTS'
-{}CIGEN_KNOWN_HOSTS
-chmod 600 ~/.ssh/known_hosts
 git init --quiet
-if [ -n "${{CHECKOUT_KEY:-}}" ]; then
-  key="$HOME/.ssh/id_cigen_checkout"
-  (umask 077; printf '%s\n' "$CHECKOUT_KEY" > "$key")
-  # Only this key, and only the hosts known above, whatever the image's ssh_config says.
-  git config core.sshCommand "ssh -i '$key' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
-elif ! ssh-add -l >/dev/null 2>&1; then
-  # CircleCI may load the checkout key into the job's SSH agent instead, which ssh uses.
-  case "$CIRCLE_REPOSITORY_URL" in
-    git@*|ssh://*)
-      echo "WARNING: \$CHECKOUT_KEY isn't set and the SSH agent holds no key, so an SSH checkout of $CIRCLE_REPOSITORY_URL may fail: check the project has a checkout key (Project Settings, SSH Keys), or add one with add_ssh_keys" >&2
-      ;;
-  esac
-fi
 git remote add origin "$CIRCLE_REPOSITORY_URL"
 # A blobless partial clone: cigen fetches the blob of each file outside the sparse set it hashes.
 git config remote.origin.promisor true
 git config remote.origin.partialclonefilter blob:none
 git sparse-checkout set --cone {}
 echo "Sparse checkout of: {}""#,
-        KNOWN_HOSTS,
         folders.join(" "),
         set.join(", ")
     );
@@ -195,67 +170,52 @@ mod tests {
         assert!(!text.contains("blob:none --"), "{text}");
     }
 
+    /// The shallow checkout command every job shares, as the config defines it.
+    fn shallow_script() -> String {
+        let commands = crate::commands::default_commands().unwrap();
+        commands["cigen_shallow_checkout"]["steps"][0]["run"]["command"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    /// The shallow checkout (every job's, and a sparse setup checkout's) prepares SSH and fetches
+    /// with its command.
     #[test]
-    fn the_prepare_step_writes_host_keys_and_the_checkout_key() {
-        let steps = checkout_steps(&CheckoutConfig::default(), &[".cigen".into()]);
-        let command = steps[0]["run"]["command"].as_str().unwrap();
-        for host in ["github.com", "bitbucket.org", "gitlab.com"] {
-            for kind in ["ssh-ed25519", "ecdsa-sha2-nistp256", "ssh-rsa"] {
-                assert!(
-                    command.contains(&format!("\n{host} {kind} AAAA")),
-                    "{host} {kind}: {command}"
-                );
-            }
-        }
+    fn the_shallow_checkout_prepares_ssh_before_it_fetches() {
+        let command = shallow_script();
+        crate::ssh::assert_prepared(&command);
+        assert!(!command.contains("CIGEN_SSH_SETUP"), "{command}");
+        // Scanning stays opt-in.
         assert!(
-            // `\<<`, CircleCI's escape for a literal `<<`.
-            command.contains(r"cat >> ~/.ssh/known_hosts \<<'CIGEN_KNOWN_HOSTS'"),
+            command.contains(r#"if [ "$KEYSCAN_GITHUB" = "true" ]; then"#),
             "{command}"
         );
-        assert!(command.contains("\nCIGEN_KNOWN_HOSTS\n"), "{command}");
-        // The key only when CircleCI gives one, named by the repository's config, after `git
-        // init` and before the remote is used.
-        let init = command.find("git init --quiet").unwrap();
-        let key = command
-            .find(r#"if [ -n "${CHECKOUT_KEY:-}" ]; then"#)
+        let prepared = command
+            .find(r#"CIGEN_SSH="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes""#)
             .unwrap();
-        let remote = command.find("git remote add origin").unwrap();
-        assert!(init < key && key < remote, "{command}");
-        // With no key, no key in the SSH agent and an SSH remote, the step names the missing key
-        // first. A key in the agent (where CircleCI may load the checkout key) gives no warning.
-        let agent = command
-            .find("elif ! ssh-add -l >/dev/null 2>&1; then")
+        let remote = command
+            .find(r#"git remote add origin "$REPO_URL""#)
             .unwrap();
-        let warning = command.find("$CHECKOUT_KEY isn't set").unwrap();
+        let set = command
+            .find(r#"git config core.sshCommand "$CIGEN_SSH""#)
+            .unwrap();
+        let fetch = command.find("git fetch").unwrap();
         assert!(
-            key < agent && agent < warning && warning < remote,
-            "{command}"
-        );
-        assert!(command.contains("git@*|ssh://*)"), "{command}");
-        assert!(
-            command.contains(
-                r#"git config core.sshCommand "ssh -i '$key' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes""#
-            ),
+            prepared < remote && remote < set && set < fetch,
             "{command}"
         );
     }
 
-    /// Nine keys, three for each host, and nothing else but the sources' comments.
+    /// The sparse checkout's preparing step leaves SSH to the shallow checkout after it, which
+    /// would otherwise replace its `core.sshCommand`.
     #[test]
-    fn known_hosts_holds_only_the_published_keys() {
-        let keys: Vec<&str> = KNOWN_HOSTS
-            .lines()
-            .filter(|line| !line.starts_with('#'))
-            .collect();
-        assert_eq!(keys.len(), 9, "{KNOWN_HOSTS}");
-        for line in keys {
-            let fields: Vec<&str> = line.split(' ').collect();
-            assert_eq!(fields.len(), 3, "{line}");
-            assert!(
-                ["github.com", "bitbucket.org", "gitlab.com"].contains(&fields[0]),
-                "{line}"
-            );
+    fn the_prepare_step_leaves_ssh_to_the_checkout() {
+        let steps = checkout_steps(&CheckoutConfig::default(), &[".cigen".into()]);
+        let command = steps[0]["run"]["command"].as_str().unwrap();
+        for word in ["known_hosts", "CHECKOUT_KEY", "sshCommand"] {
+            assert!(!command.contains(word), "{word}: {command}");
         }
-        assert!(KNOWN_HOSTS.ends_with('\n'));
+        assert!(steps[1]["cigen_shallow_checkout"].is_mapping());
     }
 }
