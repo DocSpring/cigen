@@ -802,7 +802,12 @@ __dir__)`). cigen follows the script either one names. A
   (`sh`, `bash`, `source`, `.`, `python`, `ruby`, `node`, `eval`, `runme` and the like), so a docstring or a string that
   names `README.md` isn't followed. That holds only when the file runs nothing it reads on another line: one that holds
   `eval`, `exec`, `system`, `load`, `subprocess`, `getoutput`, `getstatusoutput`, `spawn`, `child_process`, `Open3`, a
-  Ruby backquote or a pipe open (`open("|" + cmd)`) gets the comment-line rule. A file a `package.json` names only under
+  Ruby backquote or a pipe open (`open("|" + cmd)`) gets the comment-line rule. Three words that run nothing no
+  longer count (unreleased, on main). In Python and Ruby, `conn.execute` and `executable` aren't `exec`, though
+  `os.execv`, `execSync` and `execa` still are. A quote before `|` (`"|"`, `'|'`) opens a pipe only in Ruby and Perl,
+  and in a file whose language cigen can't tell, so Python's `line.split("|")` runs nothing. A whole line that starts
+  with `#` in a Python or Ruby file is a comment and is left out, unless it holds `{`, since inside a string such a line
+  may run code (`#{system(c)}`). A `#` inside a line may sit in a string, so it starts nothing. A file a `package.json` names only under
   a key tools read as data (`sideEffects`, `files`, `browserslist`, `repository`, the dependency maps, `overrides`,
   `resolutions` and `pnpm.overrides`) is searched by its own text and not followed either. So is a file a
   `pnpm-workspace.yaml` names only under a data key such as `packages`, `catalog`, `overrides` or `patchedDependencies`. One also named under any other key, such as `scripts`, `main`, `bin`, `pnpmfile` or a tool's

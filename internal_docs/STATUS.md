@@ -2898,8 +2898,10 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    followed (`tests/env_file_markdown.rs`). Since #793 that rule holds for shell and every other text, but in a
    Python, Ruby, JavaScript or stylesheet file (`scan/mentions.rs::CODE`) only a line holding a word that may run the
    doc (`mentions::RUNNERS`, or `.` as a command) runs it, unless the file holds anything that may run text or a file by
-   a value on another line (`mentions::RUNS` as substrings, `system` and `load` where a word starts, a Ruby
-   backquote): then the comment-line rule. A `package.json`'s names under its data keys (`mentions::DATA_KEYS`, and
+   a value on another line (`mentions::RUNS` as substrings, `system` and `load` where a word starts, `exec` anywhere but,
+   in Python and Ruby, in `execute`, `executable` and `execution`, a backquote or a `"|"` or `'|'` pipe open outside Python, JavaScript, TypeScript and
+   stylesheets, each read with Python's and Ruby's whole `#` lines left out unless they hold `{`): then the
+   comment-line rule. A `package.json`'s names under its data keys (`mentions::DATA_KEYS`, and
    `pnpm.overrides`), and a `pnpm-workspace.yaml`'s (`mentions::WORKSPACE_DATA_KEYS`), that no other key names are
    mentioned the same way (`Facts::mentioned`, `MENTION_KEY`), one hop:
    searched by their own text, not followed; an unknown key or one that isn't JSON is followed
