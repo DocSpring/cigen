@@ -27,7 +27,7 @@ const ENDS: &[&str] = &["do", "done", "then", "fi", "else", "elif", "esac", "{",
 /// make links (`ln`, `link`, `cp -s`); without, those that copy them. In a step that changes
 /// directory, or for a destination with no literal folder, that's anywhere; one outside the
 /// project leaves none in it.
-fn unread_places(tokens: &[String], linkers: bool) -> Vec<String> {
+fn unread_places(tokens: &[String], linkers: bool, holds: &dyn Fn(&str) -> bool) -> Vec<String> {
     let moves = (tokens.iter()).any(|token| matches!(token.as_str(), "cd" | "pushd" | "popd"));
     let mut places = Vec::new();
     for (at, token) in tokens.iter().enumerate() {
@@ -55,7 +55,7 @@ fn unread_places(tokens: &[String], linkers: bool) -> Vec<String> {
         }
         places.extend(match moves {
             true => Some(String::new()),
-            false => destination(base, &args),
+            false => destination(base, &args, holds),
         });
     }
     places
@@ -63,8 +63,9 @@ fn unread_places(tokens: &[String], linkers: bool) -> Vec<String> {
 
 /// Where `base` with `args` puts what it makes: the `-t` folder in any spelling, else the last
 /// operand, or for `ln` with one operand that operand's name in the step's directory. `""` for a
-/// spelling cigen doesn't read or no destination; None for one outside the project.
-fn destination(base: &str, args: &[&str]) -> Option<String> {
+/// spelling cigen doesn't read or no destination; None for one outside the project. `holds`
+/// says whether a path from the home folder holds the project ([`literal_folder`]).
+fn destination(base: &str, args: &[&str], holds: &dyn Fn(&str) -> bool) -> Option<String> {
     let mut folder = None;
     let mut operands = Vec::new();
     let mut words = args.iter().copied();
@@ -108,14 +109,25 @@ fn destination(base: &str, args: &[&str]) -> Option<String> {
         (None, [.., last]) => (*last).to_string(),
         (None, []) => return Some(String::new()),
     };
-    literal_folder(&target)
+    literal_folder(&target, holds)
 }
 
 /// The literal folder `word` starts with, up to its last `/` before a quote or anything the
 /// shell expands (`plugins/` of `plugins/$(x)/gems`), or `word` itself when it's literal; `""`
 /// when there's none, and None for a path outside the project. One that climbs to the root or
-/// out of it resolves to anywhere (`through_links::made_by`).
-fn literal_folder(word: &str) -> Option<String> {
+/// out of it resolves to anywhere (`through_links::made_by`). A path from the home folder
+/// (`~/.local/bin`, `"$HOME/.local/bin/"`) is outside only when all of it is literal, with no
+/// `..`, and it doesn't hold the project (`holds`, given the path after the home folder): the
+/// home folder itself, or a folder on the way to the checkout, is anywhere.
+fn literal_folder(word: &str, holds: &dyn Fn(&str) -> bool) -> Option<String> {
+    if let Some(rest) = from_home(word) {
+        let literal = !rest.contains(['$', '`', '*', '?', '[', '{', '\\', '\'', '"'])
+            && !rest.split('/').any(|part| part == "..");
+        return match literal && !holds(&rest) {
+            true => None,
+            false => Some(String::new()),
+        };
+    }
     let word = match word.strip_prefix(crate::inputs::paths::ROOT) {
         Some(rest) => rest.trim_start_matches('/'),
         None if word.starts_with(['/', '~']) => return None,
@@ -128,11 +140,49 @@ fn literal_folder(word: &str) -> Option<String> {
     Some(place.to_string())
 }
 
+/// [`Walk::home_holds_project`], for a job with `rules` whose runner cigen places (`placed`).
+fn home_holds_project(rules: &crate::inputs::paths::Rules, placed: bool, rest: &str) -> bool {
+    if !placed {
+        return true;
+    }
+    if rules.circleci() {
+        let path = format!("~/{rest}");
+        return rules.holds_working_directory(&path) || rules.in_working_directory(&path);
+    }
+    matches!(rest.split('/').next(), None | Some("" | "work"))
+}
+
+/// The path after the home folder when `word` starts with it (`~`, `$HOME` or `${HOME}`, with
+/// its double quotes taken out, which change nothing here): `""` for the home folder itself.
+fn from_home(word: &str) -> Option<String> {
+    let word = word.replace('"', "");
+    for home in ["~", "$HOME", "${HOME}"] {
+        if let Some(rest) = word.strip_prefix(home) {
+            if rest.is_empty() {
+                return Some(String::new());
+            }
+            if let Some(rest) = rest.strip_prefix('/') {
+                return Some(rest.trim_start_matches('/').to_string());
+            }
+        }
+    }
+    None
+}
+
 mod comments;
 mod named;
 mod sourced;
 
 impl Walk<'_> {
+    /// Whether `rest`, a path after the home folder, may hold the project: CircleCI's
+    /// `working_directory` or a folder on the way to it, and on a GitHub-hosted runner the home
+    /// folder itself or `work`, which holds the workspace. Where cigen can't place the runner
+    /// (self-hosted, an orb's executor, macOS or Windows), the workspace may be anywhere under
+    /// home (`~/actions-runner/_work/r/r`), so every home path may hold it (#1036's placement).
+    fn home_holds_project(&self, rest: &str) -> bool {
+        home_holds_project(&self.rules, self.case_sensitive, rest)
+    }
+
     /// The files `text` names, from where the script may be when it names them. A `script`
     /// (a step's `run` or `command`) is placed only if the strict grammar reads all of it; the
     /// raw-text check can only refuse it more (a script the grammar reads as not moving, whose
@@ -305,7 +355,13 @@ impl Walk<'_> {
         let mut unread_globs = BTreeSet::new();
         // Where the links may land that a step cigen couldn't read makes or copies (#999).
         let (unread_links, unread_copies) = match unread {
-            true => (unread_places(&tokens, true), unread_places(&tokens, false)),
+            true => {
+                let holds = |rest: &str| self.home_holds_project(rest);
+                (
+                    unread_places(&tokens, true, &holds),
+                    unread_places(&tokens, false, &holds),
+                )
+            }
             false => (Vec::new(), Vec::new()),
         };
         if unread {
@@ -459,27 +515,89 @@ impl Walk<'_> {
 
 #[cfg(test)]
 mod unread_tests {
-    use super::{destination, literal_folder};
+    use super::{destination, home_holds_project, literal_folder};
+    use crate::inputs::paths::Rules;
+
+    #[test]
+    fn a_home_folder_holds_the_project_where_the_runner_puts_it() {
+        let circleci = Rules::new(Some("~/project"));
+        let other = Rules::new(Some("~/code/app"));
+        let github = Rules::new(None);
+        for (rules, placed, rest, holds) in [
+            (&github, false, ".local/bin", true),
+            (&circleci, false, ".local/bin", true),
+            (&circleci, true, ".local/bin", false),
+            (&circleci, true, "", true),
+            (&circleci, true, "project", true),
+            (&circleci, true, "project/x", true),
+            (&circleci, true, "work", false),
+            (&other, true, "code", true),
+            (&other, true, "project", false),
+            (&github, true, ".local/bin", false),
+            (&github, true, "", true),
+            (&github, true, "work", true),
+            (&github, true, "work/r/r", true),
+            (&github, true, "project", false),
+        ] {
+            assert_eq!(
+                home_holds_project(rules, placed, rest),
+                holds,
+                "{placed} {rest}"
+            );
+        }
+    }
+
+    fn literal_folder_(word: &str) -> Option<String> {
+        literal_folder(word, &|rest| rest.is_empty())
+    }
+
+    #[test]
+    fn a_folder_from_home_is_outside_when_literal() {
+        for word in [
+            "~/.local/bin",
+            "\"$HOME/.local/bin/\"",
+            "${HOME}/.cargo/bin",
+            "\"$HOME\"/.local/bin",
+        ] {
+            assert_eq!(literal_folder_(word), None, "{word}");
+        }
+        for word in [
+            "~",
+            "~/",
+            "\"$HOME\"",
+            "$HOME/$X",
+            "$HOME/.local/../x",
+            "\"$HOME/.local/$X\"/..",
+            "'$HOME'/x",
+        ] {
+            assert_eq!(literal_folder_(word).as_deref(), Some(""), "{word}");
+        }
+    }
 
     #[test]
     fn a_literal_folder_stops_at_a_quote_or_an_expansion() {
         assert_eq!(
-            literal_folder("plugins/$(x)/gems").as_deref(),
+            literal_folder_("plugins/$(x)/gems").as_deref(),
             Some("plugins")
         );
-        assert_eq!(literal_folder("plugins/\"$X\"").as_deref(), Some("plugins"));
-        assert_eq!(literal_folder("plugins/'x'").as_deref(), Some("plugins"));
-        assert_eq!(literal_folder("\"$X\"/a").as_deref(), Some(""));
         assert_eq!(
-            literal_folder("plugins/gems/").as_deref(),
+            literal_folder_("plugins/\"$X\"").as_deref(),
+            Some("plugins")
+        );
+        assert_eq!(literal_folder_("plugins/'x'").as_deref(), Some("plugins"));
+        assert_eq!(literal_folder_("\"$X\"/a").as_deref(), Some(""));
+        assert_eq!(
+            literal_folder_("plugins/gems/").as_deref(),
             Some("plugins/gems")
         );
-        assert_eq!(literal_folder("/opt/x"), None);
+        assert_eq!(literal_folder_("/opt/x"), None);
     }
 
     #[test]
     fn a_destination_reads_each_folder_spelling() {
-        let of = |base: &str, line: &str| destination(base, &line.split(' ').collect::<Vec<_>>());
+        let of = |base: &str, line: &str| {
+            destination(base, &line.split(' ').collect::<Vec<_>>(), &|_| false)
+        };
         assert_eq!(
             of("cp", "--target-directory=plugins tools/sub $X").as_deref(),
             Some("plugins")

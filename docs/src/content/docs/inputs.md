@@ -1062,7 +1062,12 @@ __dir__)`). cigen follows the script either one names. A
   made one,
   makes a later path under the literal folder its destination starts with count (`plugins/` for
   `ln -s "$dir" "plugins/$name/gems"`). A destination with no literal folder, or a step that changes directory,
-  makes every later path with a folder in it count. `cp -s` makes a link as `ln -s` does, in any step, and a later
+  makes every later path with a folder in it count. A destination in the home folder (`~/.local/bin`,
+  `"$HOME/.local/bin/"`) is outside the project and makes nothing count (unreleased, on main). That holds only when the
+  whole path is literal, with no `..`, and the folder doesn't hold the project. On CircleCI the project is the job's
+  `working_directory` (`~/project`), and on a GitHub-hosted runner it's under `~/work`. On any other runner (self-hosted,
+  macOS, Windows or an orb's executor) the project may be anywhere under home, so every home destination counts there.
+  The home folder itself (`~`, `"$HOME"`) holds the project on every runner, so a copy into it counts. `cp -s` makes a link as `ln -s` does, in any step, and a later
   write to a link the job made (`ln -s /etc/hosts h`, then `echo x > h`) counts as one through it. A source under a link or a submodule, or one holding a submodule,
   counts as holding links. Links are matched in any case, as a macOS or Windows disk reads them.
   The exceptions are anything but a dotfile in or under `/tmp` or `$RUNNER_TEMP` (`/tmp/junit.xml`,
@@ -1099,7 +1104,8 @@ __dir__)`). cigen follows the script either one names. A
   the project: an action other than `actions/checkout`, `actions/setup-*`, `actions/upload-artifact`,
   `actions/cache` with its save and restore, `actions/download-artifact` and the setup actions cigen's modules use, a
   local action that isn't composite, or a restore whose `path:` holds a variable, an expression or a glob from the
-  root. On CircleCI it's `restore_cache` and an orb's command. After one, a command that names a path outside the
+  root. On CircleCI it's `restore_cache` and an orb's command. A call to one of the config's own commands
+  (`.cigen/commands/`) isn't one, since cigen reads its steps in turn (unreleased, on main). After one, a command that names a path outside the
   project makes the job always run, by its program or any word it's given (`sudo /opt/d/x`, `tsx /opt/d/x.ts`,
   `node -r /opt/d/hook.js app.js`, `make -f ~/d/Makefile`). A few utilities that never run their operands are exempt
   (`mkdir`, `cp`, `cat`, `ls` and the like). Programs on `PATH` and in `/usr/bin` or `/bin` still skip, and so do

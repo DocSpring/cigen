@@ -218,6 +218,9 @@ pub(super) struct Walk<'a> {
     case_sensitive: bool,
     /// The config generates for CircleCI, whose own steps and orbs `foreign` checks.
     circleci: bool,
+    /// The config's own commands (`.cigen/commands/`), whose steps are read one by one as the
+    /// job's own (`ordered.rs`): a step that calls one isn't foreign by its name.
+    own_commands: std::collections::BTreeSet<String>,
     /// How deep in a step's mappings the walk is: 0 between steps. Only a step's own mapping
     /// holds its `trust_inputs`.
     depth: usize,
@@ -296,6 +299,7 @@ impl<'a> Walk<'a> {
             hosted: false,
             case_sensitive: false,
             circleci: false,
+            own_commands: std::collections::BTreeSet::new(),
             depth: 0,
             resolved_env: Vec::new(),
             compose: Default::default(),
@@ -341,6 +345,7 @@ impl<'a> Walk<'a> {
             self.rules = Rules::new(Some(working_directory));
             self.circleci = true;
         }
+        self.own_commands = config.commands.keys().cloned().collect();
         let own_shell = (job.circleci.as_ref())
             .is_some_and(|block| block.get("shell").is_some() || block.get("executor").is_some());
         self.bash_env_read = config
