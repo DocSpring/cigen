@@ -2,6 +2,36 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.28
+
+### Skipping
+
+- `make X` in a step now leads the search for `$GITHUB_ENV`, `$GITHUB_PATH` and `$BASH_ENV` writes only to the recipes
+  make can run for X: X's own, its prerequisites' and those of a literal recursive `$(MAKE) Y`. A write in another
+  target's recipe no longer makes a later step's inputs unknown. Every line make reads as it parses the file is still
+  searched. The whole makefile is read when cigen can't tell what runs: an option other than `-j`, `-k`, `-s`, `-B` and
+  `--no-print-directory`, a computed or missing goal, `MAKEFLAGS` or `MAKEFILES` in the step's or the job's `env:`, an
+  `include`, a `SHELL`, a pattern, suffix or double-colon rule for a target it reaches, a prerequisite with no rule of
+  its own, and a few more. make also reads only the first of `GNUmakefile`, `makefile` and `Makefile` that exists, and
+  so does the search.
+
+### CircleCI
+
+- Fixes "argument list too long" in the setup job's "Plan jobs" step on a project with many jobs. Each plan command
+  listed every `after` edge as a flag, and CircleCI passes a step's command to bash as one argument, which Linux caps
+  at 128 KiB. A project of about 150 jobs passed that. The job graph is now a generated file, `.circleci/graph.yml`,
+  which `cigen plan --circleci-continue` reads with `--graph`, and `cigen generate --check` checks with the other
+  configs. Commit it with them. The plan checks its SHA-256 (`--graph-sha256`), so a `graph.yml` that isn't the one
+  the config was generated with runs every job.
+- Fixes a hang in every job with a shallow checkout (`circleci: { checkout: { shallow: true } }`). The checkout wrote no
+  SSH host keys and no checkout key, so on a Docker image ssh waited at its host-key prompt until the step timed out
+  after 10 minutes. The shallow checkout now writes what CircleCI's own checkout writes: the published host keys of
+  github.com, bitbucket.org and gitlab.com (pinned, never scanned) and the project's checkout key (`$CHECKOUT_KEY`).
+  ssh runs in batch mode with strict host key checking, so an unknown host, a changed host key or a missing key fails at
+  once. A local clone's Prepare
+  (`local_clone:`) does the same before it fetches the mirror. It used to wait at the prompt for up to 5 minutes, then
+  fetch everything.
+
 ## 0.13.27
 
 ### Skipping
