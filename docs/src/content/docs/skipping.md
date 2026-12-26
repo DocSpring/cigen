@@ -961,8 +961,7 @@ run first leaves the container running either image, so both are looked up.
   goes only over https (or plain http to the machine itself), never to a redirect. A registry that refuses the login,
   or a login the hash step can't read, runs the job every time, and the warning says why.
 - An image pinned by digest (`rust@sha256:<64 hex digits>`, or `rust:1.91@sha256:<64 hex digits>` with a tag) is
-  exact. Docker pulls the digest whatever the tag says, so cigen hashes the reference as written and asks no registry
-  (unreleased, on main). When a registry republishes the tag, as Docker Hub does in a routine base-image rebuild, the
+  exact. Docker pulls the digest whatever the tag says, so cigen hashes the reference as written and asks no registry. When a registry republishes the tag, as Docker Hub does in a routine base-image rebuild, the
   job still skips. Editing the digest or the tag reruns it. Any other `@` is an error, and the job runs every time.
 - `docker.io`, `index.docker.io` and `registry.hub.docker.com` are Docker Hub, as Docker reads them
   (`docker.io/rust` is `library/rust`).

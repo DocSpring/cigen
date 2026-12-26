@@ -554,7 +554,7 @@ can set `local_clone` so its checkout borrows from a mirror there, while the job
   isn't `<job>=<placement>`, names a form the job doesn't have, or places a job twice is ignored. Each case prints a
   warning in the setup job, and the jobs involved run as written. The one exception is a command that couldn't run at
   all: exit 126 (not executable) or 127 (not found, as when the setup image lacks the script's interpreter) fails the
-  setup job, naming the setup image (unreleased, on main). That's a config error, and a green pipeline that placed
+  setup job, naming the setup image. That's a config error, and a green pipeline that placed
   nothing would hide it.
 - **`force_default`:** cigen declares this boolean pipeline parameter. A pipeline started with it set to `true` runs
   every job as written, without running the command. Jobs can read it as `<< pipeline.parameters.<name> >>`, so a job that starts the pipeline again can pass it on. `circleci: { parameters }` mustn't declare a
