@@ -105,6 +105,14 @@ if it can't check it out, as when the commit was force-pushed away or is deeper 
 tip would be another commit, and a job that tested or hashed it would report on the wrong code. A tag pipeline fails
 the same way when the tag has moved to another commit since the pipeline started.
 
+Like CircleCI's own checkout, the shallow checkout writes the SSH host keys of github.com, bitbucket.org and gitlab.com
+and, when CircleCI provides one, the project's checkout key (`$CHECKOUT_KEY`), which the repository is set to use. The
+host keys are the providers' published ones, written into the command, never scanned. ssh runs in batch mode with strict
+host key checking, whatever the image's ssh*config says, so a host it doesn't know or a missing key fails the checkout
+at once (unreleased, on main). Before, the shallow checkout wrote neither, and on a Docker image ssh waited at its
+host-key prompt until the step timed out after 10 minutes. A remote on another host needs its host key added, with
+`circleci: { checkout: { keyscan*\* } }` or a step of your own.
+
 A job that reads history sets its own depth with `checkout: { fetch-depth }`, as on GitHub. `fetch-depth: 0` gives the
 job CircleCI's full `checkout`. A number above 0 gives the job a shallow checkout of that many commits. Other jobs
 check out the project's way. A job's `fetch-depth` is one of its settings, so changing it runs the job once. History

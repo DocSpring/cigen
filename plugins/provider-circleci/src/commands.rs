@@ -20,10 +20,27 @@ pub(crate) fn build_commands_map(context: &CircleciContext) -> Result<Mapping> {
     Ok(commands)
 }
 
+/// Where the shallow checkout command's script takes the SSH preparation (`crate::ssh`).
+const HOST_KEYS_MARK: &str = "CIGEN_SSH_SETUP";
+
 pub(crate) fn default_commands() -> Result<Mapping> {
     const DEFAULT_SHALLOW_CHECKOUT: &str = include_str!("shallow_checkout.yml");
-    let defaults: Mapping = serde_yaml::from_str(DEFAULT_SHALLOW_CHECKOUT)
+    let mut defaults: Mapping = serde_yaml::from_str(DEFAULT_SHALLOW_CHECKOUT)
         .context("Failed to parse embedded shallow checkout command")?;
+    // The SSH preparation every checkout path shares goes in where the command marks it.
+    let command = defaults
+        .get_mut("cigen_shallow_checkout")
+        .and_then(|command| command.get_mut("steps"))
+        .and_then(|steps| steps.get_mut(0))
+        .and_then(|step| step.get_mut("run"))
+        .and_then(|run| run.get_mut("command"))
+        .context("the shallow checkout command lost its script")?;
+    let script = command.as_str().unwrap_or_default();
+    anyhow::ensure!(
+        script.matches(HOST_KEYS_MARK).count() == 1,
+        "the shallow checkout command marks its SSH preparation once"
+    );
+    *command = script.replace(HOST_KEYS_MARK, &crate::ssh::setup()).into();
     Ok(defaults)
 }
 

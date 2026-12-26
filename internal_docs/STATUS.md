@@ -913,7 +913,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `plugins/provider-circleci/src/local_clone.rs`): GitHub and CircleCI (#873, unreleased), and a placed form's key,
   replacing the job's (`placed_job`; `check` reads each form's setting too). The scripts are GitHub's,
   in `src/local_clone_scripts.rs`; CircleCI's swap the fragments that name the host (`CIRCLECI_PREPARE_SWAPS`: SSH
-  fetches from `$CIRCLE_REPOSITORY_URL` after the checkout's keyscans, `uname` for the Linux check, a fork's pull
+  fetches from `$CIRCLE_REPOSITORY_URL` after the provider's SSH preparation, `CIGEN_LOCAL_CLONE_SSH`, and the
+  checkout's keyscans, `uname` for the Linux check, a fork's pull
   request (`CIRCLE_PR_REPONAME`) skipping, the working directory, `ERROR:` lines for annotations), each asserted to
   occur once. On CircleCI they're two commands, `cigen_local_clone_prepare` and `cigen_local_clone_verify`, written
   only when a job uses them, around the job's checkout; Prepare's command can't fail the step
@@ -1852,9 +1853,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `schedules`. The setup job (`setup_job.rs`, on `cimg/base`; with a top-level `planner: { checkout: sparse }` its
     checkout is sparse and blobless, `sparse.rs`: a "Prepare a sparse checkout" step starts the repository with the
     config's folder, `.cigen/` and `.circleci/` in cone mode, then the shallow checkout command fetches with
-    `--filter=blob:none` added; the preparing step writes the published host keys of github.com,
-    bitbucket.org and gitlab.com, `known_hosts`, and `$CHECKOUT_KEY` as the repository's `core.sshCommand` key, so
-    blobs come over the same remote with the checkout key, `tests/circleci_sparse_setup.rs`; not yet checked on real
+    `--filter=blob:none` added; the shallow checkout writes the published host keys and `$CHECKOUT_KEY` as the
+    repository's `core.sshCommand` key (below), so blobs come over the same remote with the checkout key, `tests/circleci_sparse_setup.rs`; not yet checked on real
     CircleCI: the SSH login with the checkout key, whether `cimg/base` ships its own `known_hosts`, blob fetches by ID
     over SSH, and whether the working directory starts empty) installs the cigen
     release that generated the config, runs `cigen plan --hash-dir`, looks up each job's pass marker with `restore_cache`
@@ -1974,7 +1974,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     (`cigen::yaml11::quote_for_yaml11`), and `tests/circleci_yaml11.rs` checks every generated CircleCI fixture.
     The shallow checkout (`shallow_checkout.yml`, with `checkout: { shallow: true }`) checks out `$CIRCLE_SHA1` or
     fails; it never falls back to the branch's tip, and a tag that moved since the pipeline started fails too. A fork
-    pull request fetches `refs/pull/<number>/head` (`tests/circleci_shallow_checkout.rs`). A job's
+    pull request fetches `refs/pull/<number>/head` (`tests/circleci_shallow_checkout.rs`). Before its first fetch it
+    runs the provider's SSH preparation (`ssh.rs`, which a local clone's Prepare runs too): the published host keys
+    of github.com, bitbucket.org and gitlab.com (`known_hosts`), pinned rather than scanned, `$CHECKOUT_KEY` at 0600
+    when set, and `core.sshCommand` in batch mode with `StrictHostKeyChecking=yes` (an image's `no` or `accept-new` would take an
+    unknown or changed key), so an unknown host or a missing key fails at once. Until 0.13.28
+    it wrote neither, and on a Docker image ssh waited at its host-key prompt until the step timed out (#1051). A job's
     `checkout: { fetch-depth }` sets its own depth (`job::job_checkout`, #790): `0` is CircleCI's `checkout`, a
     positive number is the shallow command at that depth, and anything else is an error. The setup job and the
     recorders check out the project's way, since they only hash. The depth is in the job's settings, so it changes

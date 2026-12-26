@@ -32,6 +32,7 @@ mod recorder;
 mod setup_config;
 mod setup_job;
 mod sparse;
+mod ssh;
 mod stand_in;
 mod steps;
 mod store;
