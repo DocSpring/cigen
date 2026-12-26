@@ -117,13 +117,9 @@ pub(super) fn code(relative: &str, text: &str) -> bool {
 /// anywhere in the text: a spelling this misses (`builtins.eval`) still holds one, failing closed.
 const RUNS: &[&str] = &[
     "eval",
-    "exec",
     "runpy",
     "getoutput",
     "getstatusoutput",
-    // Ruby's pipe open: `open("|" + cmd)`, `IO.read("|…")` run a command.
-    "\"|",
-    "'|",
     "SourceFileLoader",
     "subprocess",
     "popen",
@@ -143,16 +139,52 @@ const RUNS: &[&str] = &[
 /// `load p`, `Kernel.load`) and not inside one (`filesystem`, `download`).
 const RUN_CALLS: &[&str] = &["system", "load"];
 
+/// Ruby's (and Perl's) pipe open: `open("|" + cmd)`, `IO.read("|…")` run a command. In
+/// Python, JavaScript, TypeScript and stylesheets the same text is a string (`split("|")`).
+const PIPE_OPENS: &[&str] = &["\"|", "'|"];
+
+/// Extensions of the `CODE` languages in which neither `PIPE_OPENS` nor a backtick runs
+/// anything. A file in any other language counts them.
+const NO_PIPE_OPEN: &[&str] = &[
+    ".py", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".css", ".scss", ".sass",
+    ".less",
+];
+
+/// Extensions of the `CODE` languages where a line starting with `#` is a comment.
+const HASH_COMMENTS: &[&str] = &[".py", ".rb", ".rake", ".gemspec"];
+
+/// Whether `text` holds `exec` anywhere but in a word that starts `execute` (`execute`,
+/// `executable`, `execution`, which run no code of their own). Every other spelling counts:
+/// `exec(`, `os.execv`, `execSync`, `execFile`, `execa`.
+fn execs(text: &str) -> bool {
+    text.match_indices("exec")
+        .any(|(at, _)| !text[at + "exec".len()..].starts_with("ut"))
+}
+
 /// Whether `text` may run text or a file it holds by a value, which a line naming the file
-/// needn't show (`t = File.read("docs/x.md")`, then `eval t`).
+/// needn't show (`t = File.read("docs/x.md")`, then `eval t`). A whole line that starts with
+/// `#` in Python or Ruby is a comment and is left out, unless it holds `{`: in a multi-line
+/// string such a line may interpolate code (`#{system(c)}`, an f-string's `{eval(x)}`). A `#`
+/// inside a line may be in a string, so only whole lines are left out.
 fn runs_text(relative: &str, text: &str) -> bool {
-    let ruby = [".rb", ".rake", ".gemspec"]
-        .iter()
-        .any(|ext| relative.ends_with(ext));
-    if ruby && text.contains('`') {
+    let comments = HASH_COMMENTS.iter().any(|ext| relative.ends_with(ext));
+    let kept: String;
+    let text = match comments {
+        true => {
+            kept = (text.lines())
+                .filter(|line| !line.trim_start().starts_with('#') || line.contains('{'))
+                .collect::<Vec<_>>()
+                .join("\n");
+            kept.as_str()
+        }
+        false => text,
+    };
+    let pipe_opens = !NO_PIPE_OPEN.iter().any(|ext| relative.ends_with(ext));
+    if pipe_opens && (text.contains('`') || PIPE_OPENS.iter().any(|part| text.contains(part))) {
         return true;
     }
-    RUNS.iter().any(|part| text.contains(part))
+    execs(text)
+        || RUNS.iter().any(|part| text.contains(part))
         || RUN_CALLS.iter().any(|call| {
             text.match_indices(call).any(|(at, _)| {
                 let before = text[..at].chars().next_back();
@@ -266,6 +298,73 @@ mod tests {
             ("docs/x.md", "docs/y.md"),
             ("ci/a.yml", "run: docs/x.md"),
             ("package.json", "{}"),
+        ] {
+            assert!(!code(file, text), "{file}: {text}");
+        }
+    }
+
+    /// The narrowed words (#1039's re-measure): `execute`, a Ruby pipe-open's quote in another
+    /// language, and a whole-line `#` comment run nothing. Every call that may run still counts.
+    #[test]
+    fn only_words_that_may_run_count() {
+        for (file, text) in [
+            ("tools/a.py", "conn.execute(\"SELECT 1\")"),
+            (
+                "tools/a.py",
+                "# reads source without executing it\nprint(1)",
+            ),
+            (
+                "tools/a.py",
+                "if os.access(p, os.X_OK):  # executable\n    pass",
+            ),
+            ("tools/a.py", "f.rsplit(\"|\", 1)"),
+            ("tools/a.py", "row.split('|')"),
+            (
+                "tools/a.py",
+                "# tests that run a subprocess are skipped\nprint(1)",
+            ),
+            (
+                "tools/a.py",
+                "    # eval and exec aren't used here\nprint(1)",
+            ),
+            ("src/a.ts", "const parts = s.split(\"|\")"),
+            ("lib/a.rb", "# Runs system tools\nputs 1"),
+            ("lib/a.rb", "db.execute(sql)"),
+        ] {
+            assert!(code(file, text), "{file}: {text}");
+        }
+        for (file, text) in [
+            ("tools/a.py", "os.execv(p, a)"),
+            ("tools/a.py", "os.execvp(p, a)"),
+            ("tools/a.py", "os.execl(p, p)"),
+            ("tools/a.py", "os.execle(p, p, env)"),
+            ("tools/a.py", "os.execlp(p, p)"),
+            ("tools/a.py", "os.execve(p, a, env)"),
+            ("tools/a.py", "os.execvpe(p, a, env)"),
+            ("tools/a.py", "os.spawnv(os.P_WAIT, p, a)"),
+            ("tools/a.py", "os.spawnlp(os.P_WAIT, p, p)"),
+            ("tools/a.py", "os.posix_spawn(p, a, env)"),
+            ("tools/a.py", "os.posix_spawnp(p, a, env)"),
+            ("tools/a.py", "os.system(c)"),
+            ("tools/a.py", "os.popen(c)"),
+            ("tools/a.py", "pty.spawn(a)"),
+            ("tools/a.py", "exec(t)"),
+            ("src/a.js", "execa(c)"),
+            ("src/a.js", "execFileSync(p)"),
+            // In Ruby a quote before `|` opens a pipe.
+            ("lib/a.rb", "IO.read(\"|\" + c)"),
+            ("lib/a.rake", "open('|' + c)"),
+            // A `#` line that interpolates code isn't a comment.
+            ("lib/a.rb", "c = \"\n#{system(t)}\"\n"),
+            ("tools/a.py", "c = f\"\"\"\n# {eval(t)}\n\"\"\""),
+            // A `#` inside a line may sit in a string.
+            ("tools/a.py", "x = '#'; exec(t)"),
+            // `#` starts no comment in JavaScript.
+            ("src/a.js", "#run() { eval(t) }"),
+            // A whole `#` line isn't a comment in JavaScript: a private field.
+            ("src/a.js", "class A {\n  #run = (t) => eval(t);\n}"),
+            // Only words that start `execute` are left out.
+            ("src/a.js", "lib.execu(t)"),
         ] {
             assert!(!code(file, text), "{file}: {text}");
         }
