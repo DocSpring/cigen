@@ -182,3 +182,46 @@ fn changing_a_jobs_fetch_depth_changes_its_hash() {
     };
     assert_ne!(hash("0"), hash("2"));
 }
+
+/// A branch build checks the pipeline's commit out on a local branch of that name, as CircleCI's
+/// own checkout does (`git checkout --force -B "$CIRCLE_BRANCH" "$CIRCLE_SHA1"`), so a secret
+/// scanner can diff against the branch and a job can push back to it. A tag build stays detached.
+#[test]
+fn a_branch_build_is_on_its_branch_and_a_tag_build_is_detached() {
+    let repo = fixture();
+    repo.write(
+        ".cigen/workflows/ci/jobs/branch.yml",
+        "image: cimg/base:current\nsteps:\n  - run:\n      name: Branch\n      command: echo \"head=$(git rev-parse --abbrev-ref HEAD) at $(git rev-parse HEAD)\"\n",
+    )
+    .generate();
+    let mut sim = simulator(&repo);
+    let log = |report: &cigen_mockci::PipelineReport| {
+        (report.job("branch").steps.iter())
+            .map(|step| step.log.as_str())
+            .collect::<String>()
+    };
+    // A new commit each time, so no pass from an earlier pipeline skips the job.
+    for branch in ["main", "feature/checkout-branch"] {
+        repo.write("README.md", &format!("# {branch}\n"));
+        let sha = repo.commit(branch);
+        let report = sim
+            .run_circleci(&Event::Push {
+                branch: branch.into(),
+                sha: sha.clone(),
+            })
+            .expect("run the pipeline");
+        assert!(
+            log(&report).contains(&format!("head={branch} at {sha}")),
+            "{report}"
+        );
+    }
+    repo.write("README.md", "# v1\n");
+    let sha = repo.commit("v1");
+    repo.git_output(&["tag", "v1", &sha]);
+    sim.runner_env("CIRCLE_TAG", "v1");
+    let report = sim.run_circleci(&push(&sha)).expect("run the pipeline");
+    assert!(
+        log(&report).contains(&format!("head=HEAD at {sha}")),
+        "{report}"
+    );
+}

@@ -117,6 +117,14 @@ pub fn choices(printed: &str, forms: &[Form]) -> BTreeMap<String, String> {
 pub fn choose(command: &str, forms: &[Form], output: &Path) -> Result<()> {
     let chosen = match run(command) {
         Ok(printed) => choices(&printed, forms),
+        Err(error) if couldnt_run(&error).is_some() => {
+            let code = couldnt_run(&error).unwrap_or_default();
+            eprintln!(
+                "error: placements: the command `{command}` couldn't run (exit {code}): check the \
+                 setup image has its interpreter (`setup_options.image`)"
+            );
+            std::process::exit(cigen::config::placements::COULDNT_RUN_EXIT);
+        }
         Err(error) => {
             eprintln!(
                 "warning: placements: the command failed, so every job runs in its default form: {error:#}"
@@ -175,10 +183,32 @@ fn run(command: &str) -> Result<String> {
         .join()
         .map_err(|_| anyhow::anyhow!("reading `{command}`'s output"))?
         .with_context(|| format!("reading `{command}`'s output"))?;
+    if let Some(code @ (126 | 127)) = status.code() {
+        return Err(CouldntRun(code).into());
+    }
     if !status.success() {
         bail!("`{command}` exited with {status}");
     }
     Ok(printed)
+}
+
+/// The shell's status for a command it couldn't run: 126 (not executable) or 127 (not found).
+#[derive(Debug)]
+struct CouldntRun(i32);
+
+impl std::fmt::Display for CouldntRun {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "couldn't run (exit {})", self.0)
+    }
+}
+
+impl std::error::Error for CouldntRun {}
+
+/// The status, when `error` is a command the shell couldn't run.
+fn couldnt_run(error: &anyhow::Error) -> Option<i32> {
+    error
+        .downcast_ref::<CouldntRun>()
+        .map(|CouldntRun(code)| *code)
 }
 
 /// The choices the place step wrote to `path`, checked against `forms` again. A missing file

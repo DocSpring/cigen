@@ -108,7 +108,10 @@ Jobs check out with CircleCI's `checkout` step, or with the shallow-checkout com
 block sets `checkout: { shallow: true }`. The shallow checkout fetches the pipeline's commit (`$CIRCLE_SHA1`) and fails
 if it can't check it out, as when the commit was force-pushed away or is deeper than `fetch_options` reach: the branch's
 tip would be another commit, and a job that tested or hashed it would report on the wrong code. A tag pipeline fails
-the same way when the tag has moved to another commit since the pipeline started.
+the same way when the tag has moved to another commit since the pipeline started. On a branch build, the commit is
+checked out on a local branch of the branch's name, as CircleCI's own checkout does (`git checkout --force -B
+"$CIRCLE_BRANCH" "$CIRCLE_SHA1"`), so a secret scanner can diff against it and a job can push back to it (unreleased, on
+main). A tag build stays detached.
 
 Like CircleCI's own checkout, the shallow checkout writes the SSH host keys of github.com, bitbucket.org and gitlab.com
 and, when CircleCI provides one, the project's checkout key (`$CHECKOUT_KEY`), which the repository is set to use. The
@@ -150,7 +153,9 @@ the job and step, and says to write `\<<`, which CircleCI turns back into `<<`. 
 
 When the `circleci` CLI is on your `PATH`, the provider runs `circleci config validate` on what it generates and fails
 if CircleCI rejects it. Without the CLI it skips that check, so a config can generate on one machine and fail on
-another.
+another. A CLI that can't validate never fails the generate: no network, no token, or the `circleci` agent helper
+inside a CircleCI job, which exits without reading the config. It gives a warning
+(`CIRCLECI_CLI_COULDNT_VALIDATE`) naming the CLI and what it said, and the configs are written (unreleased, on main).
 
 ## The plugin protocol
 

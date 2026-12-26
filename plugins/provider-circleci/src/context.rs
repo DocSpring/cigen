@@ -61,7 +61,7 @@ pub(crate) fn build_circleci_fragments(
     core_version: &str,
 ) -> Result<(Vec<Fragment>, Vec<Diagnostic>)> {
     let context = build_context(schema, core_version)?;
-    let warnings = crate::outputs_warnings::warnings(&context)?;
+    let mut warnings = crate::outputs_warnings::warnings(&context)?;
     let mut fragments = Vec::new();
 
     // 1. Generate .circleci/config.yml (setup workflow)
@@ -70,9 +70,7 @@ pub(crate) fn build_circleci_fragments(
     // CircleCI reads YAML 1.1: quote the strings it would read as booleans or numbers.
     let setup_yaml = cigen::yaml11::quote_for_yaml11(&serde_yaml::to_string(&setup_config)?)?;
 
-    if let Err(e) = validate_config_content(&setup_yaml) {
-        bail!("Validation failed for setup config\nError: {}", e);
-    }
+    validate(&setup_yaml, "setup config", &mut warnings)?;
 
     fragments.push(Fragment {
         path: ".circleci/config.yml".to_string(),
@@ -86,7 +84,7 @@ pub(crate) fn build_circleci_fragments(
     let main_config = generate_main_config(&context)?;
     crate::tags::check(&main_config, ".circleci/main.yml")?;
     let main_yaml = cigen::yaml11::quote_for_yaml11(&serde_yaml::to_string(&main_config)?)?;
-    validate_config_content(&main_yaml).context("Validation failed for main config")?;
+    validate(&main_yaml, "main config", &mut warnings)?;
 
     fragments.push(Fragment {
         path: ".circleci/main.yml".to_string(),
@@ -116,8 +114,7 @@ pub(crate) fn build_circleci_fragments(
         let config = generate_main_config(&ungated_context)?;
         crate::tags::check(&config, crate::flag_gates::UNGATED)?;
         let yaml = cigen::yaml11::quote_for_yaml11(&serde_yaml::to_string(&config)?)?;
-        validate_config_content(&yaml)
-            .context("Validation failed for the config without flag-gated jobs")?;
+        validate(&yaml, "config without flag-gated jobs", &mut warnings)?;
         fragments.push(Fragment {
             path: crate::flag_gates::UNGATED.to_string(),
             content: yaml,
@@ -199,48 +196,124 @@ fn store(schema: &CigenSchema) -> Result<Option<Store>> {
     }))
 }
 
-pub(crate) fn validate_config_content(content: &str) -> Result<()> {
-    tracing::info!("Starting validation for content length: {}", content.len());
-    // Check for circleci CLI
-    if Command::new("circleci")
+/// The marker CircleCI's compiler puts on a config it read and found invalid. Any other failure
+/// (no network, no token, or another program named `circleci`, such as the agent helper inside a
+/// CircleCI job, which exits without reading its input) means the CLI couldn't validate.
+const INVALID_CONFIG: &str = "ERROR IN CONFIG FILE";
+
+/// The code of the warning that the CircleCI CLI couldn't validate the generated configs.
+const CANT_VALIDATE: &str = "CIRCLECI_CLI_COULDNT_VALIDATE";
+
+/// `content` checked with the CircleCI CLI, as [`validate_config_content`] does, with a CLI that
+/// couldn't validate it added to `warnings` once. After that the CLI isn't asked again.
+fn validate(content: &str, what: &str, warnings: &mut Vec<Diagnostic>) -> Result<()> {
+    if warnings.iter().any(|warning| warning.code == CANT_VALIDATE) {
+        return Ok(());
+    }
+    // The verdict goes in the message itself: a plugin's error shows only its outermost text.
+    let verdict = validate_config_content(content)
+        .map_err(|error| anyhow::anyhow!("Validation failed for {what}: {error:#}"))?;
+    if let Some(message) = verdict {
+        warnings.push(Diagnostic {
+            level: cigen::plugin::protocol::diagnostic::Level::Warning as i32,
+            code: CANT_VALIDATE.to_string(),
+            title: "the CircleCI CLI couldn't validate the generated configs".to_string(),
+            message,
+            fix_hint: "Run `circleci config validate` on them where the CircleCI CLI works, or \
+                       ignore this inside a CircleCI job, whose `circleci` is the agent's helper."
+                .to_string(),
+            loc: None,
+        });
+    }
+    Ok(())
+}
+
+/// `content` checked with `circleci config validate`, when a CircleCI CLI is on `PATH`. Only a
+/// verdict that the config is invalid fails. A CLI that can't validate gives the warning's text,
+/// so it never stops `cigen generate`.
+pub(crate) fn validate_config_content(content: &str) -> Result<Option<String>> {
+    let Some(cli) = circleci_cli() else {
+        tracing::debug!("no circleci CLI on PATH, skipping validation");
+        return Ok(None);
+    };
+    match run_validate(&cli, content) {
+        Ok(output) if output.status.success() => Ok(None),
+        Ok(output) => {
+            let said = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            if said.contains(INVALID_CONFIG) {
+                bail!("CircleCI validation failed:\n{}", said.trim());
+            }
+            Ok(Some(format!(
+                "couldn't validate with {}: {}",
+                cli.display(),
+                one_line(&said, output.status)
+            )))
+        }
+        Err(error) => Ok(Some(format!(
+            "couldn't validate with {}: {error:#}",
+            cli.display()
+        ))),
+    }
+}
+
+/// The `circleci` on `PATH`, when it answers `circleci version`.
+fn circleci_cli() -> Option<std::path::PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    let cli = std::env::split_paths(&path)
+        .map(|dir| dir.join("circleci"))
+        .find(|file| file.is_file())?;
+    Command::new(&cli)
         .arg("version")
+        .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
-        .is_err()
-    {
-        tracing::warn!("[DEBUG] circleci CLI not found, skipping validation");
-        return Ok(()); // Skip if not installed
-    }
+        .ok()
+        .filter(|status| status.success())
+        .map(|_| cli)
+}
 
-    let mut child = Command::new("circleci")
-        .arg("config")
-        .arg("validate")
-        .arg("-")
+/// `circleci config validate -` on `content`. A CLI that exits before reading all of it (a
+/// broken pipe) is an error here, so the caller warns.
+fn run_validate(cli: &std::path::Path, content: &str) -> Result<std::process::Output> {
+    let mut child = Command::new(cli)
+        .args(["config", "validate", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()?;
-
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(content.as_bytes())?;
+        .spawn()
+        .context("starting it")?;
+    let written = child
+        .stdin
+        .take()
+        .map(|mut stdin| stdin.write_all(content.as_bytes()));
+    let output = child.wait_with_output().context("waiting for it")?;
+    if let Some(Err(error)) = written {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        bail!(
+            "it stopped before reading the config ({error}){}",
+            if stderr.trim().is_empty() {
+                String::new()
+            } else {
+                format!(": {}", stderr.trim())
+            }
+        );
     }
+    Ok(output)
+}
 
-    let output = child.wait_with_output()?;
-    tracing::info!("[DEBUG] CircleCI validate status: {:?}", output.status);
-
-    if !output.stdout.is_empty() {
-        tracing::warn!("{}", String::from_utf8_lossy(&output.stdout));
+/// What a CLI that couldn't validate said, on one line, or its exit status when it said nothing.
+fn one_line(said: &str, status: std::process::ExitStatus) -> String {
+    let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    if said.is_empty() {
+        format!("it exited with {status} and said nothing")
+    } else {
+        said
     }
-    if !output.stderr.is_empty() {
-        tracing::warn!("{}", String::from_utf8_lossy(&output.stderr));
-    }
-
-    if !output.status.success() {
-        bail!("CircleCI validation failed");
-    }
-
-    Ok(())
 }
 
 pub(crate) fn extract_workflow_conditions(

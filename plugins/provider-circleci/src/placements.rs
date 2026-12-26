@@ -97,9 +97,13 @@ pub(crate) fn place_step(context: &CircleciContext) -> Value {
             )
         })
         .collect();
+    // A command that couldn't run at all (126, 127) is a config error and fails the job; any
+    // other failure warns, so a home runner that's down never blocks CI.
+    let image = (context.setup_options.image.as_deref()).unwrap_or(crate::setup_job::SETUP_IMAGE);
     let place = format!(
-        "cigen plan --circleci-place {PLACED} --place-command {}{placeable} \\\n    || {{ echo \"WARNING: cigen plan couldn't place jobs, so every job runs in its default form\"; : > {PLACED}; }}",
-        shell_quote(&literal(&schema.placement_command))
+        "cigen plan --circleci-place {PLACED} --place-command {}{placeable} \\\n    || {{ status=$?; if [ \"$status\" -eq {couldnt} ]; then echo \"ERROR: the placements command couldn't run on the setup image, {image}: give it the command's interpreter, or set setup_options.image\" >&2; exit 1; fi; echo \"WARNING: cigen plan couldn't place jobs, so every job runs in its default form\"; : > {PLACED}; }}",
+        shell_quote(&literal(&schema.placement_command)),
+        couldnt = cigen::config::placements::COULDNT_RUN_EXIT,
     );
     let command = if schema.placement_force_default.is_empty() {
         format!("set -eu\nmkdir -p \"${{MOCKCI_TMP:-/tmp}}/cigen\"\n{place}\n")

@@ -16,6 +16,12 @@ use std::collections::BTreeMap;
 /// The form a `when_placed` job runs in a pipeline started with `force_default` (#964), which
 /// places nothing: under the job's own name, so its check replaces the one a watcher's cancelled
 /// job left red. No command places a job under it.
+/// The exit status of `cigen plan --circleci-place` when the placements command couldn't be run
+/// at all (the shell's 126, not executable, or 127, not found, as when its interpreter isn't on
+/// the setup image). The setup job fails on it: that's a config error, where any other failure
+/// of the command only warns.
+pub const COULDNT_RUN_EXIT: i32 = 78;
+
 pub const FORCED: &str = "forced";
 
 /// Between a job's id and a placement's name in the generated placed form's id: `test__home`.
