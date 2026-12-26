@@ -97,9 +97,15 @@ fn inherited(config: &CigenConfig) -> Vec<ConfigError> {
         if job.no_toolchains() {
             continue;
         }
+        let texts = match step_texts(config, id, job) {
+            Ok(texts) => texts,
+            Err(error) => {
+                errors.push(unreadable(id, job, &error));
+                continue;
+            }
+        };
         let mut refused = std::collections::BTreeSet::new();
-        for (owner, at, index, step) in step_texts(config, id, job) {
-            let text = serde_yaml::to_string(step).unwrap_or_default();
+        for (owner, at, index, text) in texts {
             for (family, found) in scan(&[(owner.clone(), text)]) {
                 if job.toolchains.iter().any(|name| {
                     crate::inputs::families::family(name)
@@ -131,12 +137,15 @@ fn inherited(config: &CigenConfig) -> Vec<ConfigError> {
 }
 
 /// Each step the job runs that isn't a module's, and each step of a command it calls: where
+/// A step's YAML, with who wrote it (`step 2`), its path's head and its index there.
+type StepText<'a> = (String, Vec<&'a str>, usize, String);
+
 /// it's written, its path's head and index, and the step.
 fn step_texts<'a>(
     config: &'a CigenConfig,
     id: &'a str,
     job: &'a crate::schema::Job,
-) -> Vec<(String, Vec<&'a str>, usize, &'a crate::schema::Step)> {
+) -> anyhow::Result<Vec<StepText<'a>>> {
     let workflow = job.workflow.as_deref().unwrap_or_default();
     // A module's own steps are cigen's, and its toolchain is added for it.
     let own = (job.steps.iter().enumerate())
@@ -150,7 +159,7 @@ fn step_texts<'a>(
                 step,
             )
         });
-    let commands = crate::inputs::commands_used(config, job).unwrap_or_default();
+    let commands = crate::inputs::commands_used(config, job)?;
     let called = (commands.iter())
         .filter_map(|name| config.commands.get_key_value(name))
         .flat_map(|(name, command)| {
@@ -163,7 +172,23 @@ fn step_texts<'a>(
                 )
             })
         });
-    own.chain(called).collect()
+    (own.chain(called))
+        .map(|(owner, at, index, step)| Ok((owner, at, index, serde_yaml::to_string(step)?)))
+        .collect()
+}
+
+/// A job whose steps couldn't be read for the toolchains they run: refused rather than
+/// trusted, since its list (or `none`) can't be checked.
+fn unreadable(id: &str, job: &crate::schema::Job, error: &anyhow::Error) -> ConfigError {
+    let workflow = job.workflow.as_deref().unwrap_or_default();
+    ConfigError::new(
+        ErrorCode::UnlistedToolchain,
+        format!(
+            "job `{id}`'s steps couldn't be read for the toolchains they run ({error:#}), so its `toolchains` can't be checked"
+        ),
+    )
+    .at(&["workflows", workflow, "jobs", id, "toolchains"])
+    .suggest("Remove the job's `toolchains` (it then hashes every toolchain's lockfiles), or report this as a cigen bug.")
 }
 
 /// Each job with `toolchains: none` whose steps (or a command's), or a module, run a toolchain
@@ -189,8 +214,14 @@ fn none_used(config: &CigenConfig) -> Vec<ConfigError> {
                 ));
             }
         }
-        for (owner, at, index, step) in step_texts(config, id, job) {
-            let text = serde_yaml::to_string(step).unwrap_or_default();
+        let texts = match step_texts(config, id, job) {
+            Ok(texts) => texts,
+            Err(error) => {
+                errors.push(unreadable(id, job, &error));
+                continue;
+            }
+        };
+        for (owner, at, index, text) in texts {
             for (family, word) in scan(&[(owner, text)]) {
                 let mut path: Vec<String> = at.iter().map(|part| part.to_string()).collect();
                 path.push(index.to_string());
