@@ -207,7 +207,11 @@ What the code does today, checked against the code in December 2026. Where cigen
   is planned like any other: its hash reads every submodule's pin, `inputs::derive`, so moving one runs it), jobs with a run on a Windows runner that isn't one of GitHub's hosted images (a self-hosted label, a larger runner, any `runs-on: { group }`), a hosted Windows job that names `autocrlf`, `core.eol` or `GIT_CONFIG_*` in a step, its `env` or a `github:` key (a workflow-level `env` setting one isn't seen, but it's in the job's hash), or a run on a runner cigen can't resolve and whose job doesn't state
   `runner_platform` (`src/planning/os.rs`; `runner_platform` fills in the runs `cigen::schema::runner_platforms` can't
   resolve, through `cigen::schema::with_stated`, for the planner, `cigen_install` and replay alike; checked in
-  `src/schema/github_runner.rs`, where a container job may state only Linux; a container job on an expression runner
+  `src/schema/github_runner.rs`, where a container job may state only Linux, and a stated platform is refused only
+  where the labels fix the architecture by the planner's own test (`Job::github_arch_fixed`, `runner_arch_fixed`) or
+  where it contradicts the OS they say; a larger runner's own label (`ubuntu-24.04-8core`, `ubuntu-24.04-arm-8core`)
+  says its OS but no architecture, since `platform::hosted_arch` reads only GitHub's image names, and `with_stated`
+  fills in the stated architecture, `tests/planned_runner_arch.rs`; a container job on an expression runner
   counts as unresolved, since cigen can't tell its architecture, so it may state one; what the runner resolved to is
   hashed,
   `--runs-on` from `${{ toJSON(expr) }}` in the planner's and each job's hash step (`src/hashing/runs_on.rs`,

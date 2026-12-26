@@ -85,6 +85,22 @@ impl Job {
         }
     }
 
+    /// Whether every run of the job on GitHub lands on one architecture by its labels alone
+    /// (`schema::runner_arch_fixed`, the planner's test), read as `github_runs` reads them.
+    pub fn github_arch_fixed(&self, default: Option<&RunnerLabels>) -> bool {
+        let block = self.github.as_ref();
+        let get = |key: &str| block.and_then(|keys| keys.get(Value::from(key)));
+        let default = default.map(RunnerLabels::to_yaml);
+        super::runner_arch_fixed(
+            get("runs-on").or(default.as_ref()),
+            &self.image,
+            get("container").is_some() || (default.is_some() && is_container_image(&self.image)),
+            get("strategy"),
+        )
+        .into_iter()
+        .all(|fixed| fixed)
+    }
+
     /// `github_runs`, with the job's `runner_platform` standing in for a run cigen can't resolve.
     pub fn github_platforms(&self, default: Option<&RunnerLabels>) -> Vec<Option<Platform>> {
         let stated = self.runner_platform.as_deref().and_then(parse_stated);
@@ -135,14 +151,30 @@ pub(super) fn runner_platform_error(
         ));
     }
     let runs = job.github_runs(default);
-    if runs.iter().all(Option::is_some) {
+    // The planner's own test (`runner_arch_fixed`): `runner_platform` is refused only where the
+    // labels already fix the platform, so it's never refused where the planner asks for it.
+    if runs.iter().all(Option::is_some) && job.github_arch_fixed(default) {
         let names: Vec<String> = runs.iter().flatten().map(|run| run.name()).collect();
         return Some(error(
             format!(
                 "job `{job_id}` has `runner_platform: {stated}`, but cigen can tell its runner's platform ({})",
                 names.join(", ")
             ),
-            "Remove `runner_platform`: it's only for a `runs-on` that is an expression cigen can't resolve.".to_string(),
+            "Remove `runner_platform`: it's only for a runner whose labels don't fix its platform (an expression, a self-hosted pool, a runner group or a larger runner's own name).".to_string(),
+        ));
+    }
+    // A label that says the OS (`ubuntu-24.04-8core`) leaves only the architecture to state.
+    if let Some(run) = runs.iter().flatten().find(|run| run.os != platform.os) {
+        return Some(error(
+            format!(
+                "job `{job_id}` has `runner_platform: {stated}`, but its runner's labels say {}",
+                run.os.name()
+            ),
+            format!(
+                "State the architecture on {} (such as `{}-x64`), or fix `runs-on`.",
+                run.os.name(),
+                run.os.stated_name()
+            ),
         ));
     }
     None
@@ -229,6 +261,20 @@ mod tests {
                 found.contains("cigen can tell its runner's platform (Linux x64)"),
                 "{found}"
             );
+        }
+        // Labels that say the OS but not the architecture take it from `runner_platform`, as the
+        // planner asks: a larger runner's own name, or a self-hosted pool.
+        for unfixed in [
+            "github: { runs-on: ubuntu-24.04-8core }\nsteps: []\n",
+            "github: { runs-on: ubuntu-24.04-arm-8core }\nsteps: []\n",
+            "github: { runs-on: [self-hosted, linux] }\nsteps: []\n",
+        ] {
+            for stated in ["linux-x64", "linux-arm64"] {
+                let found = error(&format!("{unfixed}runner_platform: {stated}"), github);
+                assert_eq!(found, None, "{unfixed:?} {stated}");
+            }
+            let other = error(&format!("{unfixed}runner_platform: windows-x64"), github).unwrap();
+            assert!(other.contains("its runner's labels say Linux"), "{other}");
         }
         // A container job can only state Linux.
         let container =

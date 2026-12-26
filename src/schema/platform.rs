@@ -56,7 +56,13 @@ pub fn parse_stated(text: &str) -> Option<Platform> {
 /// Each run's platform, with `stated` (a job's `runner_platform`) standing in for a run whose
 /// runner cigen couldn't resolve. Runs it could resolve keep their own.
 pub fn with_stated(runs: Vec<Option<Platform>>, stated: Option<Platform>) -> Vec<Option<Platform>> {
-    runs.into_iter().map(|run| run.or(stated)).collect()
+    runs.into_iter()
+        .map(|run| match (run, stated) {
+            // A larger runner's own label says the OS, and the stated platform its architecture.
+            (Some(run), Some(stated)) if run.arch.is_none() && run.os == stated.os => Some(stated),
+            (run, stated) => run.or(stated),
+        })
+        .collect()
 }
 
 /// The one platform every run of an install job builds on, if cigen can tell: `None` when a
@@ -109,15 +115,22 @@ fn names_arch(labels: &[String]) -> Option<Arch> {
     None
 }
 
-/// The architecture a GitHub-hosted label's image has, as the label reads today.
+/// The architecture a GitHub-hosted label's image has, as the label reads today. Only GitHub's
+/// own image names count (`hosted_windows::hosted_*_label`): a larger runner's own name, such as
+/// `ubuntu-24.04-arm-8core`, is its owner's choice and says nothing about the machine.
 fn hosted_arch(labels: &[String]) -> Option<Arch> {
     let labels: Vec<String> = labels
         .iter()
         .map(|label| label.trim().to_ascii_lowercase())
         .collect();
     labels.iter().find_map(|label| {
-        if label.starts_with("ubuntu-") || label.starts_with("windows-") {
+        if super::hosted_windows::hosted_linux_label(label)
+            || super::hosted_windows::hosted_windows_label(label)
+        {
             return Some(Arch::X64);
+        }
+        if !super::hosted_windows::hosted_macos_label(label) {
+            return None;
         }
         let version = label.strip_prefix("macos-")?;
         Some(if version.ends_with("-xlarge") {
@@ -191,6 +204,42 @@ mod tests {
         }
         let container = runner_platforms(None, "rust:latest", false, None);
         assert_eq!(container[0].unwrap().arch, Some(X64));
+    }
+
+    /// A larger runner's own label is a name its owner chose (`ubuntu-24.04-8core`,
+    /// `ubuntu-24.04-arm-8core`), so it says the OS GitHub reads from it but no architecture.
+    /// Only `runner_platform` fills the architecture in, and only for the OS the label names.
+    #[test]
+    fn a_larger_runners_own_label_names_no_architecture() {
+        use Arch::{Arm64, X64};
+        for (runs_on, os) in [
+            ("ubuntu-24.04-8core", RunnerOs::Linux),
+            ("ubuntu-24.04-arm-8core", RunnerOs::Linux),
+            ("ubuntu-latest-16-cores", RunnerOs::Linux),
+            ("windows-2022-16core", RunnerOs::Windows),
+        ] {
+            assert_eq!(
+                platform(runs_on),
+                Some(Platform { os, arch: None }),
+                "{runs_on}"
+            );
+        }
+        let stated = |runs_on: &str, stated: &str| {
+            with_stated(vec![platform(runs_on)], crate::schema::parse_stated(stated))[0]
+        };
+        let linux = |arch| {
+            Some(Platform {
+                os: RunnerOs::Linux,
+                arch,
+            })
+        };
+        assert_eq!(
+            stated("ubuntu-24.04-arm-8core", "linux-arm64"),
+            linux(Some(Arm64))
+        );
+        assert_eq!(stated("ubuntu-24.04-8core", "linux-x64"), linux(Some(X64)));
+        // A stated platform never overrides an architecture the labels name.
+        assert_eq!(stated("ubuntu-24.04", "linux-arm64"), linux(Some(X64)));
     }
 
     /// Only labels that name an architecture, or one GitHub-hosted label that isn't
