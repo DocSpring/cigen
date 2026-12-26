@@ -191,7 +191,9 @@ mod tests {
             command.contains(r#"if [ "$KEYSCAN_GITHUB" = "true" ]; then"#),
             "{command}"
         );
-        let prepared = command.find(r#"CIGEN_SSH="ssh -o BatchMode=yes""#).unwrap();
+        let prepared = command
+            .find(r#"CIGEN_SSH="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes""#)
+            .unwrap();
         let remote = command
             .find(r#"git remote add origin "$REPO_URL""#)
             .unwrap();

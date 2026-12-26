@@ -100,8 +100,10 @@ commands:
           gitlab.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCsj2bNKTBSpIYDEGk9KxsGh3mySTRgMtXL583qmBpzeQ+jqCMRgBqB98u3z++J1sKlXHWfM9dyhSevkMwSbhoR8XIq/U0tCNyokEi/ueaBMCvbcTHhO7FcwzY92WK4Yt0aGROY5qX2UKSeOvuP4D6TPqKF1onrSzH9bx9XUf2lEdWT/ia1NEKjunUqu1xOB/StKDHMoX4/OKyIzuS0q/T1zOATthvasJFoPrAjkohTyaDUz2LN5JoH839hViyEG82yB+MjcFV5MU3N1l1QL3cVUCh93xSaua1N85qivl+siMkPGbO5xR/En4iEY6K2XPASUEMaieWVNTRCtJ4S8H+9' >> ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
           # Batch mode: an unknown host or a missing key fails the fetch at once, where ssh would otherwise
-          # wait at a prompt until the step times out.
-          CIGEN_SSH="ssh -o BatchMode=yes"
+          # wait at a prompt until the step times out. Strict host key checking whatever the image's
+          # ssh_config says (`no` or `accept-new` would take an unknown or changed key): the known hosts
+          # are the keys above, the image's own and any scanned.
+          CIGEN_SSH="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"
           if [ -n "${CHECKOUT_KEY:-}" ]; then
             cigen_key="$HOME/.ssh/id_cigen_checkout"
             (umask 077; printf '%s\n' "$CHECKOUT_KEY" > "$cigen_key")

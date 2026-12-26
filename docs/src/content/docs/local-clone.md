@@ -106,7 +106,7 @@ The differences:
 
 - **The fetch.** Prepare fetches over SSH from `$CIRCLE_REPOSITORY_URL`, as the checkout does. It first writes what
   cigen's shallow checkout writes: the published host keys of github.com, bitbucket.org and gitlab.com, and the
-  project's checkout key when CircleCI provides one. ssh runs in batch mode, so a host it doesn't know fails the fetch
+  project's checkout key when CircleCI provides one. ssh runs in batch mode with strict host key checking, so a host it doesn't know fails the fetch
   at once (unreleased, on main). Before, the fetch waited at ssh's host-key prompt until its timeout, then left the
   checkout to fetch everything. Prepare also scans the hosts the checkout's `keyscan_*` options name. The mirror is
   `<path>/<CIRCLE_PROJECT_USERNAME>/<CIRCLE_PROJECT_REPONAME>.git`.

@@ -94,7 +94,7 @@ const CIRCLECI_PREPARE_SWAPS: [(&str, &str); 5] = [
         r#"k="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$CIGEN_LOCAL_CLONE_TOKEN" | base64 | tr -d '\n')"; unset CIGEN_LOCAL_CLONE_TOKEN; "#,
         concat!(
             r#"[ -z "${CIRCLE_PR_REPONAME-}" ] || s "it's a pull request from a fork"; "#,
-            r#"CIGEN_SSH="ssh -o BatchMode=yes"; eval "${CIGEN_LOCAL_CLONE_SSH-}"; "#,
+            r#"CIGEN_SSH="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"; eval "${CIGEN_LOCAL_CLONE_SSH-}"; "#,
             r#"for h in ${CIGEN_LOCAL_CLONE_KEYSCAN-}; do ssh-keyscan -H "$h" >> ~/.ssh/known_hosts 2>/dev/null; done; "#,
         ),
     ),
@@ -166,7 +166,7 @@ mod tests {
         );
         // The provider's SSH preparation, then batch mode for every fetch, even with none.
         let prepared = (prepare
-            .find(r#"CIGEN_SSH="ssh -o BatchMode=yes"; eval "${CIGEN_LOCAL_CLONE_SSH-}"; "#))
+            .find(r#"CIGEN_SSH="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"; eval "${CIGEN_LOCAL_CLONE_SSH-}"; "#))
         .unwrap();
         let fetch = prepare
             .find(r#"f() { GIT_SSH_COMMAND="$CIGEN_SSH" timeout"#)

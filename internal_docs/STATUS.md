@@ -1977,7 +1977,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     pull request fetches `refs/pull/<number>/head` (`tests/circleci_shallow_checkout.rs`). Before its first fetch it
     runs the provider's SSH preparation (`ssh.rs`, which a local clone's Prepare runs too): the published host keys
     of github.com, bitbucket.org and gitlab.com (`known_hosts`), pinned rather than scanned, `$CHECKOUT_KEY` at 0600
-    when set, and `core.sshCommand` in batch mode, so an unknown host or a missing key fails at once. Until 0.13.28
+    when set, and `core.sshCommand` in batch mode with `StrictHostKeyChecking=yes` (an image's `no` or `accept-new` would take an
+    unknown or changed key), so an unknown host or a missing key fails at once. Until 0.13.28
     it wrote neither, and on a Docker image ssh waited at its host-key prompt until the step timed out (#1051). A job's
     `checkout: { fetch-depth }` sets its own depth (`job::job_checkout`, #790): `0` is CircleCI's `checkout`, a
     positive number is the shallow command at that depth, and anything else is an error. The setup job and the

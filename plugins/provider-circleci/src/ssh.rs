@@ -8,7 +8,8 @@
 //! The script writes the published host keys of github.com, bitbucket.org and gitlab.com
 //! (`known_hosts`, with its sources), pinned rather than scanned, and the checkout key when
 //! CircleCI gives one, then sets `CIGEN_SSH`: the ssh command each fetch uses, in batch mode, so
-//! an unknown host or a missing key fails at once. Scanning a host (`keyscan_*`) stays opt-in.
+//! an unknown host or a missing key fails at once, and with strict host key checking whatever the
+//! image's ssh_config says, so an unknown or changed key is refused. Scanning a host (`keyscan_*`) stays opt-in.
 
 /// The published SSH host keys of github.com, bitbucket.org and gitlab.com, with their sources.
 pub(crate) const KNOWN_HOSTS: &str = include_str!("known_hosts");
@@ -33,8 +34,10 @@ chmod 700 ~/.ssh
 printf '%s\n' '{}' >> ~/.ssh/known_hosts
 chmod 600 ~/.ssh/known_hosts
 # Batch mode: an unknown host or a missing key fails the fetch at once, where ssh would otherwise
-# wait at a prompt until the step times out.
-CIGEN_SSH="ssh -o BatchMode=yes"
+# wait at a prompt until the step times out. Strict host key checking whatever the image's
+# ssh_config says (`no` or `accept-new` would take an unknown or changed key): the known hosts
+# are the keys above, the image's own and any scanned.
+CIGEN_SSH="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"
 if [ -n "${{CHECKOUT_KEY:-}}" ]; then
   cigen_key="$HOME/.ssh/id_cigen_checkout"
   (umask 077; printf '%s\n' "$CHECKOUT_KEY" > "$cigen_key")
@@ -65,7 +68,8 @@ pub(crate) fn assert_prepared(script: &str) {
         }
     }
     let hosts = script.find("' >> ~/.ssh/known_hosts").expect("known_hosts");
-    let batch = (script.find(r#"CIGEN_SSH="ssh -o BatchMode=yes""#)).expect("batch mode");
+    let batch = (script.find(r#"CIGEN_SSH="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes""#))
+        .expect("batch mode and strict host key checking");
     let key = (script.find(r#"(umask 077; printf '%s\n' "$CHECKOUT_KEY" > "$cigen_key")"#))
         .expect("the checkout key");
     let only = (script.find(r#"CIGEN_SSH="$CIGEN_SSH -i '$cigen_key' -o IdentitiesOnly=yes""#))
