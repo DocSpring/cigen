@@ -75,6 +75,9 @@ impl Narrowing {
 /// steps' strings, the scripts and local actions they name, and `package.json` scripts (see
 /// [`texts::gather`]).
 pub fn choose(job: &Job, texts: &[(String, String)]) -> Narrowing {
+    if job.no_toolchains() {
+        return choose_none(job, texts);
+    }
     let narrowed = !job.toolchains.is_empty();
     let mut used: BTreeMap<&str, String> = BTreeMap::new();
     for module in &job.modules {
@@ -121,6 +124,73 @@ pub fn choose(job: &Job, texts: &[(String, String)]) -> Narrowing {
         })
         .collect();
     Narrowing { narrowed, choices }
+}
+
+/// The families a job with `toolchains: none` hashes: none, but for a family a module or a
+/// command in `texts` uses whose pin the job's `inputs` don't list. `cigen validate` refuses
+/// that for the steps it reads; `texts` also holds the scripts they name and package scripts,
+/// so a toolchain found only there is hashed rather than dropped.
+fn choose_none(job: &Job, texts: &[(String, String)]) -> Narrowing {
+    let mut used: BTreeMap<&str, String> = BTreeMap::new();
+    for module in &job.modules {
+        if let Ok(spec) = crate::modules::spec(&module.name)
+            && !spec.family.is_empty()
+        {
+            (used.entry(spec.family)).or_insert_with(|| format!("module `{}`", module.name));
+        }
+    }
+    for (family, found) in scan(texts) {
+        used.entry(family).or_insert(found);
+    }
+    let choices = FAMILIES
+        .iter()
+        .map(|family| match used.get(family.name) {
+            Some(reason) if !pin_listed(job, family.name) => Choice {
+                family: family.name,
+                included: true,
+                reason: format!("{reason}, though the job says `toolchains: none`: its pin isn't among the job's `inputs`"),
+            },
+            Some(reason) => Choice {
+                family: family.name,
+                included: false,
+                reason: format!("`toolchains: none`: {reason} uses it, and the job's `inputs` list its pin"),
+            },
+            None => Choice {
+                family: family.name,
+                included: false,
+                reason: "`toolchains: none`".to_string(),
+            },
+        })
+        .collect();
+    Narrowing {
+        narrowed: true,
+        choices,
+    }
+}
+
+/// The pins of `family` (its files that aren't lockfiles), in the project root.
+pub fn pins(family: &str) -> Vec<&'static str> {
+    super::families::family(family)
+        .map(|family| {
+            (family.files.iter().copied())
+                .filter(|file| super::TOOLCHAIN_PINS.contains(file))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Whether the job's own `inputs` name one of `family`'s pins by its path (`/rust-toolchain.toml`
+/// or `rust-toolchain.toml`), and no exclude matches it: a glob that happens to match one doesn't
+/// count as naming it, and an exclude that matches it (`'*.toml'`) leaves it out.
+pub fn pin_listed(job: &Job, family: &str) -> bool {
+    let named = |pin: &str| {
+        (job.inputs.include.iter())
+            .any(|pattern| pattern.strip_prefix('/').unwrap_or(pattern) == pin)
+    };
+    let excluded = |pin: &str| {
+        (job.inputs.exclude.iter()).any(|pattern| crate::pathspec::matches(pattern, pin))
+    };
+    pins(family).iter().any(|pin| named(pin) && !excluded(pin))
 }
 
 /// Each family a command or setup action of which stands in `texts` (each with where it's

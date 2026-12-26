@@ -817,7 +817,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   workflow's goes to each job with none after its templates (`config::lower`, `Job.toolchains_from`, #821); `explain`
   names where it came from, and `cigen validate` refuses an inherited list that leaves out a family `narrow::scan`
   finds in the YAML of one of the job's steps or a step of a command it calls (`unlisted_toolchain`,
-  `config/narrow.rs`, `tests/toolchains_inherited.rs`). The hashed families are the listed ones, its modules', and every family whose command
+  `config/narrow.rs`, `tests/toolchains_inherited.rs`). `toolchains: none` (unreleased, on main; held as the one word
+  `none`, `Job::no_toolchains`) hashes no family's root files (`narrow::choose_none`); `cigen validate` refuses it,
+  wherever it came from, for each family a module or `narrow::scan` of a step names unless the job's own `inputs`
+  name one of that family's pins by path (`narrow::pin_listed`: `/rust-toolchain.toml`, not a glob, and no exclude matching it as a glob, `pathspec::matches`),
+  naming the family, the word and the pins to list (`config::narrow::none_used`). A family only a script or package
+  script names (which validate doesn't read) is still hashed, not dropped. `[]`, `[none]` and a bare word other than
+  `none` are refused, `[]` pointing to `none` (`tests/toolchains_none.rs`). The hashed families are the listed ones, its modules', and every family whose command
   stands as a word in its steps, the scripts and local actions they name and the root `package.json` scripts it runs
   (a word match that only adds); `.tool-versions` and mise files count in every job, a narrowed one hashing each
   as a derived config entry without the pins of other families' core toolchains (#555, `src/inputs/shared_pins.rs`:

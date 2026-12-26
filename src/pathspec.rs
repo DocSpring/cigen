@@ -143,6 +143,14 @@ fn list(
     })
 }
 
+/// Whether the root-relative, `/`-separated `path` is one `pattern` matches as an input glob
+/// does (under a directory it matches included). A pattern cigen refuses matches nothing.
+pub fn matches(pattern: &str, path: &str) -> bool {
+    globs(pattern)
+        .and_then(|globs| disk::matcher(pattern, &globs, false))
+        .is_ok_and(|matcher| matcher.is_match(path))
+}
+
 /// A matcher for the `/`-separated paths `pattern` matches when case is ignored, for advice
 /// about a glob whose case is wrong: what's hashed always matches case.
 pub fn matcher_ignoring_case(pattern: &str) -> Result<globset::GlobSet> {
