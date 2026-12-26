@@ -743,7 +743,7 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   itself: a script the step names, runs or sources is read when every line of it that mentions
   one of the names is read alone as a step's own write, as in `echo "S3_DIR=$HOME/s3" >> "$GITHUB_ENV"`. Three more
   shapes read too, in a script and in a step: a guard, `if [ -n "${GITHUB_ENV:-}" ]; then`, a check that the
-  variable is set, `: "${GITHUB_ENV:?}"` (unreleased, on main), and a brace group of such lines with one redirect,
+  variable is set, `: "${GITHUB_ENV:?}"`, and a brace group of such lines with one redirect,
   `{ echo A=1; echo B=2; } >> "$GITHUB_ENV"`. The check may carry a literal message (`${GITHUB_ENV:?not on CI}`) but
   no `$`, backtick, quote or backslash. A script that defines an alias or a function
   named `echo`, turns off a builtin, holds a heredoc, continues such a line onto the next, uses an indirect expansion (`${!v}`), or names `RUNNER_TEMP` or `_runner_file_commands` is searched as before. So
@@ -790,8 +790,7 @@ __dir__)`). cigen follows the script either one names. A
   installer's shell header) counts, and literal moves count. A documentation file a script reaches (a `CHANGELOG.md` it
   reads) is read whole, prose included, like any other file: prose that names `$GITHUB_PATH` counts as a write.
   But a data file that another file names only on comment lines (a line that starts with `#` or `//`) isn't followed
-  onward: its own text is searched, and the files it names aren't, since data isn't run. Data files are a list
-  (unreleased, on main). Before, only Markdown files counted. Data is prose, a patch, a table, a lock file, an image or
+  onward: its own text is searched, and the files it names aren't, since data isn't run. Data files are a list: prose, a patch, a table, a lock file, an image or
   a font (`.md`, `.txt`, `.rst`, `.patch`, `.diff`, `.csv`, `.lock`, `.svg`), a project's prose file (`CHANGES`,
   `LICENSE`, `README`, `NOTICE`), a `CODEOWNERS` file where GitHub reads one (the root, `.github/` or `docs/`), or a `.json`, `.yaml`, `.toml`, `.ini` or `.cfg` config that no tool runs commands
   from. Configs that run commands are programs: `package.json`, `pnpm-workspace.yaml`, `.pre-commit-config.yaml`,
@@ -806,8 +805,7 @@ __dir__)`). cigen follows the script either one names. A
   Ruby backquote or a pipe open (`open("|" + cmd)`) gets the comment-line rule. A file a `package.json` names only under
   a key tools read as data (`sideEffects`, `files`, `browserslist`, `repository`, the dependency maps, `overrides`,
   `resolutions` and `pnpm.overrides`) is searched by its own text and not followed either. So is a file a
-  `pnpm-workspace.yaml` names only under a data key such as `packages`, `catalog`, `overrides` or `patchedDependencies`
-  (unreleased, on main). One also named under any other key, such as `scripts`, `main`, `bin`, `pnpmfile` or a tool's
+  `pnpm-workspace.yaml` names only under a data key such as `packages`, `catalog`, `overrides` or `patchedDependencies`. One also named under any other key, such as `scripts`, `main`, `bin`, `pnpmfile` or a tool's
   settings, is followed.
   A package manager's command reads only the scripts it runs: none for `pnpm exec`, `npx` and `dlx`, `build`
   with `prebuild` and `postbuild` for `pnpm run build`, the lifecycle scripts for `install` or `ci`, and `test`,
@@ -853,7 +851,7 @@ __dir__)`). cigen follows the script either one names. A
   `bash < <(cat x)`, a here-document that expands something). An `eval` of anything but literal text counts, and so
   does a command substitution or a variable where a command or a script goes (`sh "$(find tools -name 'w*')"`,
   `sh "$f"`, `$TOOL`), though a variable counts only where a computed path does, never in a task runner's files.
-  Lines joined by a backslash at the end are read as one line, as the shell reads them (unreleased, on main), so
+  Lines joined by a backslash at the end are read as one line, as the shell reads them, so
   `pytest \` followed by `$(find tests -name migrations) \` passes the substitution as an argument. A comment's
   backslash and an even run of backslashes join nothing.
   `"$@"`, `"$0"` and a directory under the home directory or the runner's own directories don't. An interpreter
@@ -862,8 +860,7 @@ __dir__)`). cigen follows the script either one names. A
   `GITHUB_ENV`, `GITHUB_PATH` and `BASH_ENV` match in any letter case (Windows reads `github_path`). A file name in
   another case leads to every project file with that name in any case, since macOS and Windows runners ignore case. A
   job that runs only on GitHub-hosted Linux runners (`ubuntu-latest`, `ubuntu-24.04-arm`, a container on one) or on
-  CircleCI's cloud Linux executors (Docker, CircleCI's `ubuntu-*` machine images) doesn't follow such a name
-  (unreleased, on main): its workspace is case-sensitive. A self-hosted runner still follows it, whatever its labels or
+  CircleCI's cloud Linux executors (Docker, CircleCI's `ubuntu-*` machine images) doesn't follow such a name: its workspace is case-sensitive. A self-hosted runner still follows it, whatever its labels or
   `runner_platform` say, since its workspace may ignore case (ext4's casefold, a directory mounted from a Mac). A variable
   that makes a program run another one or load files
   (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`, `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`,
