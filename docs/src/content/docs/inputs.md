@@ -802,8 +802,7 @@ __dir__)`). cigen follows the script either one names. A
   (`sh`, `bash`, `source`, `.`, `python`, `ruby`, `node`, `eval`, `runme` and the like), so a docstring or a string that
   names `README.md` isn't followed. That holds only when the file runs nothing it reads on another line: one that holds
   `eval`, `exec`, `system`, `load`, `subprocess`, `getoutput`, `getstatusoutput`, `spawn`, `child_process`, `Open3`, a
-  Ruby backquote or a pipe open (`open("|" + cmd)`) gets the comment-line rule. Three words that run nothing no
-  longer count (unreleased, on main). In Python and Ruby, `conn.execute` and `executable` aren't `exec`, though
+  Ruby backquote or a pipe open (`open("|" + cmd)`) gets the comment-line rule. Three words that run nothing don't count. In Python and Ruby, `conn.execute` and `executable` aren't `exec`, though
   `os.execv`, `execSync` and `execa` still are. A quote before `|` (`"|"`, `'|'`) opens a pipe only in Ruby and Perl,
   and in a file whose language cigen can't tell, so Python's `line.split("|")` runs nothing. A whole line that starts
   with `#` in a Python or Ruby file is a comment and is left out, unless it holds `{`, since inside a string such a line
@@ -1068,7 +1067,7 @@ __dir__)`). cigen follows the script either one names. A
   makes a later path under the literal folder its destination starts with count (`plugins/` for
   `ln -s "$dir" "plugins/$name/gems"`). A destination with no literal folder, or a step that changes directory,
   makes every later path with a folder in it count. A destination in the home folder (`~/.local/bin`,
-  `"$HOME/.local/bin/"`) is outside the project and makes nothing count (unreleased, on main). That holds only when the
+  `"$HOME/.local/bin/"`) is outside the project and makes nothing count. That holds only when the
   whole path is literal, with no `..`, and the folder doesn't hold the project. On CircleCI the project is the job's
   `working_directory` (`~/project`), and on a GitHub-hosted runner it's under `~/work`. On any other runner (self-hosted,
   macOS, Windows or an orb's executor) the project may be anywhere under home, so every home destination counts there.
@@ -1110,7 +1109,7 @@ __dir__)`). cigen follows the script either one names. A
   `actions/cache` with its save and restore, `actions/download-artifact` and the setup actions cigen's modules use, a
   local action that isn't composite, or a restore whose `path:` holds a variable, an expression or a glob from the
   root. On CircleCI it's `restore_cache` and an orb's command. A call to one of the config's own commands
-  (`.cigen/commands/`) isn't one, since cigen reads its steps in turn (unreleased, on main). After one, a command that names a path outside the
+  (`.cigen/commands/`) isn't one, since cigen reads its steps in turn. After one, a command that names a path outside the
   project makes the job always run, by its program or any word it's given (`sudo /opt/d/x`, `tsx /opt/d/x.ts`,
   `node -r /opt/d/hook.js app.js`, `make -f ~/d/Makefile`). A few utilities that never run their operands are exempt
   (`mkdir`, `cp`, `cat`, `ls` and the like). Programs on `PATH` and in `/usr/bin` or `/bin` still skip, and so do

@@ -1,6 +1,6 @@
 [package]
 name = "cigen-provider-circleci"
-version = "0.13.25"
+version = "0.13.26"
 edition = "2024"
 description = "CircleCI provider plugin for cigen"
 license = "MIT"
