@@ -92,8 +92,8 @@ pub fn stamp(path: &str, content: &str, source: &str, config_flag: &str) -> Stri
 }
 
 /// Whether `path` (`/`-separated, from the output directory) is a file cigen marks with
-/// [`header`]: a top-level `.github/workflows/*.yml|yaml`, `.circleci/config.yml`, `main.yml` or
-/// `ungated.yml`.
+/// [`header`]: a top-level `.github/workflows/*.yml|yaml`, `.circleci/config.yml`, `main.yml`,
+/// `ungated.yml` or `graph.yml`.
 fn headed_path(path: &str) -> bool {
     let workflow = path.strip_prefix(".github/workflows/").is_some_and(|name| {
         !name.contains('/') && (name.ends_with(".yml") || name.ends_with(".yaml"))
@@ -101,7 +101,10 @@ fn headed_path(path: &str) -> bool {
     workflow
         || matches!(
             path,
-            ".circleci/config.yml" | ".circleci/main.yml" | ".circleci/ungated.yml"
+            ".circleci/config.yml"
+                | ".circleci/main.yml"
+                | ".circleci/ungated.yml"
+                | ".circleci/graph.yml"
         )
 }
 
@@ -172,6 +175,7 @@ pub fn orphans(root: &Path, source: &str, rendered: &[&str]) -> Result<Orphans> 
         ".circleci/config.yml",
         ".circleci/main.yml",
         ".circleci/ungated.yml",
+        ".circleci/graph.yml",
     ] {
         if !behind_symlink(path) && is_file(&root.join(path)) {
             candidates.push(path.to_string());

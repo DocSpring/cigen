@@ -56,10 +56,17 @@ impl Job {
             .iter()
             .map(|label| label.trim().to_ascii_lowercase())
             .collect();
-        let named = labels
-            .iter()
-            .any(|label| matches!(label.as_str(), "x64" | "arm64"));
-        if labels.iter().any(|label| label == "self-hosted") && !named {
+        // A label that names the architecture: `X64`, `ARM64`, or a suffix (`-arm`, `-intel`).
+        let named = labels.iter().any(|label| {
+            matches!(label.as_str(), "x64" | "arm64")
+                || ["-arm", "-arm64", "-x64", "-intel"]
+                    .iter()
+                    .any(|suffix| label.ends_with(suffix))
+        });
+        // A self-hosted runner's labels, or a larger runner's own name (`ubuntu-24.04-8core`),
+        // are its owner's: without an architecture label, either kind of machine can serve them.
+        let hosted_image = labels.iter().any(|label| hosted_image(label));
+        if (labels.iter().any(|label| label == "self-hosted") || !hosted_image) && !named {
             return pool;
         }
         let arm = self.runs_on.iter().any(|label| {
@@ -68,6 +75,7 @@ impl Job {
                 .strip_prefix("macos-")
                 .or_else(|| label.strip_prefix("xcode-"));
             label.ends_with("-arm")
+                || label.ends_with("-arm64")
                 || label == "arm64"
                 || apple.is_some_and(|rest| {
                     rest != "13"
@@ -191,4 +199,36 @@ fn host_tar() -> anyhow::Result<String> {
         .find(|path| path.is_file())
         .map(|path| path.to_string_lossy().into_owned())
         .ok_or_else(|| anyhow::anyhow!("mockci needs a GNU tar on PATH for a macOS job's `gtar`"))
+}
+
+/// Whether `label` (lowercase) is one of GitHub's own hosted images: `ubuntu-latest` or
+/// `ubuntu-<yy.mm>`, `windows-latest`, `windows-<yyyy>` or `windows-11-arm`, `macos-latest` or
+/// `macos-<n>`, each with the suffixes GitHub gives them. A larger runner's own name isn't.
+fn hosted_image(label: &str) -> bool {
+    let two_digits = |part: &str| part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_digit());
+    if let Some(rest) = label.strip_prefix("ubuntu-") {
+        let image = rest.strip_suffix("-arm").unwrap_or(rest);
+        return image == "latest"
+            || image
+                .split_once('.')
+                .is_some_and(|(year, month)| two_digits(year) && two_digits(month));
+    }
+    if let Some(version) = label.strip_prefix("windows-") {
+        return version == "latest"
+            || version == "11-arm"
+            || (version.len() == 4 && version.bytes().all(|byte| byte.is_ascii_digit()));
+    }
+    if let Some(rest) = label
+        .strip_prefix("macos-")
+        .or_else(|| label.strip_prefix("xcode-"))
+    {
+        let image = ["-large", "-xlarge", "-intel"]
+            .iter()
+            .find_map(|size| rest.strip_suffix(size))
+            .unwrap_or(rest);
+        return image == "latest"
+            || label.starts_with("xcode-")
+            || (!image.is_empty() && image.bytes().all(|byte| byte.is_ascii_digit()));
+    }
+    false
 }

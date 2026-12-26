@@ -764,8 +764,8 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   run by a computed path (`sh ${dir}x.sh`) doesn't count there. It still counts in a script the step names, and the
   scripts the task file names literally beside it are still read. make's `$(CURDIR)` is the directory make runs in, in
   the makefile and every makefile it includes (`sh $(CURDIR)/scripts/env.sh`). make reads the first of `GNUmakefile`,
-  `makefile` and `Makefile` that exists, and so does cigen (unreleased, on main). A `make X` reads only the recipes make
-  can run for X (unreleased, on main): X's own, those of its prerequisites (order-only ones too, all the way down) and
+  `makefile` and `Makefile` that exists, and so does cigen. A `make X` reads only the recipes make
+  can run for X: X's own, those of its prerequisites (order-only ones too, all the way down) and
   those of a literal recursive `$(MAKE) Y`. Every other line of the makefile is still read, since make reads it as it
   parses the file (`V := $(shell sh tools/env.sh)`, `define`, a target's `a: X = …`). A header with several targets
   (`a b: c`, `a b &: c`) and a later prerequisite-only line (`a: d`) all count. A prerequisite with a variable in it

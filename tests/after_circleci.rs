@@ -123,3 +123,41 @@ fn a_failing_shard_fails_the_gate_and_holds_the_build() {
         "{report}"
     );
 }
+
+/// `.circleci/graph.yml` bound to the plan that reads it: a commit that skipped the hook can
+/// leave a graph that isn't the config's, and an old graph could hold back a need whose outputs
+/// a job now restores. A graph with one edge edited, or none, fails the plan, so every job runs.
+#[test]
+fn a_graph_that_isnt_the_configs_runs_every_job() {
+    for change in ["edit an edge", "delete the graph"] {
+        let (repo, mut sim) = started();
+        let path = repo.path().join(".circleci/graph.yml");
+        let graph = std::fs::read_to_string(&path).unwrap();
+        let setup = std::fs::read_to_string(repo.path().join(".circleci/config.yml")).unwrap();
+        assert!(
+            setup.contains(" --graph .circleci/graph.yml --graph-sha256 "),
+            "{setup}"
+        );
+        if change == "edit an edge" {
+            let start = graph.find("\n- ").expect("an edge") + 3;
+            let end = start + graph[start..].find('\n').unwrap();
+            assert!(graph[start..end].starts_with("build="), "{graph}");
+            std::fs::write(
+                &path,
+                format!("{}build=e2e{}", &graph[..start], &graph[end..]),
+            )
+            .unwrap();
+        } else {
+            std::fs::remove_file(&path).unwrap();
+        }
+        let report = pipeline(&mut sim, &repo.commit(change));
+        green(&report);
+        assert_eq!(
+            ran(&report),
+            ["shard-1", "shard-2", "e2e", "build"],
+            "{change}: {report}"
+        );
+        let said = format!("{report}");
+        assert!(said.contains("cigen plan failed"), "{change}: {said}");
+    }
+}

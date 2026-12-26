@@ -235,10 +235,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.13.27
+        name: Install cigen 0.13.28
         command: |
           set -eu
-          version=0.13.27
+          version=0.13.28
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
@@ -322,7 +322,7 @@ jobs:
             echo "A scheduled pipeline, so every job runs"
             cp .circleci/main.yml .circleci/planned.yml
           else
-            cigen plan --circleci-continue .circleci/main.yml --passed "${MOCKCI_TMP:-/tmp}/cigen/passed" --hash-dir "${MOCKCI_TMP:-/tmp}/cigen/hashes" --restores test=build --output .circleci/planned.yml \
+            cigen plan --circleci-continue .circleci/main.yml --passed "${MOCKCI_TMP:-/tmp}/cigen/passed" --hash-dir "${MOCKCI_TMP:-/tmp}/cigen/hashes" --graph .circleci/graph.yml --graph-sha256 59be56fcfbb8bd8f5a3a26997ab99dcfe1a0af60e40378994506c76747556903 --output .circleci/planned.yml \
               || { echo "WARNING: cigen plan failed, so skipping is off for this pipeline: every job runs"; cp .circleci/main.yml .circleci/planned.yml; }
           fi
     - continuation/continue:

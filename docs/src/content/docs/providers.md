@@ -95,8 +95,13 @@ covers your own workflows as well). Drop the ignore once you run an actionlint r
   job that records its pass once every container has passed.
 - `.circleci/ungated.yml`, with any job waiting for a commit flag: `main.yml` without those jobs, which the setup job
   continues with when it can't tell which flags the commit set ([commit flags](/docs/configuration/#commit-flags)).
+- `.circleci/graph.yml`, with any job in another's `after`, any job that restores a need's outputs, or any placed
+  job: the job graph the setup job's plan reads. It used to be flags on each plan command.
+  CircleCI passes a step's command to bash as one argument, and Linux caps one argument at 128 KiB, so a project of
+  about 150 jobs failed with "argument list too long". The plan checks the file's SHA-256 against the one generated
+  with the config, so a `graph.yml` that doesn't match runs every job.
 
-Both start with the header a GitHub workflow has, naming the config and the command that regenerates them (see
+Each starts with the header a GitHub workflow has, naming the config and the command that regenerates them (see
 [the files cigen owns](/docs/cli/#the-files-cigen-owns)).
 
 Jobs check out with CircleCI's `checkout` step, or with the shallow-checkout command when the top-level `circleci:`
@@ -108,10 +113,9 @@ the same way when the tag has moved to another commit since the pipeline started
 Like CircleCI's own checkout, the shallow checkout writes the SSH host keys of github.com, bitbucket.org and gitlab.com
 and, when CircleCI provides one, the project's checkout key (`$CHECKOUT_KEY`), which the repository is set to use. The
 host keys are the providers' published ones, written into the command, never scanned. ssh runs in batch mode with strict
-host key checking, whatever the image's ssh*config says, so a host it doesn't know or a missing key fails the checkout
-at once (unreleased, on main). Before, the shallow checkout wrote neither, and on a Docker image ssh waited at its
-host-key prompt until the step timed out after 10 minutes. A remote on another host needs its host key added, with
-`circleci: { checkout: { keyscan*\* } }` or a step of your own.
+host key checking, whatever the image's `ssh_config` says, so a host it doesn't know or a missing key fails the checkout
+at once. A remote on another host needs its host key added, with
+`circleci: { checkout: { keyscan_* } }` or a step of your own.
 
 A job that reads history sets its own depth with `checkout: { fetch-depth }`, as on GitHub. `fetch-depth: 0` gives the
 job CircleCI's full `checkout`. A number above 0 gives the job a shallow checkout of that many commits. Other jobs

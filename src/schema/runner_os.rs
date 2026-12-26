@@ -23,6 +23,15 @@ impl RunnerOs {
             RunnerOs::Windows => "Windows",
         }
     }
+
+    /// The OS as `runner_platform` writes it: `linux`, `macos` or `windows`.
+    pub fn stated_name(self) -> &'static str {
+        match self {
+            RunnerOs::Linux => "linux",
+            RunnerOs::MacOs => "macos",
+            RunnerOs::Windows => "windows",
+        }
+    }
 }
 
 /// The OS of each run of a job on GitHub: `runner_platforms` without the architecture.
