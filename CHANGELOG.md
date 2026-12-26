@@ -2,6 +2,34 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.25
+
+### Skipping
+
+- A script a step runs may check that `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` is set with
+  `: "${GITHUB_ENV:?}"` and still read as the step's own writes, like the `if [ -n "${GITHUB_ENV:-}" ]` guard. The
+  check may carry a literal message. One whose message holds a `$`, a backtick, a quote or a backslash may run a
+  command, so the script is searched as before.
+- A job that runs only on GitHub-hosted Linux runners or CircleCI's cloud Linux executors no longer follows a file name
+  in another letter case when it searches for writes to `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`. On those
+  runners `sh tools/B.sh` can't run `tools/b.sh`. A word in a docstring (`changes`) no longer reaches a file such as
+  `CHANGES` and refuses the job. Jobs on macOS, Windows, self-hosted runners or a runner cigen can't place still follow
+  every case match.
+- The search for writes to `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` no longer follows the names inside a data file
+  that another file only mentions. Before, only Markdown files were treated this way. Data files are a list: prose,
+  patches, tables, lock files, images and fonts, a project's `CHANGES`, `LICENSE` or `README`, and config files no
+  tool runs commands from. A file with a `#!` line or an executable bit in git is a program whatever its name, and so
+  is every file not on the list, including `.pre-commit-config.yaml`, `pyproject.toml` and other configs that run
+  commands. A changelog named in a docstring, or a `.patch` file a `pnpm-workspace.yaml` lists under
+  `patchedDependencies`, is still searched for the names, but the files it names aren't. A data file named where it
+  may be run (`. ci/env`, `bash tools/setup`, any line of a shell script that isn't a comment) is followed as before.
+- The search for writes to `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` reads lines joined by a trailing backslash as
+  one line, as the shell does. A makefile recipe such as `pytest \` followed by `$(find tests -name migrations) \` no
+  longer reads as running a computed command, so cigen no longer refuses the job for it. A backslash at the end of a
+  comment, or an even run of backslashes, still ends the line.
+- A `CODEOWNERS` file at the project root, in `.github/` or in `docs/` is data. When another file only mentions it,
+  the names it holds aren't followed.
+
 ## 0.13.24
 
 ### Skipping
