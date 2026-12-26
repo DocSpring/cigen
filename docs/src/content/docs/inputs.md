@@ -1548,7 +1548,7 @@ one level: the scan reads `tools/a.sh` when a step names it, but not `tools/b.sh
 
 ### `toolchains: none`
 
-A job that uses no toolchain says `toolchains: none` (unreleased, on main). It hashes no toolchain's root lockfiles or
+A job that uses no toolchain says `toolchains: none`. It hashes no toolchain's root lockfiles or
 pins, so a `Cargo.lock` or `yarn.lock` bump doesn't rerun a job that only checks Markdown or shell scripts. A template
 or a workflow can say it too.
 
