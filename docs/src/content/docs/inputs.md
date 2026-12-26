@@ -802,7 +802,7 @@ __dir__)`). cigen follows the script either one names. A
   names `README.md` isn't followed. That holds only when the file runs nothing it reads on another line: one that holds
   `eval`, `exec`, `system`, `load`, `subprocess`, `getoutput`, `getstatusoutput`, `spawn`, `child_process`, `Open3`, a
   Ruby backquote or a pipe open (`open("|" + cmd)`) gets the comment-line rule. Three words that run nothing no
-  longer count (unreleased, on main). A word that starts `execute` (`conn.execute`, `executable`) isn't `exec`, though
+  longer count (unreleased, on main). In Python and Ruby, `conn.execute` and `executable` aren't `exec`, though
   `os.execv`, `execSync` and `execa` still are. A quote before `|` (`"|"`, `'|'`) opens a pipe only in Ruby and Perl,
   and in a file whose language cigen can't tell, so Python's `line.split("|")` runs nothing. A whole line that starts
   with `#` in a Python or Ruby file is a comment and is left out, unless it holds `{`, since inside a string such a line

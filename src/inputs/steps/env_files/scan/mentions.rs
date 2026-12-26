@@ -153,12 +153,13 @@ const NO_PIPE_OPEN: &[&str] = &[
 /// Extensions of the `CODE` languages where a line starting with `#` is a comment.
 const HASH_COMMENTS: &[&str] = &[".py", ".rb", ".rake", ".gemspec"];
 
-/// Whether `text` holds `exec` anywhere but in a word that starts `execute` (`execute`,
-/// `executable`, `execution`, which run no code of their own). Every other spelling counts:
-/// `exec(`, `os.execv`, `execSync`, `execFile`, `execa`.
-fn execs(text: &str) -> bool {
+/// Whether `text` holds `exec`. In Python and Ruby (`exempt`), `execute`, `executable` and
+/// `execution` run no code of their own and don't count. Elsewhere they may: Tauri's
+/// `new Command(p).execute()` runs a process. Every other spelling counts everywhere: `exec(`,
+/// `os.execv`, `execSync`, `execFile`, `execa`.
+fn execs(text: &str, exempt: bool) -> bool {
     text.match_indices("exec")
-        .any(|(at, _)| !text[at + "exec".len()..].starts_with("ut"))
+        .any(|(at, _)| !exempt || !text[at + "exec".len()..].starts_with("ut"))
 }
 
 /// Whether `text` may run text or a file it holds by a value, which a line naming the file
@@ -183,7 +184,7 @@ fn runs_text(relative: &str, text: &str) -> bool {
     if pipe_opens && (text.contains('`') || PIPE_OPENS.iter().any(|part| text.contains(part))) {
         return true;
     }
-    execs(text)
+    execs(text, comments)
         || RUNS.iter().any(|part| text.contains(part))
         || RUN_CALLS.iter().any(|call| {
             text.match_indices(call).any(|(at, _)| {
@@ -364,7 +365,10 @@ mod tests {
             // A whole `#` line isn't a comment in JavaScript: a private field.
             ("src/a.js", "class A {\n  #run = (t) => eval(t);\n}"),
             // Only words that start `execute` are left out.
-            ("src/a.js", "lib.execu(t)"),
+            ("lib/a.rb", "lib.execu(t)"),
+            // Outside Python and Ruby, `execute` may run a process.
+            ("src/a.ts", "await new Command(p).execute()"),
+            ("src/a.js", "cmd.execute(args)"),
         ] {
             assert!(!code(file, text), "{file}: {text}");
         }
