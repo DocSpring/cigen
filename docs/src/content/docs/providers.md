@@ -98,7 +98,8 @@ covers your own workflows as well). Drop the ignore once you run an actionlint r
 - `.circleci/graph.yml`, with any job in another's `after`, any job that restores a need's outputs, or any placed
   job: the job graph the setup job's plan reads (unreleased, on main). It used to be flags on each plan command.
   CircleCI passes a step's command to bash as one argument, and Linux caps one argument at 128 KiB, so a project of
-  about 150 jobs failed with "argument list too long".
+  about 150 jobs failed with "argument list too long". The plan checks the file's SHA-256 against the one generated
+  with the config, so a `graph.yml` that doesn't match runs every job.
 
 Each starts with the header a GitHub workflow has, naming the config and the command that regenerates them (see
 [the files cigen owns](/docs/cli/#the-files-cigen-owns)).

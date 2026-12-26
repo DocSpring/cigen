@@ -2,7 +2,7 @@
 //! the setup job's plan reads with `--graph` rather than taking each edge as a flag: a step's
 //! command is one argument to bash, which Linux caps at 128 KiB.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use std::path::Path;
 
@@ -24,12 +24,32 @@ pub struct Graph {
     pub when_placed: Vec<String>,
 }
 
-/// The graph in `file`. One cigen can't read fails the plan, so the setup job continues with
-/// every job.
-pub fn read(file: &Path) -> Result<Graph> {
+/// The graph in `file`, which must have the SHA-256 `expected` after cigen's header (the leading
+/// comment lines) when given. One cigen can't read, or that doesn't match, fails the plan, so the
+/// setup job continues with every job: a graph older than the config could hold back a need
+/// whose outputs a job now restores.
+pub fn read(file: &Path, expected: Option<&str>) -> Result<Graph> {
     let text = std::fs::read_to_string(file)
         .with_context(|| format!("reading the job graph {}", file.display()))?;
+    if let Some(expected) = expected {
+        let found = cigen::generated::sha256_hex(body(&text));
+        if !found.eq_ignore_ascii_case(expected) {
+            bail!(
+                "the job graph {} isn't the one the config was generated with (its SHA-256 is {found}, not {expected}): regenerate with `cigen generate` and commit every file it writes",
+                file.display()
+            );
+        }
+    }
     serde_yaml::from_str(&text).with_context(|| format!("reading the job graph {}", file.display()))
+}
+
+/// `text` after its leading comment lines: what the provider wrote, without cigen's header.
+fn body(text: &str) -> &str {
+    let mut rest = text;
+    while rest.starts_with('#') {
+        rest = rest.split_once('\n').map_or("", |(_, after)| after);
+    }
+    rest
 }
 
 #[cfg(test)]
@@ -45,12 +65,34 @@ mod tests {
             "# a header\nafter:\n- test=lint\nrestores:\n- test=build\n",
         )
         .unwrap();
-        let graph = read(&file).unwrap();
+        let graph = read(&file, None).unwrap();
         assert_eq!(graph.after, ["test=lint"]);
         assert_eq!(graph.restores, ["test=build"]);
         assert!(graph.forms.is_empty() && graph.when_placed.is_empty());
         std::fs::write(&file, "edges: []\n").unwrap();
-        assert!(read(&file).is_err());
-        assert!(read(&dir.path().join("missing.yml")).is_err());
+        assert!(read(&file, None).is_err());
+        assert!(read(&dir.path().join("missing.yml"), None).is_err());
+    }
+
+    /// The digest is of what follows the header, so a header naming another config or command
+    /// still matches, and any change below it doesn't.
+    #[test]
+    fn a_graph_must_match_its_digest() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("graph.yml");
+        let body = "after:\n- test=lint\n";
+        let digest = cigen::generated::sha256_hex(body);
+        std::fs::write(&file, format!("# DO NOT EDIT\n# Source: .cigen\n#\n{body}")).unwrap();
+        assert_eq!(read(&file, Some(&digest)).unwrap().after, ["test=lint"]);
+        std::fs::write(&file, body).unwrap();
+        assert!(read(&file, Some(&digest)).is_ok());
+        std::fs::write(&file, "after:\n- test=build\n").unwrap();
+        let error = format!("{:#}", read(&file, Some(&digest)).unwrap_err());
+        assert!(
+            error.contains("isn't the one the config was generated with"),
+            "{error}"
+        );
+        std::fs::write(&file, format!("{body}- deploy=test\n")).unwrap();
+        assert!(read(&file, Some(&digest)).is_err());
     }
 }

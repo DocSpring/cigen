@@ -13,9 +13,6 @@ use serde_yaml::{Mapping, Value};
 /// Where the graph is written, from the output directory.
 pub(crate) const GRAPH: &str = ".circleci/graph.yml";
 
-/// The plan commands' flag naming the file.
-pub(crate) const GRAPH_ARG: &str = " --graph .circleci/graph.yml";
-
 /// What the plan reads: each list as the flag of the same name would take it.
 #[derive(Debug, Default)]
 pub(crate) struct Graph {
@@ -61,9 +58,19 @@ impl Graph {
             && self.when_placed.is_empty()
     }
 
-    /// The plan commands' flag naming the file, or nothing with no graph to read.
-    pub(crate) fn arg(&self) -> &'static str {
-        if self.is_empty() { "" } else { GRAPH_ARG }
+    /// The plan and hash commands' flags naming the file and the SHA-256 of what the provider
+    /// wrote into it (the file after cigen's header), or nothing with no graph to read. A file
+    /// that doesn't match (a commit that regenerated the configs but not the graph, or edited
+    /// it) fails the plan, so every job runs: an old graph could hold back a need whose outputs
+    /// a job now restores.
+    pub(crate) fn arg(&self) -> Result<String> {
+        Ok(match self.yaml()? {
+            None => String::new(),
+            Some(yaml) => format!(
+                " --graph {GRAPH} --graph-sha256 {}",
+                cigen::generated::sha256_hex(&yaml)
+            ),
+        })
     }
 
     /// The file's YAML, or None with no graph to write.

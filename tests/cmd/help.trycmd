@@ -231,6 +231,8 @@ Options:
           A job that runs only when some job was placed under one of these placements (`<job>=<placement>,...`): left out otherwise
       --graph <FILE>
           The job graph to plan with, generated beside the config (`.circleci/graph.yml`): its `after`, `restores`, `forms` and `when_placed` lists, each as the flag of the same name takes it, added to any given as flags. With `--hash-dir`, a placed job hashes as its form from it
+      --graph-sha256 <HEX>
+          The SHA-256 the `--graph` file must have, after cigen's header: a file that doesn't match fails the plan
       --github-hashes
           Write each `--github-job`'s hash to $GITHUB_OUTPUT as `hash_<name>`
       --github-decide

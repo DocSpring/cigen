@@ -43,7 +43,7 @@ fn plan_command(repo: &FixtureRepo) -> String {
         return command;
     };
     assert!(
-        command.contains(" --graph .circleci/graph.yml"),
+        command.contains(" --graph .circleci/graph.yml --graph-sha256 "),
         "{command}"
     );
     let graph: Value = serde_yaml::from_str(&text).unwrap();

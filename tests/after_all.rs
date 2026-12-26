@@ -161,7 +161,10 @@ fn on_circleci_the_approval_and_the_deploy_require_every_ci_job() {
     std::fs::write(dir.path().join("passed/lint"), "").unwrap();
     // The `after` edges the setup job's plan reads, from the graph as generated.
     let setup = std::fs::read_to_string(repo.path().join(".circleci/config.yml")).unwrap();
-    assert!(setup.contains("--graph .circleci/graph.yml"), "{setup}");
+    assert!(
+        setup.contains("--graph .circleci/graph.yml --graph-sha256 "),
+        "{setup}"
+    );
     let graph_file = repo.path().join(".circleci/graph.yml");
     let graph: serde_yaml::Value =
         serde_yaml::from_str(&std::fs::read_to_string(&graph_file).unwrap()).unwrap();

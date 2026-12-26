@@ -117,6 +117,11 @@ pub struct PlanArgs {
     #[arg(long = "graph", value_name = "FILE")]
     pub graph: Option<PathBuf>,
 
+    /// The SHA-256 the `--graph` file must have, after cigen's header: a file that doesn't
+    /// match fails the plan
+    #[arg(long = "graph-sha256", value_name = "HEX", requires = "graph")]
+    pub graph_sha256: Option<String>,
+
     #[command(flatten)]
     pub github: GithubPlanArgs,
 
@@ -162,7 +167,7 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
             bail!("`--circleci-continue` needs `--passed <dir>` and `--output <file>`");
         };
         let graph = match &args.graph {
-            Some(file) => plan_circleci::graph::read(file)?,
+            Some(file) => plan_circleci::graph::read(file, args.graph_sha256.as_deref())?,
             None => Default::default(),
         };
         let after = [args.github.after.clone(), graph.after].concat();
@@ -282,7 +287,7 @@ pub(crate) fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<Vec<cigen::rep
     // A placed job hashes as its form, with the form's definition digest (#863): the forms given
     // as flags, and the graph's.
     let graph = match &args.graph {
-        Some(file) => plan_circleci::graph::read(file)?,
+        Some(file) => plan_circleci::graph::read(file, args.graph_sha256.as_deref())?,
         None => Default::default(),
     };
     let forms =

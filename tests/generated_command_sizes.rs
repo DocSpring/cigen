@@ -179,7 +179,10 @@ fn a_large_circleci_project_plans_from_a_graph_file() {
     assert_eq!(graph.matches("\n- a-job-with").count(), 1_842, "{graph}");
     let setup = std::fs::read_to_string(repo.path().join(".circleci/config.yml")).unwrap();
     assert!(!setup.contains("--after"), "{setup}");
-    assert!(setup.contains("--graph .circleci/graph.yml"), "{setup}");
+    assert!(
+        setup.contains("--graph .circleci/graph.yml --graph-sha256 "),
+        "{setup}"
+    );
 }
 
 #[test]

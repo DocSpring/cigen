@@ -1862,7 +1862,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     pipeline's V3 OIDC token instead, every job hands its hash to `cigen_gate` through the workspace, and the gate
     records the jobs whose containers all passed with one hash: `store.rs`, no recorder jobs), and continues with the
     config from `cigen plan --circleci-continue` (which reads the job graph, its `after`, `restores`, placed forms and
-    `when_placed` jobs, from the generated `.circleci/graph.yml` with `--graph`, `plan_graph.rs`: as flags, written once
+    `when_placed` jobs, from the generated `.circleci/graph.yml` with `--graph`, `plan_graph.rs`, and fails, running
+    every job, when the file's SHA-256 after the header isn't `--graph-sha256`'s, since an old graph could hold back a
+    need a job now restores: as flags, written once
     per plan command, a project of about 150 jobs passed Linux's 128 KiB cap on one argument, and
     `tests/generated_command_sizes.rs` holds every generated command under 100 KiB; or every job, with the
     `skip_cache` pipeline parameter or in a
