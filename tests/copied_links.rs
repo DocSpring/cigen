@@ -626,3 +626,103 @@ fn an_archive_extracted_into_the_project_may_hold_a_link() {
     let explained = read("tar -xzf t.tgz -C /tmp");
     assert!(!explained.contains("symbolic link"), "{explained}");
 }
+
+/// #1044: a copy, move, link or extraction into the project by a path that spells the
+/// workspace (CircleCI's `~/project` in each spelling, GitHub's `$GITHUB_WORKSPACE`) lands in the
+/// project, so a later path through what it carried is refused as through a link.
+#[test]
+fn a_destination_spelled_from_the_workspace_carries_links() {
+    let circleci_job = |run: &str, trust: &str, then: &str| {
+        let repo = FixtureRepo::new();
+        repo.write(
+            ".cigen/config.yml",
+            &format!(
+                "provider: circleci\nworkflows:\n  ci:\n    jobs:\n      test:\n        image: cimg/base:current\n        \
+                 inputs: ['src/**']\n        steps:\n          - run: '{run}'\n{trust}          - run: '{then}'\n"
+            ),
+        )
+        .write("tools/sub/check.sh", "echo checked\n")
+        .write("t.tar", "an archive\n")
+        .write("src/lib.rs", "pub fn one() {}\n");
+        std::os::unix::fs::symlink("../..", repo.path().join("tools/sub/up")).unwrap();
+        repo.commit("a link up");
+        explained(&repo)
+    };
+    let circleci = |run: &str, then: &str| circleci_job(run, "", then);
+    for (run, then) in [
+        ("cp -a tools/sub ~/project/x", "echo hi > x/up/q.log"),
+        ("cp -a tools/sub $HOME/project/x", "echo hi > x/up/q.log"),
+        (
+            "cp -a tools/sub \"$HOME/project/x\"",
+            "echo hi > x/up/q.log",
+        ),
+        ("cp -a tools/sub ${HOME}/project/x", "echo hi > x/up/q.log"),
+        (
+            "cp -a tools/sub /home/circleci/project/x",
+            "echo hi > x/up/q.log",
+        ),
+        ("cp -a -t ~/project/x tools/sub", "echo hi > x/sub/up/q.log"),
+        ("mv tools/sub ~/project/x", "echo hi > x/up/q.log"),
+        ("ln -s ../.. ~/project/lnk", "echo hi > lnk/q.log"),
+        ("tar -xf t.tar -C ~/project/out", "echo hi > out/a/q.log"),
+    ] {
+        let explained = circleci(run, then);
+        assert!(explained.contains(RUNS), "{run}: {explained}");
+    }
+    // Under `trust_inputs` the step's refusals are notes, so only what it records stops a later
+    // path: a link made by a home path is refused alone as a write outside the project.
+    let trust = "            trust_inputs: covered by the inputs\n";
+    for (run, then) in [
+        ("ln -s ../.. ~/project/lnk", "echo hi > lnk/q.log"),
+        ("cp -a tools/sub ~/project/x", "echo hi > x/up/q.log"),
+    ] {
+        let explained = circleci_job(run, trust, then);
+        assert!(
+            explained.contains("a symbolic link the job made"),
+            "{run}: {explained}"
+        );
+    }
+    // GitHub's workspace by its variable.
+    for (run, then) in [
+        (
+            "cp -a tools/sub \"$GITHUB_WORKSPACE/x\"",
+            "echo hi > x/up/q.log",
+        ),
+        ("ln -s ../.. $GITHUB_WORKSPACE/lnk", "echo hi > lnk/q.log"),
+    ] {
+        let steps = format!(
+            "{}{}",
+            step(&format!("'{run}'")),
+            step(&format!("'{then}'"))
+        );
+        let repo = fixture("", "", &steps);
+        std::os::unix::fs::symlink("../..", repo.path().join("tools/sub/up")).unwrap();
+        repo.commit("a link up");
+        let explained = explained(&repo);
+        assert!(explained.contains(RUNS), "{run}: {explained}");
+    }
+}
+
+/// A trusted step cigen can't read whose destination is under another user's home
+/// (`~circleci/project` is CircleCI's project) or `~+` may put a link anywhere (#1044).
+#[test]
+fn a_trusted_destination_under_another_users_home_may_be_anywhere() {
+    for (run, then) in [
+        (
+            "cp -a tools/sub ~circleci/project/x",
+            "echo hi > x/up/q.log",
+        ),
+        (
+            "cp -a tools/sub ~circleci/project/x",
+            "echo hi > src/up/q.log",
+        ),
+        ("ln -s ../.. ~circleci/project/lnk", "echo hi > lnk/q.log"),
+        ("cp -a tools/sub ~+/x", "echo hi > x/up/q.log"),
+    ] {
+        let explained = trusted_in("", run, then);
+        assert!(
+            explained.contains("a symbolic link the job made"),
+            "{run}: {explained}"
+        );
+    }
+}

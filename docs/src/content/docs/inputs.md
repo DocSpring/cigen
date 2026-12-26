@@ -1071,8 +1071,9 @@ __dir__)`). cigen follows the script either one names. A
   whole path is literal, with no `..`, and the folder doesn't hold the project. On CircleCI the project is the job's
   `working_directory` (`~/project`), and on a GitHub-hosted runner it's under `~/work`. On any other runner (self-hosted,
   macOS, Windows or an orb's executor) the project may be anywhere under home, so every home destination counts there.
-  The home folder itself (`~`, `"$HOME"`) holds the project on every runner, so a copy into it counts. `cp -s` makes a link as `ln -s` does, in any step, and a later
-  write to a link the job made (`ln -s /etc/hosts h`, then `echo x > h`) counts as one through it. A source under a link or a submodule, or one holding a submodule,
+  The home folder itself (`~`, `"$HOME"`) holds the project on every runner, so a copy into it counts. So may another user's home (`~circleci/project`) or `~+`, so a destination there counts as one with no literal folder (unreleased, on main). `cp -s` makes a link as `ln -s` does, in any step, and a later
+  write to a link the job made (`ln -s /etc/hosts h`, then `echo x > h`) counts as one through it. A destination that names the project by the workspace's path (`~/project/x` on CircleCI,
+  `"$GITHUB_WORKSPACE/x"`) counts as the same place in the project (unreleased, on main). A source under a link or a submodule, or one holding a submodule,
   counts as holding links. Links are matched in any case, as a macOS or Windows disk reads them.
   The exceptions are anything but a dotfile in or under `/tmp` or `$RUNNER_TEMP` (`/tmp/junit.xml`,
   `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or
