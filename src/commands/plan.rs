@@ -110,6 +110,18 @@ pub struct PlanArgs {
     )]
     pub when_placed: Vec<String>,
 
+    /// The job graph to plan with, generated beside the config (`.circleci/graph.yml`): its
+    /// `after`, `restores`, `forms` and `when_placed` lists, each as the flag of the same name
+    /// takes it, added to any given as flags. With `--hash-dir`, a placed job hashes as its form
+    /// from it
+    #[arg(long = "graph", value_name = "FILE")]
+    pub graph: Option<PathBuf>,
+
+    /// The SHA-256 the `--graph` file must have, after cigen's header: a file that doesn't
+    /// match fails the plan
+    #[arg(long = "graph-sha256", value_name = "HEX", requires = "graph")]
+    pub graph_sha256: Option<String>,
+
     #[command(flatten)]
     pub github: GithubPlanArgs,
 
@@ -154,6 +166,14 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
         let (Some(passed), Some(output)) = (&args.passed, &args.output) else {
             bail!("`--circleci-continue` needs `--passed <dir>` and `--output <file>`");
         };
+        let graph = match &args.graph {
+            Some(file) => plan_circleci::graph::read(file, args.graph_sha256.as_deref())?,
+            None => Default::default(),
+        };
+        let after = [args.github.after.clone(), graph.after].concat();
+        let restores = [args.github.restores.clone(), graph.restores].concat();
+        let forms = [args.forms.clone(), graph.forms].concat();
+        let when_placed = [args.when_placed.clone(), graph.when_placed].concat();
         if let Some(url) = &args.github.store_url {
             let Some(hash_dir) = &args.hash_dir else {
                 bail!("`--circleci-continue --store-url` needs `--hash-dir <dir>`");
@@ -171,12 +191,12 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
             passed,
             args.hash_dir.as_deref(),
             args.flags_dir.as_deref(),
-            &args.github.after,
-            &args.github.restores,
+            &after,
+            &restores,
             &plan_circleci::Placing {
                 file: args.placements.clone(),
-                forms: plan_circleci::placements::parse_forms(&args.forms)?,
-                when_placed: plan_circleci::placements::parse_when_placed(&args.when_placed)?,
+                forms: plan_circleci::placements::parse_forms(&forms)?,
+                when_placed: plan_circleci::placements::parse_when_placed(&when_placed)?,
             },
             output,
         );
@@ -264,8 +284,14 @@ pub(crate) fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<Vec<cigen::rep
     let jobs: Vec<PlannedJob> = args.jobs.iter().map(|job| parse_job(job)).collect();
     let mut entries = matrix_entries(args, &jobs)?;
     let pipeline = args.pipeline.parse()?;
-    // A placed job hashes as its form, with the form's definition digest (#863).
-    let forms = plan_circleci::placements::parse_forms(&args.forms)?;
+    // A placed job hashes as its form, with the form's definition digest (#863): the forms given
+    // as flags, and the graph's.
+    let graph = match &args.graph {
+        Some(file) => plan_circleci::graph::read(file, args.graph_sha256.as_deref())?,
+        None => Default::default(),
+    };
+    let forms =
+        plan_circleci::placements::parse_forms(&[args.forms.clone(), graph.forms].concat())?;
     let chosen = (args.placements.as_deref())
         .map(|file| plan_circleci::placements::read(file, &forms))
         .unwrap_or_default();

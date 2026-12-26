@@ -45,35 +45,17 @@ pub(crate) fn build_setup_job(
     if crate::placements::any(context) {
         steps.push(crate::placements::place_step(context));
     }
+    // The graph the plan reads from its file (`plan_graph.rs`), never from flags: a step's
+    // command is one argument, which Linux caps at 128 KiB.
+    let graph = crate::plan_graph::Graph::of(context, job_variants)?.arg()?;
     if !planned.is_empty() {
-        steps.push(hash_jobs_step(&planned, context));
+        steps.push(hash_jobs_step(&planned, context, &graph));
         // With a pass store, `cigen plan` looks them all up itself.
         if context.store.is_none() {
             steps.extend(planned.iter().map(|job| lookup_step(job)));
         }
     }
-    // The edges a job consumes nothing over: a job in its `after` may stay out while it runs.
-    // Job names are only letters, digits, `_` and `-`, so they need no quoting.
-    let mut after: Vec<String> = job_variants
-        .iter()
-        .flat_map(|variant| {
-            variant
-                .job
-                .after
-                .iter()
-                .map(|after| format!(" --after {}={after}", variant.variant_name))
-        })
-        .collect();
-    // The edges a job restores its need's outputs over, so the need may skip while it runs.
-    // Only the producers a job takes outputs from: every other edge holds its need.
-    for variant in job_variants {
-        for producer in crate::outputs::received(variant.job, context)? {
-            after.push(format!(
-                " --restores {}={}",
-                variant.variant_name, producer.id
-            ));
-        }
-    }
+    let mut after = vec![graph.clone()];
     let store = context
         .store
         .as_ref()
@@ -87,7 +69,6 @@ pub(crate) fn build_setup_job(
         .unwrap_or_default();
     // Every plan continues with each placed job's form in its place.
     after.push(crate::placements::plan_args(context));
-    after.push(crate::placements::when_placed_args(context));
     if context.schema.commit_flags {
         let manual: Vec<String> = (context.triggers.iter())
             .filter(|(_, triggers)| triggers.manual)
@@ -125,7 +106,7 @@ pub(crate) fn build_setup_job(
             context.scheduled_signal,
             &format!("{}{store}", after.concat()),
             crate::tag_pipelines::any(&context.triggers),
-            &every_job(context),
+            &every_job(context, &graph),
         ));
     }
     // Planned or not, the jobs that run in an image built in the workflow get this commit's tag.
@@ -171,12 +152,17 @@ pub(crate) fn setup_executor(context: &CircleciContext) -> Mapping {
 fn hash_jobs_step(
     planned: &[&cigen::plugin::protocol::JobDefinition],
     context: &CircleciContext,
+    graph: &str,
 ) -> Value {
     let config_flag = &context.config_flag;
     let args: Vec<String> = planned.iter().map(|job| plan_job_arg(job)).collect();
     let config_ids: Vec<&str> = planned.iter().map(|job| job.config_id.as_str()).collect();
     let (read, values) = pipeline_value_args(context, &config_ids);
-    let placements = crate::placements::plan_args(context);
+    // A placed job hashes as its form, which the graph holds.
+    let placements = match crate::placements::plan_args(context) {
+        args if args.is_empty() => args,
+        args => format!("{args}{graph}"),
+    };
     let mut command = format!(
         "set -eu
 {read}dir=\"${{MOCKCI_TMP:-/tmp}}/cigen/hashes\"
@@ -211,7 +197,7 @@ fn fill_images_step() -> Value {
 
 /// Continues with every job: main.yml as it is, or with placements, planned with no passes so
 /// each placed job's form takes its place.
-fn every_job(context: &CircleciContext) -> String {
+fn every_job(context: &CircleciContext, graph: &str) -> String {
     let copy = "cp .circleci/main.yml .circleci/planned.yml";
     if !crate::placements::any(context) {
         return copy.to_string();
@@ -219,7 +205,8 @@ fn every_job(context: &CircleciContext) -> String {
     format!(
         "cigen plan --circleci-continue .circleci/main.yml --passed \"${{MOCKCI_TMP:-/tmp}}/cigen/none\"{}{} --output .circleci/planned.yml || {copy}",
         crate::placements::plan_args(context),
-        crate::placements::when_placed_args(context),
+        // With placed jobs the graph holds their forms, so its file is written.
+        graph,
     )
 }
 

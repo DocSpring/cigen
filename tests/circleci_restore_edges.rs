@@ -34,7 +34,29 @@ fn generate(config: &str) -> FixtureRepo {
     repo
 }
 
+/// The setup job's "Plan jobs" command, with the graph it reads written out as the flags of the
+/// same names (`--after`, `--restores`): the plan reads them from `.circleci/graph.yml`.
 fn plan_command(repo: &FixtureRepo) -> String {
+    let command = plan_step(repo);
+    let Ok(text) = std::fs::read_to_string(repo.path().join(".circleci/graph.yml")) else {
+        assert!(!command.contains("--graph"), "{command}");
+        return command;
+    };
+    assert!(
+        command.contains(" --graph .circleci/graph.yml --graph-sha256 "),
+        "{command}"
+    );
+    let graph: Value = serde_yaml::from_str(&text).unwrap();
+    let mut flags = command;
+    for (key, flag) in [("after", "after"), ("restores", "restores")] {
+        for edge in graph[key].as_sequence().into_iter().flatten() {
+            flags.push_str(&format!(" --{flag} {}", edge.as_str().unwrap()));
+        }
+    }
+    flags
+}
+
+fn plan_step(repo: &FixtureRepo) -> String {
     let text = std::fs::read_to_string(repo.path().join(".circleci/config.yml")).unwrap();
     let config: Value = serde_yaml::from_str(&text).unwrap();
     config["jobs"]["setup"]["steps"]

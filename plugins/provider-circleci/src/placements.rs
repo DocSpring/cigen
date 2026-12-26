@@ -34,26 +34,33 @@ pub(crate) fn plan_args(context: &CircleciContext) -> String {
     if !any(context) {
         return String::new();
     }
-    let mut args = format!(" --placements {PLACED}");
-    for form in forms(context) {
-        let mut spec = format!("{}={}", form.id, form.placement);
-        if !form.definition_digest.is_empty() {
-            spec.push_str(&format!("@{}", form.definition_digest));
-        }
-        spec.push_str(&format!(":{}", form.needs.join(",")));
-        args.push_str(&format!(" --form {}", shell_word(&spec)));
-    }
-    args
+    format!(" --placements {PLACED}")
 }
 
-/// ` --when-placed <job>=<placement>,...` for each job that runs only when a job is placed.
-pub(crate) fn when_placed_args(context: &CircleciContext) -> String {
+/// Each placed job's form, as `--form` takes it: `<form>=<placement>[@<digest>]:<needs>`. The
+/// plan reads them from the graph file (`crate::plan_graph`).
+pub(crate) fn form_specs(context: &CircleciContext) -> Vec<String> {
+    if !any(context) {
+        return Vec::new();
+    }
+    forms(context)
+        .map(|form| {
+            let mut spec = format!("{}={}", form.id, form.placement);
+            if !form.definition_digest.is_empty() {
+                spec.push_str(&format!("@{}", form.definition_digest));
+            }
+            spec.push_str(&format!(":{}", form.needs.join(",")));
+            spec
+        })
+        .collect()
+}
+
+/// `<job>=<placement>,...` for each job that runs only when a job is placed, as `--when-placed`
+/// takes it.
+pub(crate) fn when_placed_specs(context: &CircleciContext) -> Vec<String> {
     (context.schema.jobs.iter())
         .filter(|job| job.placement.is_empty() && !job.when_placed.is_empty())
-        .map(|job| {
-            let spec = format!("{}={}", job.id, job.when_placed.join(","));
-            format!(" --when-placed {}", shell_word(&spec))
-        })
+        .map(|job| format!("{}={}", job.id, job.when_placed.join(",")))
         .collect()
 }
 

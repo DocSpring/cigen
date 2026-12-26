@@ -108,7 +108,13 @@ pub(super) fn hash_commit(
                 .ok_or_else(|| format!("replay doesn't know `{expression}` on a push"))?;
             vars.insert(var.clone(), value);
         }
-        let args = command_args(&setup.lines.hash, &vars, &path, root, options)?;
+        let mut args = command_args(&setup.lines.hash, &vars, &path, root, options)?;
+        // The job graph is beside the generated config.
+        if let Some(at) = args.iter().position(|word| word == "--graph")
+            && let Some(graph) = args.get_mut(at + 1)
+        {
+            *graph = setup.dir.join(&*graph).display().to_string();
+        }
         let source =
             super::super::channels::source(options.resolve_channels, floating, commit.time);
         let jobs = crate::hashing::floating::with_source(source, || commands.hash(&args))

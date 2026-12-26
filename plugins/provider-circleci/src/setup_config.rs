@@ -75,22 +75,7 @@ pub(crate) fn generate_setup_config(context: &CircleciContext) -> Result<Value> 
         root.insert(Value::String("commands".into()), Value::Mapping(commands));
     }
 
-    let mut all_variants = Vec::new();
-    let mut grouped_jobs: BTreeMap<String, Vec<&JobDefinition>> = BTreeMap::new();
-
-    for job in &context.schema.jobs {
-        let wf = if job.workflow.is_empty() {
-            "ci"
-        } else {
-            &job.workflow
-        };
-        grouped_jobs.entry(wf.to_string()).or_default().push(job);
-    }
-
-    for wf_id in grouped_jobs.keys() {
-        let variants = collect_job_variants_for_workflow(context, wf_id)?;
-        all_variants.extend(variants);
-    }
+    let all_variants = all_job_variants(context)?;
 
     let jobs = {
         let mut jobs_map = Mapping::new();
@@ -117,6 +102,26 @@ pub(crate) fn generate_setup_config(context: &CircleciContext) -> Result<Value> 
     root.insert(Value::String("workflows".into()), Value::Mapping(workflows));
 
     Ok(Value::Mapping(root))
+}
+
+/// Every job's variants, workflow by workflow: what the setup job plans.
+pub(crate) fn all_job_variants<'a>(
+    context: &'a CircleciContext<'a>,
+) -> Result<Vec<JobVariant<'a>>> {
+    let mut all_variants = Vec::new();
+    let mut grouped_jobs: BTreeMap<String, Vec<&JobDefinition>> = BTreeMap::new();
+    for job in &context.schema.jobs {
+        let wf = if job.workflow.is_empty() {
+            "ci"
+        } else {
+            &job.workflow
+        };
+        grouped_jobs.entry(wf.to_string()).or_default().push(job);
+    }
+    for wf_id in grouped_jobs.keys() {
+        all_variants.extend(collect_job_variants_for_workflow(context, wf_id)?);
+    }
+    Ok(all_variants)
 }
 
 pub(crate) fn build_orbs_map() -> Mapping {
