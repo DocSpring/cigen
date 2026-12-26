@@ -63,9 +63,13 @@ pub struct WorkflowConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runs_on: Option<super::RunnerLabels>,
     /// The toolchains each job that names none of its own (or through a template) hashes the
-    /// root lockfiles and pins of, as the job's `toolchains` does
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(length(min = 1))]
+    /// root lockfiles and pins of, as the job's `toolchains` does (`none` too)
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "super::job::listed_workflow_toolchains"
+    )]
+    #[schemars(with = "Option<super::job::ToolchainsSchema>")]
     pub toolchains: Option<Vec<String>>,
     /// What starts the workflow, on every provider: `pushes`, `tags`, `pull_requests`,
     /// `schedules` and `manual`. Can't be set with an `on` in the workflow's `github:` block

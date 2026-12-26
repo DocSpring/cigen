@@ -1546,7 +1546,40 @@ A tool run by its own name (`eslint .`, `tsc`, `napi`) matches none of these: li
 one level: the scan reads `tools/a.sh` when a step names it, but not `tools/b.sh` that `a.sh` runs. A package script's
 `pre` and `post` hooks are read with it.
 
-An empty list, a toolchain listed twice and one cigen doesn't know are errors, and a template can't hold the key.
+### `toolchains: none`
+
+A job that uses no toolchain says `toolchains: none` (unreleased, on main). It hashes no toolchain's root lockfiles or
+pins, so a `Cargo.lock` or `yarn.lock` bump doesn't rerun a job that only checks Markdown or shell scripts. A template
+or a workflow can say it too.
+
+`none` fails closed. `cigen validate` refuses it when a step (or a step of a command the job uses, or a module) holds a
+word from the table above, naming the toolchain, the word and the pin to list:
+
+```text
+job `check-markdown` says `toolchains: none`, but `rustup` in step 0 runs rust: a change to rust's lockfiles and pins
+wouldn't rerun the job
+  List `/rust-toolchain` or `/rust-toolchain.toml` in the job's `inputs` if the job uses rust's pin but not its
+  lockfiles, or list the toolchain (`toolchains: [rust]`).
+```
+
+Listing the pin is how a job says it installs a toolchain but builds nothing with it, such as a setup script that runs
+`rustup` to install a tool. The job then hashes the pin it lists and none of the toolchain's other files:
+
+```yaml
+# fragment
+check-markdown:
+  toolchains: none
+  inputs: ['**/*.md', /rust-toolchain.toml]
+  steps:
+    - run: ./scripts/prepare.sh --modules=rustup,markdownlint && markdownlint '**/*.md'
+```
+
+Only a pin named by its path counts (`/rust-toolchain.toml` or `rust-toolchain.toml`), not a glob that happens to
+match it, and not one an `exclude` of the job's `inputs` matches, since then it isn't hashed. A toolchain found only where `cigen validate` doesn't look, such as in a script a step runs or a package
+script, is still hashed: `none` drops a toolchain only when the job's steps show it doesn't build with it.
+
+An empty list (`toolchains: []`) is an error that points to `none`, and so are `none` inside a list and a bare word
+other than `none`. A toolchain listed twice and one cigen doesn't know are errors too.
 Adding, removing or changing the list changes the job's hash, so the job runs once; reordering it doesn't.
 [`cigen explain <job>`](/docs/cli/#cigen-explain) lists each toolchain, whether the job hashes it, and why:
 

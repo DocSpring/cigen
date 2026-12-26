@@ -50,7 +50,7 @@ pub use hosted_windows::{hosted, hosted_linux, hosted_macos, hosted_windows};
 pub use image_output::ImageOutput;
 pub use inputs::{CommandInput, Excluding, GroupGlob, InputList};
 pub use install::CigenInstall;
-pub use job::{EntrySettings, Job, JobMatrix, MatrixScalar, describe_row};
+pub use job::{EntrySettings, Job, JobMatrix, MatrixScalar, NO_TOOLCHAINS, describe_row};
 pub use job_placements::{PlacedForm, PlacementsConfig};
 pub use local_clone::{
     DEFAULT_TIMEOUT as LOCAL_CLONE_TIMEOUT, LocalClone, LocalCloneSetting, ResolvedLocalClone,

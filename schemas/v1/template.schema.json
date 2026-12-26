@@ -114,15 +114,15 @@
       "$ref": "#/$defs/JobSkip"
     },
     "toolchains": {
-      "description": "The toolchains whose root lockfiles and pins the job hashes, which the job's own\nreplaces. `cigen validate` refuses a job whose steps run a toolchain the list leaves out",
-      "type": [
-        "array",
-        "null"
-      ],
-      "items": {
-        "type": "string"
-      },
-      "minItems": 1
+      "description": "The toolchains whose root lockfiles and pins the job hashes, which the job's own\nreplaces. `cigen validate` refuses a job whose steps run a toolchain the list leaves out.\n`none` hashes no toolchain's",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ToolchainsSchema"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "when_skipped": {
       "description": "The steps that run when the job skips: set in one place only (the template or the job)",
@@ -506,6 +506,13 @@
         }
       ]
     },
+    "NoToolchains": {
+      "description": "The word `none`.",
+      "type": "string",
+      "enum": [
+        "none"
+      ]
+    },
     "OneOrMany": {
       "description": "A string or a list of strings.",
       "anyOf": [
@@ -741,6 +748,21 @@
         },
         {
           "description": "Any other step type (a command, or a provider-specific step) - preserved as raw YAML value"
+        }
+      ]
+    },
+    "ToolchainsSchema": {
+      "description": "`toolchains`' shape for the schema: a list that names at least one, or `none`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NoToolchains"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
         }
       ]
     },

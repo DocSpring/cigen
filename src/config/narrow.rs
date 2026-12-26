@@ -4,6 +4,10 @@
 //! A list the job didn't write (from a template or its workflow, #821) reaches jobs nobody
 //! checked it against, so each step the job runs is read for a toolchain's commands (`cargo`,
 //! `pnpm`, `uv` and the rest) as written: one the list leaves out is refused, naming the step.
+//!
+//! `toolchains: none` is read the same way, wherever it came from: a step (or a module) that
+//! runs a toolchain is refused unless the job's `inputs` list that toolchain's pin, which is the
+//! honest form of "the pin, not the lockfile".
 
 use super::code::ErrorCode;
 use super::error::ConfigError;
@@ -12,8 +16,11 @@ use crate::schema::CigenConfig;
 
 pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
     let mut errors = inherited(config);
+    errors.extend(none_used(config));
     for (name, workflow) in &config.workflows {
-        if let Some(listed) = &workflow.toolchains {
+        if let Some(listed) = (workflow.toolchains.as_ref())
+            .filter(|listed| listed.as_slice() != [crate::schema::NO_TOOLCHAINS])
+        {
             errors.extend(names_known(
                 listed,
                 &format!("workflow `{name}`"),
@@ -28,6 +35,9 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
             .as_deref()
             .is_some_and(|from| from.starts_with("workflow "))
         {
+            continue;
+        }
+        if job.no_toolchains() {
             continue;
         }
         let workflow = job.workflow.as_deref().unwrap_or_default();
@@ -84,32 +94,11 @@ fn inherited(config: &CigenConfig) -> Vec<ConfigError> {
         let Some(from) = &job.toolchains_from else {
             continue;
         };
-        let workflow = job.workflow.as_deref().unwrap_or_default();
-        // A module's own steps are cigen's, and its toolchain is added for it.
-        let own = (job.steps.iter().enumerate())
-            .filter(|(index, _)| !job.module_steps.contains(index))
-            .map(|(index, step)| {
-                let written = (job.step_sources.get(index)).map_or(index, |(written, _)| *written);
-                (
-                    format!("step {written}"),
-                    vec!["workflows", workflow, "jobs", id, "steps"],
-                    written,
-                    step,
-                )
-            });
-        let commands = crate::inputs::commands_used(config, job).unwrap_or_default();
-        let called = commands.iter().flat_map(|name| {
-            (config.commands[name].steps.iter().enumerate()).map(move |(index, step)| {
-                (
-                    format!("step {index} of command `{name}`"),
-                    vec!["commands", name.as_str(), "steps"],
-                    index,
-                    step,
-                )
-            })
-        });
+        if job.no_toolchains() {
+            continue;
+        }
         let mut refused = std::collections::BTreeSet::new();
-        for (owner, at, index, step) in own.chain(called) {
+        for (owner, at, index, step) in step_texts(config, id, job) {
             let text = serde_yaml::to_string(step).unwrap_or_default();
             for (family, found) in scan(&[(owner.clone(), text)]) {
                 if job.toolchains.iter().any(|name| {
@@ -136,6 +125,107 @@ fn inherited(config: &CigenConfig) -> Vec<ConfigError> {
                     )),
                 );
             }
+        }
+    }
+    errors
+}
+
+/// Each step the job runs that isn't a module's, and each step of a command it calls: where
+/// it's written, its path's head and index, and the step.
+fn step_texts<'a>(
+    config: &'a CigenConfig,
+    id: &'a str,
+    job: &'a crate::schema::Job,
+) -> Vec<(String, Vec<&'a str>, usize, &'a crate::schema::Step)> {
+    let workflow = job.workflow.as_deref().unwrap_or_default();
+    // A module's own steps are cigen's, and its toolchain is added for it.
+    let own = (job.steps.iter().enumerate())
+        .filter(|(index, _)| !job.module_steps.contains(index))
+        .map(|(index, step)| {
+            let written = (job.step_sources.get(index)).map_or(index, |(written, _)| *written);
+            (
+                format!("step {written}"),
+                vec!["workflows", workflow, "jobs", id, "steps"],
+                written,
+                step,
+            )
+        });
+    let commands = crate::inputs::commands_used(config, job).unwrap_or_default();
+    let called = (commands.iter())
+        .filter_map(|name| config.commands.get_key_value(name))
+        .flat_map(|(name, command)| {
+            (command.steps.iter().enumerate()).map(move |(index, step)| {
+                (
+                    format!("step {index} of command `{name}`"),
+                    vec!["commands", name.as_str(), "steps"],
+                    index,
+                    step,
+                )
+            })
+        });
+    own.chain(called).collect()
+}
+
+/// Each job with `toolchains: none` whose steps (or a command's), or a module, run a toolchain
+/// whose pin the job's `inputs` don't list: `none` would drop that toolchain's lockfiles and
+/// pins from its hash.
+fn none_used(config: &CigenConfig) -> Vec<ConfigError> {
+    let mut errors = Vec::new();
+    for (id, job) in &config.jobs {
+        if !job.no_toolchains() {
+            continue;
+        }
+        let workflow = job.workflow.as_deref().unwrap_or_default();
+        let mut found: Vec<(&'static str, String, Vec<String>)> = Vec::new();
+        for module in &job.modules {
+            if let Ok(spec) = crate::modules::spec(&module.name)
+                && !spec.family.is_empty()
+            {
+                let path = ["workflows", workflow, "jobs", id, "modules"].map(str::to_string);
+                found.push((
+                    spec.family,
+                    format!("module `{}`", module.name),
+                    path.to_vec(),
+                ));
+            }
+        }
+        for (owner, at, index, step) in step_texts(config, id, job) {
+            let text = serde_yaml::to_string(step).unwrap_or_default();
+            for (family, word) in scan(&[(owner, text)]) {
+                let mut path: Vec<String> = at.iter().map(|part| part.to_string()).collect();
+                path.push(index.to_string());
+                found.push((family, word, path));
+            }
+        }
+        let mut refused = std::collections::BTreeSet::new();
+        for (family, word, path) in found {
+            if crate::inputs::narrow::pin_listed(job, family) || !refused.insert(family) {
+                continue;
+            }
+            let pins = crate::inputs::narrow::pins(family);
+            let fix = match pins.is_empty() {
+                false => {
+                    let pins: Vec<String> = pins.iter().map(|pin| format!("`/{pin}`")).collect();
+                    format!(
+                        "List {} in the job's `inputs` if the job uses {family}'s pin but not its lockfiles, or list the toolchain (`toolchains: [{family}]`).",
+                        pins.join(" or ")
+                    )
+                }
+                true => format!(
+                    "List the toolchain (`toolchains: [{family}]`): {family} has no pin to list instead."
+                ),
+            };
+            let path: Vec<&str> = path.iter().map(String::as_str).collect();
+            errors.push(
+                ConfigError::new(
+                    ErrorCode::UnlistedToolchain,
+                    format!(
+                        "job `{id}` says `toolchains: none`, but {word} runs {family}: a change to {family}'s lockfiles and pins wouldn't rerun the job"
+                    ),
+                )
+                .at(&path)
+                .suggest(fix),
+            );
         }
     }
     errors

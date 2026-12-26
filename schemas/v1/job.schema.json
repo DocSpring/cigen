@@ -205,12 +205,8 @@
       ]
     },
     "toolchains": {
-      "description": "The toolchains this job uses, each one of go, java, node, php, python, ruby, rust,\nterraform. The job then hashes the lockfiles and pins of only these, its modules' and\nthose whose commands its steps name. You vouch for the list: if a script, hook, alias or\ntool the job runs uses another toolchain (a package script that runs `cargo`), the job\nskips when that toolchain's lockfile changes. Without the key a job hashes every\ntoolchain's.",
-      "type": "array",
-      "items": {
-        "type": "string"
-      },
-      "minItems": 1
+      "description": "The toolchains this job uses, each one of go, java, node, php, python, ruby, rust,\nterraform. The job then hashes the lockfiles and pins of only these, its modules' and\nthose whose commands its steps name. You vouch for the list: if a script, hook, alias or\ntool the job runs uses another toolchain (a package script that runs `cargo`), the job\nskips when that toolchain's lockfile changes. Without the key a job hashes every\ntoolchain's. `none` hashes no toolchain's: `cigen validate` refuses it when the steps\nrun a toolchain whose pin (`/rust-toolchain.toml`) the job's `inputs` don't list.",
+      "$ref": "#/$defs/ToolchainsSchema"
     },
     "triggers": {
       "description": "CircleCI only: the pipelines of its workflow the job runs in, in the workflow's\n`triggers:` terms (`pushes: ['**', '!main']`, `schedules: [nightly]`). It's left out of\nevery other pipeline: not skipped, and the gate doesn't wait for it",
@@ -1045,6 +1041,13 @@
         }
       ]
     },
+    "NoToolchains": {
+      "description": "The word `none`.",
+      "type": "string",
+      "enum": [
+        "none"
+      ]
+    },
     "OneOrMany": {
       "description": "A string or a list of strings.",
       "anyOf": [
@@ -1407,6 +1410,21 @@
         },
         {
           "description": "Any other step type (a command, or a provider-specific step) - preserved as raw YAML value"
+        }
+      ]
+    },
+    "ToolchainsSchema": {
+      "description": "`toolchains`' shape for the schema: a list that names at least one, or `none`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NoToolchains"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
         }
       ]
     },

@@ -89,13 +89,14 @@ pub struct Job {
     /// those whose commands its steps name. You vouch for the list: if a script, hook, alias or
     /// tool the job runs uses another toolchain (a package script that runs `cargo`), the job
     /// skips when that toolchain's lockfile changes. Without the key a job hashes every
-    /// toolchain's.
+    /// toolchain's. `none` hashes no toolchain's: `cigen validate` refuses it when the steps
+    /// run a toolchain whose pin (`/rust-toolchain.toml`) the job's `inputs` don't list.
     #[serde(
         default,
         skip_serializing_if = "Vec::is_empty",
         deserialize_with = "listed_toolchains"
     )]
-    #[schemars(length(min = 1))]
+    #[schemars(with = "ToolchainsSchema")]
     pub toolchains: Vec<String>,
 
     /// Service containers, by name from the top-level `services`
@@ -405,17 +406,67 @@ pub(crate) fn default_image() -> String {
     "ubuntu-latest".to_string()
 }
 
-/// A `toolchains` list, which must name at least one: an empty one (`[]`, or the key alone)
-/// would read as a statement and narrow nothing.
+/// `toolchains: none`, held in [`Job::toolchains`] as this one word.
+pub const NO_TOOLCHAINS: &str = "none";
+
+/// `toolchains`' shape for the schema: a list that names at least one, or `none`.
+#[derive(JsonSchema)]
+#[serde(untagged)]
+#[allow(dead_code)]
+pub(super) enum ToolchainsSchema {
+    None(NoToolchains),
+    List(#[schemars(length(min = 1))] Vec<String>),
+}
+
+/// The word `none`.
+#[derive(JsonSchema)]
+#[allow(dead_code)]
+pub(super) enum NoToolchains {
+    #[serde(rename = "none")]
+    None,
+}
+
+/// A `toolchains` list, which must name at least one, or `none`: an empty list (`[]`, or the
+/// key alone) would read as a statement and narrow nothing, so a job that uses no toolchain
+/// says `none`.
 fn listed_toolchains<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Vec<String>, D::Error> {
-    let listed: Option<Vec<String>> = serde::Deserialize::deserialize(deserializer)?;
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Listed {
+        Word(String),
+        List(Vec<String>),
+    }
+    let listed: Option<Listed> = serde::Deserialize::deserialize(deserializer)?;
     match listed {
-        Some(names) if !names.is_empty() => Ok(names),
+        Some(Listed::Word(word)) if word == NO_TOOLCHAINS => Ok(vec![word]),
+        Some(Listed::Word(word)) => Err(serde::de::Error::custom(format!(
+            "`toolchains: {word}` isn't a list: list the toolchains the job uses (`toolchains: [{word}]`), or write `toolchains: none`"
+        ))),
+        Some(Listed::List(names)) if names.iter().any(|name| name == NO_TOOLCHAINS) => {
+            Err(serde::de::Error::custom(
+                "`none` in a `toolchains` list: write `toolchains: none` on its own, not in a list",
+            ))
+        }
+        Some(Listed::List(names)) if !names.is_empty() => Ok(names),
         _ => Err(serde::de::Error::custom(
-            "`toolchains` is empty: list the toolchains the job uses (`toolchains: [ruby, node]`), or remove the key",
+            "`toolchains` is empty: list the toolchains the job uses (`toolchains: [ruby, node]`), write `toolchains: none` for a job that uses none, or remove the key",
         )),
+    }
+}
+
+/// A workflow's `toolchains`, read as a job's.
+pub(super) fn listed_workflow_toolchains<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<String>>, D::Error> {
+    listed_toolchains(deserializer).map(Some)
+}
+
+impl Job {
+    /// Whether the job says `toolchains: none`.
+    pub fn no_toolchains(&self) -> bool {
+        self.toolchains == [NO_TOOLCHAINS]
     }
 }
 
