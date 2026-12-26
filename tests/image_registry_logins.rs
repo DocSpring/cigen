@@ -1,8 +1,7 @@
 //! #952: a private image's digest is looked up with the login the job pulls it with (its
 //! `credentials`, read from the hash step's environment) or with Docker's own login (a
-//! `config.json` entry or a credential helper). An image pinned by tag and digest is checked: a
-//! tag that moved off the pin fails the hash, and a tag cigen can't check runs the job. A login's
-//! secret is never printed.
+//! `config.json` entry or a credential helper). An image pinned by digest, with or without a
+//! tag, is exact and never looked up. A login's secret is never printed.
 
 mod support;
 
@@ -206,47 +205,42 @@ fn a_docker_credential_helper_gives_the_login() {
     assert!(skipped, "{log}");
 }
 
+/// A reference pinned by tag and digest runs the digest, so the digest is its identity. The
+/// registry is never asked: a tag republished upstream, or one cigen couldn't look up, changes
+/// nothing, and the hash never fails over it.
 #[test]
-fn a_pin_its_tag_still_points_to_lets_the_job_skip() {
+fn a_tag_and_digest_is_hashed_by_its_digest_whatever_the_tag_points_to() {
     let registry = FakeRegistry::start(&digest('a'));
     let repo = project(
         "circleci",
         &format!("'{}/app:1@{}'", registry.host, digest('a')),
     );
-    let (skipped, log) = skips(&repo, &[]);
-    assert!(skipped, "{log}");
-    assert!(registry.heads() >= 1, "the tag is checked: {log}");
-}
-
-#[test]
-fn a_tag_that_moved_off_its_pin_fails_the_hash_naming_both_digests() {
-    let registry = FakeRegistry::start(&digest('b'));
-    let repo = project(
-        "circleci",
-        &format!("'{}/app:1@{}'", registry.host, digest('a')),
-    );
-    let output = run(&repo, &[]);
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(!output.status.success(), "{text}");
-    assert!(text.contains(&digest('a')), "{text}");
-    assert!(text.contains(&digest('b')), "{text}");
-}
-
-#[test]
-fn a_pin_whose_tag_cant_be_checked_runs_the_job() {
-    let registry = FakeRegistry::start(&digest('a'));
+    let (pinned, log) = hash(&repo, &[]);
+    registry.set_digest(&digest('b'));
+    let (republished, log2) = hash(&repo, &[]);
+    assert_eq!(republished, pinned, "the tag moved upstream: {log2}");
     registry.require_login("bot", PASSWORD);
-    let repo = project(
-        "circleci",
-        &format!("'{}/app:1@{}'", registry.host, digest('a')),
+    let (unreadable, log3) = hash(&repo, &[]);
+    assert_eq!(unreadable, pinned, "the tag can't be looked up: {log3}");
+    assert_eq!(
+        registry.heads(),
+        0,
+        "the registry was asked: {log}{log2}{log3}"
     );
-    let (skipped, log) = skips(&repo, &[]);
-    assert!(!skipped, "a pin cigen can't check never skips: {log}");
-    assert!(log.contains("can't check"), "{log}");
+}
+
+/// The reference's text is what's hashed: a new digest reruns the job, and so does a new tag
+/// over the same digest.
+#[test]
+fn a_new_digest_or_tag_in_the_pin_reruns_the_job() {
+    let registry = FakeRegistry::start(&digest('a'));
+    let pin = |tag: &str, digit: char| format!("'{}/app:{tag}@{}'", registry.host, digest(digit));
+    let (before, _) = hash(&project("circleci", &pin("1", 'a')), &[]);
+    for (tag, digit) in [("1", 'c'), ("2", 'a')] {
+        let (after, log) = hash(&project("circleci", &pin(tag, digit)), &[]);
+        assert_ne!(after, before, "app:{tag}@{digit}… kept the hash: {log}");
+    }
+    assert_eq!(registry.heads(), 0);
 }
 
 #[test]

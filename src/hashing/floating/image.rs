@@ -11,10 +11,10 @@
 //! A tag that can't be resolved (no network, a private image without a login, a missing tag)
 //! hashes a value used once, so the job runs. Each reference is looked up once per process.
 //!
-//! A reference pinned by tag and digest (`app:1.4@sha256:…`) runs the digest, but the tag says
-//! which image was meant. Its tag is looked up too: a tag that moved off the pin fails the hash
-//! (the pin is stale), and a tag cigen can't look up runs the job, since the pin can't be
-//! checked. A digest alone (`app@sha256:…`) is exact and isn't looked up.
+//! A reference pinned by digest (`app@sha256:…`, or `app:1.4@sha256:…` with a tag) is exact:
+//! Docker pulls the digest whatever the tag says, so the reference's text is hashed and no
+//! registry is asked. A tag its registry republishes (a routine base-image rebuild) changes
+//! nothing the job runs.
 
 mod login;
 pub use login::login_variable;
@@ -29,19 +29,8 @@ use registry::{bearer_challenge, token_from};
 
 use super::{Resolution, Source, TIMEOUT, WrittenLogin, fetch, fixed, unresolved};
 use anyhow::{Context, Result};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Mutex;
-
-/// Each pin whose tag moved off its digest, said in full, for `cigen hash` to fail on.
-static STALE_PINS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-
-/// The pins found stale (a tag that moved off its pinned digest) since the last call, which
-/// fail the hash: the job would run an image other than the one its tag names.
-pub fn take_stale_pins() -> Vec<String> {
-    std::mem::take(&mut *STALE_PINS.lock().unwrap())
-        .into_iter()
-        .collect()
-}
 
 /// Each reference's lookup, once per process: a plan hashes many jobs, and a job's services can
 /// share an image.
@@ -95,75 +84,6 @@ fn cached(
     looked_up
 }
 
-/// A reference pinned by digest: exact, and checked against its tag when it names one and the
-/// hash is live.
-fn pinned(
-    reference: &str,
-    written: Option<&WrittenLogin>,
-    source: &Source,
-    name: &str,
-) -> Resolution {
-    let exact = |described: &str| Resolution {
-        value: reference.to_string(),
-        described: format!("{name}, {described}"),
-        release: None,
-    };
-    let Some((tagged, image, pin)) = ImageRef::tag_and_digest(reference) else {
-        return exact("pinned by digest");
-    };
-    if !matches!(source, Source::Live) {
-        return exact("pinned by digest");
-    }
-    let digest = match digests_file() {
-        // A stand-in checks a pin only against a digest it lists for the tag itself, not `*`.
-        Some(url) => match from_digests_file(&url, &tagged) {
-            Ok(digest) if !listed_as_any(&url, &tagged) => Ok(digest),
-            _ => return exact("pinned by digest"),
-        },
-        None => cached(&tagged, &image, written),
-    };
-    match digest {
-        Ok(digest) if digest == pin => exact("pinned by digest, which its tag still points to"),
-        Ok(digest) => {
-            STALE_PINS.lock().unwrap().insert(format!(
-                "image `{reference}`: its tag `{tagged}` now points to {digest}, not the pinned \
-                 {pin}. Update the digest (or the tag) so the two name the same image."
-            ));
-            unresolved(
-                name,
-                &format!("its tag now points to {digest}, not the pinned {pin}"),
-            )
-        }
-        Err(error) => {
-            let resolution = unresolved(
-                name,
-                &format!(
-                    "cigen can't check that its tag `{tagged}` still points to the pinned digest: \
-                     {error}; give the image a login, or pin the digest alone \
-                     (`{}@{pin}`)",
-                    tagged
-                        .rsplit_once(':')
-                        .map_or(tagged.as_str(), |(path, _)| path)
-                ),
-            );
-            eprintln!("warning: {}", resolution.described);
-            resolution
-        }
-    }
-}
-
-/// The stand-in file gives `reference` only through its `"*"` entry.
-fn listed_as_any(url: &str, reference: &str) -> bool {
-    let Some(path) = url.strip_prefix("file://") else {
-        return true;
-    };
-    let digests: BTreeMap<String, String> = std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default();
-    !digests.contains_key(reference)
-}
-
 /// The digest `reference`'s tag points to, from `source`. Replay can't resolve one as of a date
 /// (no registry keeps a tag's history), so under `AsOf` it's used once unless the replay assumes
 /// image tags never change.
@@ -175,8 +95,15 @@ pub(super) fn resolve(
     let name = format!("image `{reference}`");
     let image = match ImageRef::parse(reference) {
         Ok(Some(image)) => image,
-        // A digest is exact: hashing the reference is enough, once its tag (if any) agrees.
-        Ok(None) => return pinned(reference, written, source, &name),
+        // A digest is exact, with or without a tag: Docker pulls the digest, so the reference's
+        // text is its identity.
+        Ok(None) => {
+            return Resolution {
+                value: reference.to_string(),
+                described: format!("{name}, pinned by digest"),
+                release: None,
+            };
+        }
         Err(error) => return unresolved(&name, &format!("{error:#}")),
     };
     match source {

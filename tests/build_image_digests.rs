@@ -106,6 +106,32 @@ fn a_from_by_digest_keeps_its_hash() {
     assert_eq!(when_moves(dir.path(), CI), Moved::Same);
 }
 
+/// A `FROM` pinned by tag and digest builds from the digest, whatever its tag points to now. A
+/// registry that republishes the tag (a routine base-image rebuild) neither fails the hash nor
+/// reruns the job. The reference's text is hashed, so editing the digest or the tag reruns it.
+#[test]
+fn a_from_by_tag_and_digest_is_hashed_by_its_text() {
+    let pinned = |tag: &str, digit: char| {
+        format!(
+            "FROM example/ci:{tag}@sha256:{}\nRUN make\n",
+            digit.to_string().repeat(64)
+        )
+    };
+    let dir = repo("docker build app", &[("app/Dockerfile", &pinned("1", 'c'))]);
+    assert_eq!(when_moves(dir.path(), "example/ci:1"), Moved::Same);
+    let before = hash_with(dir.path(), "example/ci:1", 'a');
+    for (tag, digit) in [("1", 'd'), ("2", 'c')] {
+        write(dir.path(), "app/Dockerfile", &pinned(tag, digit));
+        let status = cigen::git::command(dir.path())
+            .args(["add", "-A"])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let after = hash_with(dir.path(), "example/ci:1", 'a');
+        assert_ne!(after, before, "example/ci:{tag}@{digit}… kept the hash");
+    }
+}
+
 /// `FROM build` names the stage above it, which the build makes: no registry is asked. The
 /// stage's own image is.
 #[test]

@@ -149,21 +149,21 @@ fn replay_uses_an_image_tag_once_unless_it_assumes_tags_are_fixed() {
     assert_eq!(fixed.value, "not resolved");
 }
 
+/// A digest is the image, with or without a tag: the reference's text is hashed, and nothing is
+/// looked up (the host below doesn't exist).
 #[test]
-fn only_a_tag_and_a_digest_together_are_a_pin_to_check() {
+fn a_digest_with_or_without_a_tag_hashes_its_own_text() {
     let digest = format!("sha256:{}", "a".repeat(64));
-    let (tagged, image, pin) =
-        ImageRef::tag_and_digest(&format!("ghcr.io/example/ci:1.4@{digest}"))
-            .expect("a tag and a digest");
-    assert_eq!(tagged, "ghcr.io/example/ci:1.4");
-    assert_eq!(
-        (image.registry.as_str(), image.tag.as_str()),
-        ("ghcr.io", "1.4")
-    );
-    assert_eq!(pin, digest);
-    // A digest alone, or behind a registry's port, names no tag.
-    assert!(ImageRef::tag_and_digest(&format!("ghcr.io/example/ci@{digest}")).is_none());
-    assert!(ImageRef::tag_and_digest(&format!("127.0.0.1:5000/app@{digest}")).is_none());
-    assert!(ImageRef::tag_and_digest("rust:1.91").is_none());
-    assert!(ImageRef::tag_and_digest("rust:1.91@sha256:short").is_none());
+    for reference in [
+        format!("registry.invalid/example/ci:1.4@{digest}"),
+        format!("registry.invalid/example/ci@{digest}"),
+    ] {
+        let resolved = super::resolve(&reference, None, &Source::Live);
+        assert_eq!(resolved.value, reference);
+        assert!(
+            resolved.described.ends_with("pinned by digest"),
+            "{}",
+            resolved.described
+        );
+    }
 }

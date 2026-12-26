@@ -960,12 +960,10 @@ run first leaves the container running either image, so both are looked up.
   in `config.json` (in `$DOCKER_CONFIG`, else `~/.docker`), or its credential helper. A login is never printed, and it
   goes only over https (or plain http to the machine itself), never to a redirect. A registry that refuses the login,
   or a login the hash step can't read, runs the job every time, and the warning says why.
-- An image pinned by digest alone (`rust@sha256:<64 hex digits>`) is exact and isn't looked up. Any other `@` is an
-  error, and the job runs every time.
-- An image pinned by tag and digest (`rust:1.91@sha256:<64 hex digits>`) runs the digest, so the hash holds the
-  digest. Its tag is looked up too, since a pin written by hand goes stale when the tag moves.
-  If the tag now points to another digest, the hash step fails and names both. If cigen can't look the tag up (a
-  private image without a login, no network), it can't check the pin, so the job runs every time, with a warning.
+- An image pinned by digest (`rust@sha256:<64 hex digits>`, or `rust:1.91@sha256:<64 hex digits>` with a tag) is
+  exact. Docker pulls the digest whatever the tag says, so cigen hashes the reference as written and asks no registry
+  (unreleased, on main). When a registry republishes the tag, as Docker Hub does in a routine base-image rebuild, the
+  job still skips. Editing the digest or the tag reruns it. Any other `@` is an error, and the job runs every time.
 - `docker.io`, `index.docker.io` and `registry.hub.docker.com` are Docker Hub, as Docker reads them
   (`docker.io/rust` is `library/rust`).
 - Runner labels (`ubuntu-latest`) aren't images: a hosted runner's image isn't resolved. On CircleCI, a job that
