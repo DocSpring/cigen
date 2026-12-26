@@ -50,7 +50,8 @@ Every scalar is a string (an absent key is `""`), so CEL compares strings: `job.
   folder), `node_package_manager` (from the root `package.json`).
 - `workflow`: `file`, `name`, `events`, `pull_request_types`, `pull_request_target_types`, `concurrency`,
   `concurrency_form` (`""`, `string` or `mapping`), `cancel_in_progress`, `jobs_with_concurrency`.
-- `job`: `id`, `name`, `runs_on`, `uses`, `concurrency`, `timeout_minutes`, `matrix`, `fail_fast`, `run_text` (every
+- `job`: `id`, `name`, `runs_on`, `runner_labels` (each runner the job may run on: its `runs-on`, or each value the
+  matrix gives `${{ matrix.<key> }}`; a runner named by several labels is one entry, joined with `,`), `uses`, `concurrency`, `timeout_minutes`, `matrix`, `fail_fast`, `run_text` (every
   `run:` joined), `actions` (`owner/repo`, lowercased), `step_uses`, `service_health_intervals_ms` (each service's
   `--health-interval`, in milliseconds, where its `options` set one), `local_action_steps` (`{action, with}` for each
   step of each local composite action the job uses, one level deep) and `local_actions_unread` (the local actions

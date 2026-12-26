@@ -184,8 +184,11 @@ impl Parser<'_> {
             return Err((Why::QuotedMove, at));
         }
         let command = &words[first];
-        // A command word that expands names a program cigen can't see, in a pipe or not.
-        if !command.literal {
+        // A command word that expands names a program cigen can't see, in a pipe or not. A
+        // quoted path (`"./tools/x.sh"`) is the same path unquoted (#665); a quoted name without
+        // a `/` (`"fi"`, `"cd"`) stays refused.
+        let quoted_path = command.only_quoted && command.text.contains('/');
+        if !command.literal && !quoted_path {
             return Err((Why::CommandWord, at));
         }
         let name = if self.windows {
@@ -202,10 +205,19 @@ impl Parser<'_> {
         };
         // Running a script the job wrote or a temporary directory holds is said first, whatever
         // else refuses the command: cigen knows it runs what it never saw (ruling (b) of #626).
-        if super::carried::runs_temporary(&name, rest) {
+        if super::carried::runs_temporary(&name, rest, self.fetched) {
             return Err((Why::RunsTemporary, at));
         }
-        if self.runs_written_script(&name, rest) {
+        if self.foreign && super::carried::runs_outside(&name, rest, self.rules) {
+            return Err((Why::RunsAfterForeign, at));
+        }
+        // A build tool reading a build file the job wrote runs it as `sh` a written script (#659),
+        // by itself, by a path (`/usr/bin/make`) or as a word another program may run (`nice make`,
+        // `flock l make`).
+        let builds_written = self.builds_written(super::unwrap::base(&name))
+            || (!expansions::reads_without_running(&name)
+                && (rest.iter()).any(|word| self.builds_written(super::unwrap::base(&word.text))));
+        if self.runs_written_script(&name, rest) || builds_written {
             return Err((Why::RunsWritten, at));
         }
         let after_find = matches!(context, Context::Piped { after_find: true });
@@ -232,6 +244,7 @@ impl Parser<'_> {
         }
         self.check_programs_after_writes(&name, rest, at)?;
         self.taint_artifacts(&name, rest);
+        self.note_script(command, &name, rest);
         if self.windows
             && [".ps1", ".bat", ".cmd"]
                 .iter()

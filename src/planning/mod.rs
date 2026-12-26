@@ -12,15 +12,17 @@ pub mod matrix;
 mod os;
 pub mod producers;
 pub mod restored;
+pub mod runners;
 pub mod warnings;
 
-pub use downloads::{downloads_artifacts, may_pass_on_nothing};
+pub use downloads::{downloads_across_after, downloads_artifacts, may_pass_on_nothing};
 pub use install::{
-    cigen_from, install_job, on_hosted_linux, on_hosted_macos, on_hosted_windows, runner_platforms,
-    runs_in_container, runs_on_value, stated_runner_reads_vars,
+    cigen_from, expression_runner_values, install_job, on_hosted_linux, on_hosted_macos,
+    on_hosted_windows, runner_platforms, runner_reads_vars, runs_in_container, runs_on_value,
+    stated_runner_reads_vars,
 };
 pub use matrix::runs_github_matrix;
-pub use os::{HOSTED_WINDOWS_CHECKOUT, WINDOWS_EOL_REASON, WINDOWS_REASON};
+pub use os::{ARCH_REASON, HOSTED_WINDOWS_CHECKOUT, WINDOWS_EOL_REASON, WINDOWS_REASON};
 
 use crate::plugin::protocol::JobDefinition;
 use anyhow::Result;
@@ -65,6 +67,10 @@ pub const SELF_DECIDED: &str =
 /// run; [`reason_text`] names that job.
 pub const NEED_ALWAYS_RUNS: &str = "a job it needs always runs";
 
+/// The reason [`no_skip_flow_reason`] gives for a job a step cigen can't read leaves without a
+/// skip flow (`JobDefinition.refused`); [`reason_text`] names the step and why (#614).
+pub const REFUSED_STEP: &str = "it has a step cigen can't read all of";
+
 /// Why a job without a skip flow (`JobDefinition.skip_flow`) always runs: it has no inputs, its
 /// checkout keeps its hash from reading this commit's files, it sets `always_run`, or a job it needs always runs (`cigen::skip_flow`), as a marker [`reason_text`] spells out.
 pub fn no_skip_flow_reason(job: &JobDefinition) -> &'static str {
@@ -75,6 +81,8 @@ pub fn no_skip_flow_reason(job: &JobDefinition) -> &'static str {
     } else if job.always_run {
         // Its own setting first, even when a job it needs always runs as well.
         "it sets `always_run`"
+    } else if !job.refused.is_empty() {
+        REFUSED_STEP
     } else {
         NEED_ALWAYS_RUNS
     }
@@ -89,6 +97,12 @@ pub fn reason_text(
     jobs: &[JobDefinition],
     install_job: Option<&str>,
 ) -> String {
+    if reason == REFUSED_STEP && !job.refused.is_empty() {
+        return format!("{REFUSED_STEP}, {}", job.refused);
+    }
+    if reason == runners::NEEDS_SEPARATE_RUNNER {
+        return runners::separate_need_text(job, jobs).unwrap_or_else(|| reason.to_string());
+    }
     if reason != NEED_ALWAYS_RUNS {
         return reason.to_string();
     }
@@ -178,6 +192,8 @@ pub fn unplanned_reason(
         Some(reason)
     } else if let Some(reason) = os::os_reason(job) {
         Some(reason)
+    } else if let Some(reason) = os::arch_reason(job) {
+        Some(reason)
     } else if let Some(reason) = checkout::own_reason(job) {
         Some(reason)
     } else {
@@ -212,7 +228,13 @@ pub fn workflow_planning<'a>(
 ) -> Result<WorkflowPlanning<'a>> {
     let mut reasons = BTreeMap::new();
     for job in jobs {
-        reasons.insert(job.id.as_str(), unplanned_reason(job, install_job)?);
+        let reason = unplanned_reason(job, install_job)?.or_else(|| {
+            // The planner runs before a separate runner's job, so it can't hash the jobs that
+            // need it as they hash themselves (#1019).
+            (!runners::separate_needs(job, jobs).is_empty())
+                .then_some(runners::NEEDS_SEPARATE_RUNNER)
+        });
+        reasons.insert(job.id.as_str(), reason);
     }
     let candidates: Vec<&JobDefinition> = jobs
         .iter()

@@ -4,8 +4,11 @@
 //! the other scripts may lead far from anything the step runs.
 //!
 //! [`select`] reads each invocation in a text. What it can't place reads every script, as
-//! before: a subcommand not on the list, a script name that isn't plain text, a filter or a
-//! recursive run (`-r`, `--filter`, `--workspace`), or a manager named with nothing after it.
+//! before: a subcommand not on the list, a script name that isn't plain text, a filter
+//! (`--filter`, `--workspace`), or a manager named with nothing after it. A run in every
+//! workspace (`pnpm -r run setup`, `npm run setup --workspaces`, `yarn workspaces foreach -A run
+//! setup`) selects its script like a plain run: each member's `package.json` is read with it
+//! (#570).
 //! [`narrowed`] then holds only the selected scripts in a `package.json`, adding each script a
 //! selected one runs by name (`pnpm run setup`, `run-s a b`, `concurrently "npm:a"`). Every
 //! key outside `scripts` stays followed. The workspace's member packages (`members`) are read
@@ -62,6 +65,36 @@ const PLAIN_FLAGS: &[&str] = &[
     "--check-files",
 ];
 
+/// A manager's options that run a command in every workspace member, whose `package.json` files
+/// are read anyway (`members`). bun's `-r` is `--preload`, so none are bun's.
+fn recursive_flags(manager: &str) -> &'static [&'static str] {
+    match manager {
+        "pnpm" => &["-r", "--recursive"],
+        "npm" => &["--workspaces", "-ws", "--include-workspace-root"],
+        _ => &[],
+    }
+}
+
+/// `yarn workspaces foreach`'s options: which members run, and how (`-A`, `--parallel`). Each
+/// runs only members' scripts, and every member's `package.json` is read.
+const FOREACH_FLAGS: &[&str] = &[
+    "-A",
+    "--all",
+    "-R",
+    "--recursive",
+    "-W",
+    "--worktree",
+    "-p",
+    "--parallel",
+    "-v",
+    "--verbose",
+    "-i",
+    "--interlaced",
+    "-t",
+    "--topological",
+    "--topological-dev",
+];
+
 /// Of the options known to change nothing about which package runs, the ones whose value is
 /// the next word unless it's given with `=` (`--reporter silent`).
 const PLAIN_VALUED: &[&str] = &[
@@ -77,6 +110,11 @@ const PLAIN_VALUED: &[&str] = &[
 /// npm expands (`--pref` for `--prefix`) and a `--` among them read every script. With `all`,
 /// every option up to a `--` is checked, past the positional words too.
 fn past_options(words: &[&str], all: bool) -> Option<usize> {
+    past_options_with(words, all, &[])
+}
+
+/// [`past_options`], with `extra` flags passing too.
+fn past_options_with(words: &[&str], all: bool, extra: &[&str]) -> Option<usize> {
     let mut first = None;
     let mut at = 0;
     while let Some(word) = words.get(at) {
@@ -99,7 +137,13 @@ fn past_options(words: &[&str], all: bool) -> Option<usize> {
         at += match name {
             name if PLAIN_VALUED.contains(&name) && !inline => 2,
             name if PLAIN_VALUED.contains(&name) => 1,
-            name if !inline && (PLAIN_FLAGS.contains(&name) || name.starts_with("--no-")) => 1,
+            name if !inline
+                && (PLAIN_FLAGS.contains(&name)
+                    || extra.contains(&name)
+                    || name.starts_with("--no-")) =>
+            {
+                1
+            }
             _ => return None,
         };
     }
@@ -343,9 +387,20 @@ fn script_reference(word: &str) -> Option<Option<&str>> {
 fn invocation(manager: &str, words: &[&str]) -> Selection {
     // npm reads its own options anywhere before a `--`, so every one is checked there.
     let npm = manager == "npm";
-    let start = past_options(words, npm)?;
-    let subcommand = *words.get(start)?;
-    let after = &words[start + 1..];
+    let recursive = recursive_flags(manager);
+    let start = past_options_with(words, npm, recursive)?;
+    let mut subcommand = *words.get(start)?;
+    let mut after = &words[start + 1..];
+    // `yarn workspaces foreach [options] run <script>`: the script runs in each member.
+    if manager == "yarn" && subcommand == "workspaces" && after.first() == Some(&"foreach") {
+        let rest = &after[1..];
+        let at = past_options_with(rest, false, FOREACH_FLAGS)?;
+        subcommand = *rest.get(at)?;
+        if subcommand != "run" {
+            return None;
+        }
+        after = &rest[at + 1..];
+    }
     let mut scripts = BTreeSet::new();
     match subcommand {
         // The words after the program are its own (`pnpm exec tsc --noEmit`).
@@ -354,7 +409,7 @@ fn invocation(manager: &str, words: &[&str]) -> Selection {
         }
         // And those after the script's name are the script's, but for npm.
         "run" | "run-script" | "rum" | "urn" => {
-            let name = *after.get(past_options(after, false)?)?;
+            let name = *after.get(past_options_with(after, false, recursive)?)?;
             scripts.extend(with_hooks(plain(name)?));
         }
         _ if !npm && past_options(after, true).is_none() => return None,
@@ -485,6 +540,22 @@ pub(super) fn narrowed(text: &str, selected: &BTreeSet<String>) -> Option<String
 /// `packages`, and those of each directory above it. A glob cigen can't read takes every
 /// `package.json` under that workspace.
 pub(super) fn members(root: &Path, dir: &str) -> Vec<String> {
+    // Inside a snapshot, each directory's are listed once: every job that runs a script asks
+    // again (#950).
+    type Memo = std::collections::HashMap<(std::path::PathBuf, String), Vec<String>>;
+    const NAME: &str = "npm::members";
+    let key = (root.to_path_buf(), dir.to_string());
+    let known = crate::pathspec::snapshot_memo(NAME, |memo: &mut Memo| memo.get(&key).cloned());
+    if let Some(Some(known)) = known {
+        return known;
+    }
+    let found = read_members(root, dir);
+    crate::pathspec::snapshot_memo(NAME, |memo: &mut Memo| memo.insert(key, found.clone()));
+    found
+}
+
+/// [`members`], read from the tree.
+fn read_members(root: &Path, dir: &str) -> Vec<String> {
     let mut found = BTreeSet::new();
     let mut current = Some(dir.trim_matches('/').to_string());
     while let Some(here) = current {
@@ -571,6 +642,40 @@ fn matching(root: &Path, dir: &str, globs: &[String]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    /// A snapshot remembers a workspace's members only while it lives: the next run, with a
+    /// member added, lists it (#950).
+    #[test]
+    fn the_next_run_sees_a_new_workspace_member() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let write = |path: &str, text: &str| {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("package.json", r#"{"workspaces": ["packages/*"]}"#);
+        write("packages/one/package.json", "{}");
+        let first = {
+            let _snapshot = crate::pathspec::Snapshot::begin();
+            let first = super::members(root, "");
+            assert_eq!(super::members(root, ""), first);
+            first
+        };
+        assert_eq!(first, vec!["packages/one/package.json".to_string()]);
+        write("packages/two/package.json", "{}");
+        let second = {
+            let _snapshot = crate::pathspec::Snapshot::begin();
+            super::members(root, "")
+        };
+        assert_eq!(
+            second,
+            vec![
+                "packages/one/package.json".to_string(),
+                "packages/two/package.json".to_string()
+            ]
+        );
+    }
+
     use super::{Syntax, narrowed, select, select_as, select_in, syntax};
     use std::collections::BTreeSet;
 
@@ -621,6 +726,25 @@ mod tests {
             ),
             ("echo no manager here", vec![]),
             ("# pnpm will download them\nstore-dir=x", vec![]),
+            // A run in every workspace member (#570).
+            ("pnpm -r run setup", vec!["setup", "presetup", "postsetup"]),
+            (
+                "pnpm --recursive --silent run setup",
+                vec!["setup", "presetup", "postsetup"],
+            ),
+            ("pnpm -r exec eslint", vec![]),
+            (
+                "npm run setup --workspaces",
+                vec!["setup", "presetup", "postsetup"],
+            ),
+            (
+                "npm -ws --include-workspace-root run setup",
+                vec!["setup", "presetup", "postsetup"],
+            ),
+            (
+                "yarn workspaces foreach -A --parallel run setup",
+                vec!["setup", "presetup", "postsetup"],
+            ),
         ] {
             assert_eq!(select(text), Some(names(&scripts)), "{text}");
         }
@@ -724,9 +848,14 @@ mod tests {
             "yarn build",
             "pnpm run",
             "pnpm run \"$TASK\"",
-            "pnpm -r exec eslint",
             "pnpm --filter web run build",
-            "npm run build --workspaces",
+            // bun's `-r` is `--preload`; a foreach that runs a command, or with a filter.
+            "bun -r ./x.ts run build",
+            "yarn -r run build",
+            "npm -r run build",
+            "yarn workspaces foreach -A build",
+            "yarn workspaces foreach --include web run build",
+            "yarn workspaces list",
             "pnpm -C client run build",
             "npm run build:*",
             "run-s build:*",

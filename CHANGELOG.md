@@ -2,6 +2,517 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.25
+
+### Skipping
+
+- A script a step runs may check that `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` is set with
+  `: "${GITHUB_ENV:?}"` and still read as the step's own writes, like the `if [ -n "${GITHUB_ENV:-}" ]` guard. The
+  check may carry a literal message. One whose message holds a `$`, a backtick, a quote or a backslash may run a
+  command, so the script is searched as before.
+- A job that runs only on GitHub-hosted Linux runners or CircleCI's cloud Linux executors no longer follows a file name
+  in another letter case when it searches for writes to `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`. On those
+  runners `sh tools/B.sh` can't run `tools/b.sh`. A word in a docstring (`changes`) no longer reaches a file such as
+  `CHANGES` and refuses the job. Jobs on macOS, Windows, self-hosted runners or a runner cigen can't place still follow
+  every case match.
+- The search for writes to `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` no longer follows the names inside a data file
+  that another file only mentions. Before, only Markdown files were treated this way. Data files are a list: prose,
+  patches, tables, lock files, images and fonts, a project's `CHANGES`, `LICENSE` or `README`, and config files no
+  tool runs commands from. A file with a `#!` line or an executable bit in git is a program whatever its name, and so
+  is every file not on the list, including `.pre-commit-config.yaml`, `pyproject.toml` and other configs that run
+  commands. A changelog named in a docstring, or a `.patch` file a `pnpm-workspace.yaml` lists under
+  `patchedDependencies`, is still searched for the names, but the files it names aren't. A data file named where it
+  may be run (`. ci/env`, `bash tools/setup`, any line of a shell script that isn't a comment) is followed as before.
+- The search for writes to `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` reads lines joined by a trailing backslash as
+  one line, as the shell does. A makefile recipe such as `pytest \` followed by `$(find tests -name migrations) \` no
+  longer reads as running a computed command, so cigen no longer refuses the job for it. A backslash at the end of a
+  comment, or an even run of backslashes, still ends the line.
+- A `CODEOWNERS` file at the project root, in `.github/` or in `docs/` is data. When another file only mentions it,
+  the names it holds aren't followed.
+
+## 0.13.24
+
+### Skipping
+
+- An archive extracted by `cpio -i`, `jar x`, `python3 -m tarfile -e`, `pax -r`, `dpkg -x` or `dpkg-deb -x`, `ar xP`,
+  `unrar x`, `unar`, `ditto -x`, `unsquashfs`, `cabextract`, `bsdunzip`, `lha x` or `arj x` now makes the job always run, as `tar -P` does: each may
+  write a member's absolute or `..` path wherever the archive says, and none of their manuals says it strips both.
+
+## 0.13.23
+
+### Skipping
+
+- A cache or an artifact restored outside the project, anywhere and not only in a temporary directory (`~/.cache/d`,
+  `/opt/d`), is now checked: a later word naming a path under it makes the job always run. After a step cigen doesn't
+  model, a command that names a path outside the project makes the job always run too, unless it's a utility that
+  never runs its operands (`mkdir`, `cp`, `cat`, `ls` and the like). Such a step is a third-party cache
+  such as `Swatinem/rust-cache`, a fork of `actions/cache`, a local action that isn't composite, a restore whose
+  `path:` cigen can't place, or on CircleCI a `restore_cache` or an orb's command. Programs on `PATH` and scripts in
+  the project still skip.
+
+## 0.13.22
+
+### Skipping
+
+- Under `skip: planner`, a job whose hash reads a file git doesn't track (an uncommitted script a self-hosted runner's
+  workspace still holds) is left out of the plan, and hashes the file on its own runner. The
+  planner hashed its own runner's copy, so a job on another runner whose copy changed could skip. The job's log says
+  why it wasn't planned.
+
+## 0.13.21
+
+### Upgrading
+
+- Jobs that read files with a `filter` attribute (Git LFS files among them) rerun once after the upgrade, as their
+  hashes are new.
+
+### Skipping
+
+- A filter driver's commands now count by the repository files they run, not only by their config. When a `smudge` command runs `sh tools/smudge.sh`, editing that script, or a tracked file it names,
+  reruns the jobs that read the files the filter covers. Git LFS's `lfs.fetchinclude`, `lfs.fetchexclude` and
+  `.lfsconfig` count too. cigen reads a driver's commands only when each line is plain words. Anything else, or a path
+  git doesn't track, makes those jobs run every time.
+
+## 0.13.20
+
+### Skipping
+
+- A job that needs one whose `runs-on` reads `needs`, `strategy` or `matrix` reruns when that runner moves to another
+  label (#1019). The runner's job publishes what it resolved to as a job output, and the jobs that need it, directly
+  or through others, hash that value. An empty value runs the job. Under `skip: planner` the planner leaves those jobs
+  out, since it runs before the runner is picked, and `cigen explain` names the runner.
+
+## 0.13.19
+
+### Skipping
+
+- A job that checks its own pass reruns when its expression `runs-on` resolves to another label on the same OS and
+  architecture, such as a variable moving it from `ubuntu-22.04` to `ubuntu-24.04` (#1015). Before, it skipped on the
+  old image's pass. The hash step gets the resolved runner through its `env:`. Jobs that need it rerun too, unless the
+  runner reads `needs`, `strategy` or `matrix`.
+
+### Commands
+
+- `cigen replay` no longer counts a job as skipped when two commits each hashed a value used once (an image by tag,
+  an unresolved action ref) in the same clock tick on different threads (#1017). Each value used once now carries a
+  count unique to the process, beside its process id and time.
+
+## 0.13.18
+
+### Skipping
+
+- Under `skip: planner`, a job whose runner doesn't fix an architecture is left out of the plan and checks its own
+  pass, whose key names the architecture (#1013). A planned pass names none, so a self-hosted pool such as
+  `[self-hosted, linux]`, `runner_platform: linux` or `macos-latest` could skip an Arm run on an x64 run's pass.
+  Add `X64` or `ARM64` to the labels, the architecture to `runner_platform` (`linux-x64`), or pin the macOS version
+  to plan such a job again. `ubuntu-*` and `windows-*` labels count as x64 unless they end in `-arm`.
+
+## 0.13.17
+
+### Skipping
+
+- Under `skip: planner`, `cigen_gate` evaluates a job's own `if` again in its run. Before, any `if` of a job's own that
+  may be false excused its skip, even when the `if` was true and a part cigen generated had skipped the job. Now an
+  `if` that was true leaves the skip to the plan and the job's needs. One that was true after a skipped need runs the
+  job past that skip. One that was true after a failed need runs it past a failed planner. An `if` that reads anything
+  but `github` (other than `github.job` and `github.action*`), `vars`, `inputs` and the checked jobs' `needs` explains
+  any skip, as before (#1009).
+
+## 0.13.16
+
+### Skipping
+
+- Under `skip: planner`, a job that downloads an artifact (through `actions/download-artifact`, another action or an
+  expanded step) from a job it reaches only across another job's `after:` now
+  runs that job with it. Before, the plan could skip the uploader while the downloader ran, and a download with
+  `continue-on-error`, a `pattern` or no name passed on nothing (#1004).
+
+## 0.13.15
+
+### Skipping
+
+- A step under `trust_inputs` that cigen can't read, and that runs `ln` or `cp -s`, makes a later write through the
+  folder its link may be in always run the job: under the literal folder the link's name starts with, or anywhere
+  when there's none. So does one that runs `cp`, `mv`, `rsync` or `ditto` while the checkout holds a link or the job
+  made one. Before, a link such a step made or copied went unrecorded, and a write through it skipped (#999).
+- `cp -s` makes a link as `ln -s` does, and a later read or write of a link the job made (`ln -s /etc/hosts h`, then
+  `echo x > h`) makes the job always run. Before, both skipped (#999).
+
+## 0.13.14
+
+### Skipping
+
+- Build output or a download to a path built from a value cigen can't see (`go build -o "$OUT/x"`,
+  `cargo build --target-dir "$X"`, `curl -o "$X"`) makes the job always run, since it may land somewhere else on each
+  run. A literal path under `$RUNNER_TEMP` is still read. Before, the job skipped (#616).
+
+## 0.13.13
+
+### Skipping
+
+- A path through a link that `git mv` moved or macOS's `ditto` copied makes the job always run, as one through a `cp`
+  or `mv` copy did. A path under where `tar`, `unzip`, `ditto -x`, `7z` or `unar` extracts an archive does too,
+  since the archive may hold links. So does a path after any other write that may make a link: a patch, a
+  `git clone`, or a `git checkout` or `git pull` of another tree. Before, a write through such a link left the project
+  and the job still skipped (#588).
+
+## 0.13.12
+
+### Skipping
+
+- A script or a makefile that runs content cigen can't see now makes the job's later steps run. That's a pipe into a
+  shell or an interpreter (`| sh`, `| python3`, `xargs sh`), an interpreter reading computed stdin, an `eval` of
+  anything but literal text, or a substitution or a variable where a command or a script goes
+  (`sh "$(find tools -name 'w*')"`, `sh "$f"`). Ruby, Python, JavaScript and Perl files count their pipes into a
+  shell too. Before, a program reached that way could write `$GITHUB_PATH` and the job still skipped (#994).
+
+## 0.13.11
+
+### Skipping
+
+- A makefile that runs a value make takes from a command or a file (`TOOL := $(shell cat .tool)`, `$(file <.tool)`,
+  `TOOL != cat .tool`) now makes the job's later steps run. Before, a program named that way could write
+  `$GITHUB_PATH` and the job still skipped (#992).
+- A run in every workspace member now reads only the script it runs (#570). Before, every script in every member's
+  `package.json` was read. This covers `pnpm -r run setup`, `npm run setup --workspaces` and
+  `yarn workspaces foreach -A run setup`. A write in a member's other scripts no longer makes the job always run.
+
+## 0.13.10
+
+### Skipping
+
+- The environment-file search now fails closed where a file reaches more files by a route cigen can't name (#570).
+  The step then counts as one that may write `$GITHUB_ENV`, so the job's later steps always run. This covers a
+  makefile's `include` by a pattern or a variable and a `Rakefile`'s `Dir[...]` load. It also covers just's `mod` and a
+  run across workspaces (`turbo`, `nx` and `lerna`). A script line that names the script's own path (`$0`,
+  `BASH_SOURCE`) counts unless it only prints a message. A script that sources a file by a path cigen can't see
+  (`. "${D}/env"`, ``. "`pwd`/env"``) counts too.
+- The search matches `GITHUB_ENV`, `GITHUB_PATH` and `BASH_ENV` in any letter case. A file name in another case
+  leads to each project file it may open on a runner whose file system ignores case. A quoted name that holds a
+  space (`sh "tools/my setup.sh"`) is followed too.
+- A `$GITHUB_ENV` line may now hand later steps a URL built from a computed value, when the value is trimmed to safe
+  characters (#586). One example is `echo "S3=http://127.0.0.1:${port%%[!0-9]*}" >> "$GITHUB_ENV"`. A plain `$port`
+  is still refused, because it could hold a line break that sets any variable for later steps. The URL must start
+  with a literal `http://` or `https://`, and the class may hold only `0-9`, `A-Z`, `a-z`, `.`, `_`, `:` and a final
+  `-`.
+- A script a step runs or sources may now write `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV` when each line that
+  mentions one is a line the step could write itself, as in `echo "S3_DIR=$HOME/s3" >> "$GITHUB_ENV"` (#586). Later
+  steps are then read instead of refused. Any file the script leads to is still searched as before.
+- A guard, `if [ -n "${GITHUB_ENV:-}" ]; then`, and a brace group of such lines with one redirect,
+  `{ echo A=1; echo B=2; } >> "$GITHUB_ENV"`, now read in a step and in such a script.
+
+## 0.13.9
+
+### Skipping
+
+- After a step that may install git hooks, `npm run verify`, `yarn verify` and `npm view react version` no longer
+  make the job always run (#574). Any npm word starting `vers` or `veri` counted as `npm version`, which commits and
+  runs the hooks. That word now counts only where it could be npm's command, so a script name after `run`, or the
+  words after `view`, don't. With yarn only `version` itself counts. `npm version patch`, `npm --prefix . version`
+  and `corepack yarn version` still count, and so does any command where cigen can't tell which word is npm's
+  command.
+- A database client's SQL is now read with the values the job's `env:` gives its variables (#980). One example is
+  `sudo -u postgres psql -c "CREATE ROLE $PGUSER LOGIN SUPERUSER PASSWORD '$PGPASSWORD';"` with `PGUSER` and
+  `PGPASSWORD` set in `env:`. It was refused as a value cigen can't see, so the job always ran. cigen now checks the
+  SQL with the values in, and SQL that would run a program is still refused. The value must be plain text from the
+  most specific `env:`, in a job whose `container:` sets no `env:`, and no earlier action or step that names `$GITHUB_ENV` or `$BASH_ENV` may have changed it.
+
+## 0.13.8
+
+### Skipping
+
+- A `${{ matrix.<key> }}` in a step is read when only GitHub's `include:` entries set the key, or when a value is empty
+  (#606). cigen reads the step once with each entry's value. It also reads the step with the key empty wherever a
+  combination may not set it, as GitHub does. This holds for a matrix given through `github: strategy`. Such a step was
+  refused before, so the job never skipped.
+- A step can run a script from an artifact that a job in `needs` uploads, when the artifact was downloaded into a
+  directory of its own under `/tmp` (`path: /tmp/dist`) (#605). That job's hash is in this one's, so the step is read.
+  It was refused before, so the job never skipped. This holds only when every run of the job is on a GitHub-hosted
+  runner, a new machine each time. A self-hosted runner may hold an earlier job's file there. A download into `/tmp`
+  itself, by pattern, from another run, or followed by another action, is still refused.
+- The refusals for a script run from a temporary directory, and for a path under one a cache or artifact restored, no
+  longer quote a placeholder command before the step's own.
+- A step that sources a committed script by a literal path before it runs anything else, as in `source tools/env`, is
+  now read with the script's text in place of that line (#604). The strict reader judges the text as it judges the
+  step's own: a `cd` in the script moves the commands after it, and anything cigen refuses in a step is refused there.
+  The script is an input too. Before, only a script of literal exports was read, and any other made the step refused.
+  A script that holds `return`, sources another script or runs `eval` is still refused. So is one that isn't
+  complete on its own, such as a last line ending in `\` or an `if` it doesn't close. A trusted or set-aside
+  step that sources such a script still hashes every file.
+
+## 0.13.7
+
+### Skipping
+
+- A step that points a language at code in the project through a variable cigen didn't know is refused, so the job can't
+  skip when that code changes (#592). The list covers `CLASSPATH`, `JAVA_HOME`, `GRADLE_USER_HOME`, `GEM_PATH`,
+  `GEM_HOME`, `BUNDLE_APP_CONFIG`, `PHPRC`, `PHP_INI_SCAN_DIR`, `LUA_PATH`, `LUA_CPATH`, `R_LIBS` and R's profile files,
+  `ERL_LIBS`, Julia's, Guile's and OCaml's load paths, .NET's startup hooks and roots, and a compiler's `CPATH`,
+  `LIBRARY_PATH` and `PKG_CONFIG_PATH`. These are refused wherever they're set: in a step, in `$GITHUB_ENV`, as a command
+  input's `name` or in a sourced file of exports.
+- `LUA_INIT` and `PERL5DB` run code as an interpreter starts, so cigen refuses either one whatever its value.
+- `JAVA_OPTS`, `JDK_JAVA_OPTIONS`, `MAVEN_OPTS`, `MAVEN_ARGS`, `GRADLE_OPTS`, `SBT_OPTS` and the `ERL_*FLAGS` variables
+  are read like `JAVA_TOOL_OPTIONS`. Each separate word in their value must now be a flag or a path outside the
+  project, so `-cp lib` and `-pa lib` are refused. So is a `-D` property whose name ends in `path` or `dirs`
+  (`-Djava.class.path=lib`).
+
+### Commands
+
+- `cigen replay` on a GitHub config hashes commits in parallel, one worktree per core, and then decides them in commit
+  order, as the CircleCI replay does (#885). Its report is unchanged. On 16 cores, replaying cigen's own last 40
+  commits takes 12 s, where one core takes about 60 s.
+- `cigen plan` names the step cigen can't read for a job that runs every time because of it, such as a step that runs a
+  script it downloads under `strict_inputs: false` (#614). It used to say "a job it needs always runs", even for a job
+  that needs nothing. `validate`'s planner warning names the step too, and `validate` gives such a job's reason once,
+  where it used to give it twice ("always runs" and "never skips").
+
+### CircleCI
+
+- In a pipeline started with `placements.force_default`, the place step now names each job it runs in its `forced` form,
+  as in "force_cloud is set, so watchdog runs in its forced form and every other job in its default form" (#971). It
+  used to say every job runs in its default form.
+
+## 0.13.6
+
+### Upgrading
+
+- With `strict_inputs: false`, a job whose build tool reads a build file the job wrote (`shuf a -o Makefile; make`,
+  `echo … > Cargo.toml` then `cargo build`) now runs every time, as a job that runs a script it wrote does. Such a step
+  was set aside before, so the job could skip. Commit the build file, or trust the step if what it writes is covered by
+  the job's inputs.
+
+### Skipping
+
+- A step that sources a script of version pins (`source scripts/versions.sh`) no longer hashes every file in the project
+  (#904). When every line of the script is a comment or `export NAME=value` with a plain value, cigen reads the step as
+  if it didn't source it, and the script becomes an input of the job. Any other script still hashes every file, as
+  since #903.
+
+### CircleCI
+
+- A `when_placed` job may have a `forced` form, which runs in a pipeline started with `force_default` under the job's
+  own name (#964). A watcher that starts the pipeline again with `force_default` and cancels its own job no longer
+  leaves that job's failed check red on the commit: the forced form's check replaces it.
+
+## 0.13.5
+
+### Upgrading
+
+- An image pinned by tag and digest (`app:1.4@sha256:…`) now has its tag looked up too. When the tag points to another
+  digest, the hash step fails and names both: update the pin. When cigen can't look the tag up (a private image it has
+  no login for, no network), the job runs every time instead of skipping on a pin nobody checked. Give the image its
+  login, or pin the digest alone (`app@sha256:…`), to let such a job skip again.
+
+### Skipping
+
+- A private image's digest is looked up with the login the job pulls it with: its `credentials` (CircleCI's `auth`),
+  with `$NAME`, `${NAME}` and GitHub's `${{ env.NAME }}` read from the hash step's environment. An image with no login
+  of its own takes Docker's, from `config.json` or its credential helper. A login is never printed. A login the hash
+  step can't read, such as `${{ secrets.NAME }}`, runs the job every time with a warning that says why.
+
+### Commands
+
+- `cigen generate --check --fast` checks the generated files for a commit hook. It leaves out the warnings and the
+  check of each step cigen refuses, which never change the files, and says so. On a 147-job project it takes 8 s, where
+  `--check` takes 23 s.
+- `generate` and `validate` walk each job's steps once per run instead of once per job that needs it. On a 147-job
+  project, `generate --check` went from 112 s to 23 s and `validate` from 148 s to 40 s.
+
+### GitHub Actions
+
+- A private image's login written as a secret (`password: ${{ secrets.REGISTRY_PASSWORD }}`) now reaches the digest
+  lookup: the generated hash step passes each such expression in its `env`, as does the planner's, under a name cigen
+  derives from the expression. The secret appears nowhere else in the workflow. A job whose secret isn't set still
+  runs every time.
+
+## 0.13.4
+
+### Skipping
+
+- `actions/github-script`'s `script` is read as JavaScript, not shell. An apostrophe in a comment or a string no
+  longer makes the job run every time. Only a script whose names are all keywords, its own declarations or a
+  short list of safe globals (`github`, `context`, `core`, `JSON` and the like) is read. A computed member other than a
+  digit, text such as `require` or `process` anywhere in it, or an expression outside a string literal still refuses
+  the step.
+- A step whose program is a quoted script path is read instead of refused: `"./tools/x.sh"` in a job, and
+  `"${{ github.action_path }}/x.sh"` or `"$GITHUB_ACTION_PATH/x.sh"` in a local composite action. An edit to the
+  script still reruns the job.
+- `cigen validate` warns about a job without `inputs` in a workflow where other jobs have them
+  (`job_without_inputs`): it runs on every commit while the jobs around it skip. The warning says to give it
+  `inputs`, or to set `skip: false` on it, a new value that says it runs every time on purpose and changes nothing
+  that's generated. `skip: false` is refused on a job with `inputs`, where `always_run: true` does that.
+
+### Config
+
+- A `.star` file can register a service with `cigen.service(name, **keys)`, so its image can come from a file the
+  project reads (`repo.read(".db-version")`) and the version is written once. A change to the file reruns the
+  jobs whose `services` name it, and no other job. A service defined in YAML and a `.star` file is `defined_twice`.
+
+## 0.13.3
+
+### Skipping
+
+- A step refused because an earlier step ran a file that writes `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV` now names
+  that file and how the earlier step reached it (`tools/setup.sh` → `tools/env.sh`, which names one), or where cigen
+  lost the trail (a script run by a path it can't see).
+- A download after a `cd` that leaves the project makes the job run under `strict_inputs: false` in three more forms: a
+  later `cd` out of a temporary directory (`cd /tmp && cd ..`), `..` inside an absolute path (`cd /tmp/../etc`), and a
+  `cd` to a variable cigen can't see (`cd "$RUNNER_TOOL_CACHE"`).
+- An `env:` value that names a file whose extension cigen can't see (`SCRIPT: tools/a.${{ vars.EXT }}`, `deploy.$EXT`)
+  counts as naming a script, so the step is refused, in a job and in a local composite action. Before, an edit to
+  `tools/a.sh` left the hash as it was.
+- A project folder a step gives a project script (`tools/check.sh tools`) is an input of the job: adding a file to it
+  reruns the job, since the script may read or run any file there.
+- A step whose URL or path holds a move word as part of a longer word (`https://example.com/my-cd-tool`,
+  `ls build/my-cd-tool`, `/opt/source-files`) is read instead of refused.
+- A composite action from another repository whose `run:` steps download what they run makes the job run every time:
+  a download piped into a shell (`curl … | sh`) or run from the file it was written to, a download by a program cigen
+  doesn't model, or a package runner at the registry's current version (`pnpm dlx`, `uvx`). An action's version input
+  counts as pinned only when the caller's `with:` or the input's default gives a version other than `latest`. `cigen explain` names the action and the step. A job's own
+  `curl … | sh` is now refused as "a download piped into a command that may run it".
+- A script a task file names from its own directory is followed: make's `$(CURDIR)/scripts/env.sh` in a makefile, and
+  Ruby's `"#{__dir__}/scripts/env.sh"`, `File.join(__dir__, …)` or `File.expand_path(…, __dir__)` in a Rakefile or a
+  `.rake` file. Before, an environment-file write in such a script went unseen.
+
+## 0.13.2
+
+### Skipping
+
+- A step that builds an image and runs it, the tag holding a variable cigen can't see
+  (`docker build -t "app:${SHA}" .` then `docker run "app:${SHA}"`), is now read: the run counts as the build's
+  ([#933](https://github.com/DocSpring/cigen/issues/933)). Before, a trusted step stopped being read there, and the
+  build's `.` made the job hash every file. A variable set again between the build and the run is still refused.
+- A step that runs `pre-commit run` or `lefthook run` now hashes the runner's config and the project scripts its hooks
+  run ([#544](https://github.com/DocSpring/cigen/issues/544)). Before, editing `.pre-commit-config.yaml`,
+  `lefthook.yml`, a file its `extends:` names or a local hook's script left the job skipping. A lefthook `remotes:`
+  entry that isn't pinned to a commit makes the job run every time.
+- Jobs now hash every config mise reads: `.miserc.toml`, each environment's `mise.<env>.toml`, and those under
+  `.config/mise/`, `.config/`, `mise/` and `.mise/`, `conf.d/` included
+  ([#569](https://github.com/DocSpring/cigen/issues/569)). A mise monorepo task (`mise //server:install`) counts
+  `server`'s configs and pins as if a step ran there, and so does `mise -C server`. A config that `MISE_CONFIG_FILE`
+  or another of mise's config settings names counts too; one cigen can't place in the project makes the job run every
+  time.
+- Jobs now hash `mise.lock`, `mise.local.toml` and `.mise.local.toml`, and the files a mise config's `[env]` loads
+  (`_.file`, `_.source` and the directories `_.path` adds), wherever the config is
+  ([#569](https://github.com/DocSpring/cigen/issues/569)). Before, editing one of them left the job skipping. A `_.file`
+  or `_.source` cigen can't place in the project makes the job run every time; a `_.path` directory outside it is part
+  of the machine and isn't hashed.
+
+## 0.13.1
+
+### Skipping
+
+- A trusted step that builds an image from the project root and names it with a quoted variable
+  (`docker build -t "app:${TAG}" .`) no longer makes its job hash every file
+  ([#925](https://github.com/DocSpring/cigen/issues/925)). cigen read the build context `.` as the `.` command. Only a
+  `.` in command position sources a script now, inside a command substitution too.
+- A cache or an artifact restored into the runner's temporary directory is recognised in macOS's, Windows' and
+  container jobs' spellings too (`/Users/runner/work/_temp`, `D:\a\_temp` on any drive, `/__w/_temp`), as well as Linux's
+  ([#916](https://github.com/DocSpring/cigen/issues/916)). A later step that reads from it makes the job run every
+  time, as it does on Linux.
+- An `awk` program that writes a file from its own text (`print > "/usr/local/bin/x"`, `>>`) now makes the job run
+  every time ([#610](https://github.com/DocSpring/cigen/issues/610)). Before, cigen let it stand, so a later step could
+  run what it wrote and still skip. A `>` that compares (`NR > 1`, `if ($1 > 2)`) is read as before.
+
+## 0.13.0
+
+### Skipping
+
+- An action's name is matched in any case everywhere cigen recognises one, as GitHub resolves it
+  ([#475](https://github.com/DocSpring/cigen/issues/475)). Restores, checkouts and uploads already were (#668). Now
+  `Actions/Checkout` and `Actions/Cache` also count as quiet post steps after an unseen `docker pull`, so they no
+  longer make a later read always run.
+- On CircleCI, a step that starts with `source $BASH_ENV` (or `. "$BASH_ENV"`) no longer makes the job always run or
+  hash every file ([#918](https://github.com/DocSpring/cigen/issues/918)). Bash has read `$BASH_ENV` before the step's
+  first command, so the line changes nothing there. It counts only as the step's first command, alone on its line, in
+  a step that runs bash, and not after a trusted or non-strict step that writes to `$BASH_ENV`.
+- A cache or an artifact restored into the runner's temporary directory through a path relative to the workspace
+  (`path: ../../_temp/d`, or `${{ github.workspace }}/../../_temp/d`) now counts as a restore into temp. Before, a later
+  step that read from it could leave the job skipping when the restored files changed
+  ([#474](https://github.com/DocSpring/cigen/issues/474)). After such a restore, a word whose `..` climbs above its
+  step's directory (`cat ../../_temp/d/x`), or above a variable, makes cigen refuse the step as well.
+
+### Commands
+
+- `cigen generate` and `cigen validate` warn when a step makes its job hash every file in the project
+  ([#917](https://github.com/DocSpring/cigen/issues/917)). That happens with a trusted step that sources a script or
+  runs `eval`, or one that names the project's root. The warning (`step_hashes_every_file`) names the job, the step and
+  the reason, and counts the jobs that depend on it, since they rerun with it.
+
+## 0.12.0
+
+### Skipping
+
+- A job that uses a local composite action that checks out submodules now hashes every submodule's pin and
+  `.gitmodules`, so it runs when only a pin moves (#721). That covers an `actions/checkout` step with `submodules` in
+  the action, a `git submodule` command there, and the same in an action the action uses. Before, such a job skipped.
+- A step that runs a script git doesn't track is refused, so a change to that script can no longer leave the job
+  skipping (#622). That covers a script outside the project or under `~` (`sh ../other/x.sh`), and a gitignored one
+  that CI gets from a cache or the image (`sh tools/local.sh`, `./tools/local.sh`), whatever your own disk holds. A
+  shell function's script counts where the function is called. A tool under `node_modules` still reads when an
+  earlier step installs packages there (and its lockfile is hashed), and so does the file a needed job uploads
+  as an artifact or the directory it uploads, downloaded anywhere but the root.
+
+### Commands
+
+- `cigen explain` gives each pattern a step adds its real reason and names the step
+  ([#905](https://github.com/DocSpring/cigen/issues/905)). Before, every such pattern read "listed by a step's
+  `compgen -G`", even `**` from a trusted step that sources a script. The reasons are a `compgen -G` glob, a glob or
+  a directory a step cigen didn't read names, and a step that sources a script or runs `eval`. The JSON output has a
+  new `step` field on those patterns.
+
+## 0.11.0
+
+### Skipping
+
+- On CircleCI, a job can have a job in its `after` and read a cache note that only that job's `when_skipped` stand-in
+  saves (#908). The note's key must end on `{{ .Environment.CIRCLE_WORKFLOW_ID }}`, with at most plain text after it,
+  and no other save may match it. The dependent finds the note when the job skipped and nothing when the job ran, so
+  the job it waits for can still skip. Before, `cigen validate` refused the edge (`after_consumed`).
+- A `.dockerignore` with `!` exceptions narrows its build's context: the last pattern that matches a file, or a folder
+  holding it, decides, as in Docker. An allowlist (`*`, then `!app`) counts only what it names. It used to leave the
+  whole context counted (#901).
+- A step that checks files it doesn't name is refused, so editing one of them can no longer leave its job skipping
+  (#637). That covers `sha3sum -c`, `b3sum -c`, `xxhsum -c` and any `rhash` check. It also covers a signature check
+  that names only the signature: `gpg --verify file.asc`, `gpg --verify-files`, `gpgv file.asc` and a bare
+  `gpg file.asc`. Name the data file as well (`gpg --verify file.asc file`), and cigen hashes both.
+- A trusted step that sources a script (`source env.sh`, `. ./env.sh`) or runs `eval` now hashes every file in the
+  project (#903). cigen doesn't read that text, and it can change what the rest of the step reads. Before, a sourced
+  `cd` or a sourced `docker` function could make a `docker build` read files the job didn't hash, so the job skipped
+  when they changed.
+
+### Docs
+
+- The `label_env` section no longer says CircleCI has no `when_skipped` stand-in.
+
+## 0.10.0
+
+### Skipping
+
+- A Docker build's `.dockerignore` narrows its context, so a file the build leaves out no longer reruns the job. cigen
+  reads the file BuildKit uses: the Dockerfile's own (`<Dockerfile>.dockerignore`), else the context's. Only BuildKit
+  reads the Dockerfile's own file, so a plain `docker build` that may run on the legacy builder leaves out only what
+  the context's file leaves out too: use `docker buildx build` or set `DOCKER_BUILDKIT=1`. It reads plain
+  paths, `*`, `?` and `**`. A `!` exception or any other form it doesn't read leaves the whole context counted, as
+  before. `cigen explain` names the ignore file that narrowed each context, or the line it didn't read (#894).
+
+### CircleCI
+
+- `when_skipped:` works on CircleCI. When the setup job skips a job on its pass, it adds the job's stand-in,
+  `cigen_skipped_<job>`, in the job's place, with the job's executor, environment and `context`. A job that waits for
+  the skipped job waits for the stand-in, and the gate checks it. A pipeline whose plan fails, or that runs every job,
+  runs no stand-in (#573).
+- A job's `label_env` lists the `env` variables whose values only label its output, each with a reason. Their values
+  leave the job's hash, so a job that passes `<< pipeline.id >>` to a results service as a build nonce can skip on
+  CircleCI again. A pipeline value anywhere else in the job still counts. GitHub Actions doesn't read it yet, so a
+  config that generates for it refuses `label_env` (#795).
+
+### Commands
+
+- `cigen analyze` has a rule, `hosted-runner-free-disk`, for `jlumbroso/free-disk-space` on GitHub's standard hosted
+  Linux runners. They started with 91 GB free or more in December 2026, and the action took 108 to 163 seconds. The
+  finding asks the agent to measure the job's disk use in a trial run before removing the step.
+
 ## 0.9.0
 
 ### Skipping

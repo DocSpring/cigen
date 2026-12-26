@@ -29,7 +29,10 @@ fn an_image_reference_cigen_cant_see_is_read_where_it_only_moves_an_image() {
 fn every_other_use_of_such_a_value_is_still_refused() {
     for text in [
         "docker run -w \"$X\" img",
-        "docker run \"$IMAGE\"",
+        // The image a run starts is read by the docker walk, which refuses one it can't see
+        // (#933): an option's unseen value before it is still refused here.
+        "docker run --env-file \"$F\" img",
+        "docker run \"$IMAGE\" sh \"$SCRIPT\"",
         "docker exec -w \"$X\" box ls",
         "docker cp \"$SRC\" box:/x",
         "docker pull --platform \"$P\" img",

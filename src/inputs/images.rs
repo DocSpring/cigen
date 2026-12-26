@@ -9,31 +9,40 @@
 //! pipeline value (`<< pipeline.parameters.pg >>`) is filled in from the values the job uses
 //! (`--pipeline-value`); one the hash wasn't given runs the job every time.
 
-use crate::hashing::floating::{FloatingPin, image_context};
+use crate::hashing::floating::{FloatingPin, WrittenLogin, image_context};
 use crate::schema::{CigenConfig, Job, is_container_image};
 use serde_yaml::{Mapping, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-/// The pins for `job`'s images: one per reference, sorted.
+/// The pins for `job`'s images: one per reference, sorted, each with the login the job pulls it
+/// with (`credentials`, or CircleCI's `auth`), for the digest lookup (#952).
 pub fn pins(config: &CigenConfig, job_id: &str, job: &Job) -> Vec<FloatingPin> {
-    let mut references = BTreeSet::new();
+    let mut references: BTreeMap<String, Option<WrittenLogin>> = BTreeMap::new();
+    let mut add = |reference: String, login: Option<WrittenLogin>| {
+        let entry = references.entry(reference).or_default();
+        if entry.is_none() {
+            *entry = login;
+        }
+    };
     // An image built in the workflow (`image: { built_by }`) isn't looked up: its tag is the
     // build job's, whose hash this job's covers, since the build job is one of its needs.
     if job.image_built_by.is_none() && is_container_image(&job.image) {
-        references.insert(job.image.trim().to_string());
+        let login = job.image_credentials.as_ref().map(|login| WrittenLogin {
+            username: login.username.clone(),
+            password: login.password.clone(),
+        });
+        add(job.image.trim().to_string(), login);
     }
     if let Some(github) = &job.github {
         match github.get("container") {
-            Some(Value::String(image)) => {
-                references.insert(image.clone());
-            }
-            Some(Value::Mapping(container)) => references.extend(image_of(container)),
+            Some(Value::String(image)) => add(image.clone(), None),
+            Some(Value::Mapping(container)) => image_of(container, &mut add),
             _ => {}
         }
         if let Some(Value::Mapping(services)) = github.get("services") {
             for service in services.values() {
                 if let Value::Mapping(service) = service {
-                    references.extend(image_of(service));
+                    image_of(service, &mut add);
                 }
             }
         }
@@ -41,27 +50,43 @@ pub fn pins(config: &CigenConfig, job_id: &str, job: &Job) -> Vec<FloatingPin> {
     if let Some(Value::Sequence(docker)) = job.circleci.as_ref().and_then(|c| c.get("docker")) {
         for image in docker {
             if let Value::Mapping(image) = image {
-                references.extend(image_of(image));
+                image_of(image, &mut add);
             }
         }
     }
     for name in &job.services {
         if let Some(Value::Mapping(definition)) = config.services.get(name.as_str()) {
-            references.extend(image_of(definition));
+            image_of(definition, &mut add);
         }
     }
     references
         .into_iter()
-        .map(|reference| pin(job_id, &reference))
+        .map(|(reference, login)| pin(job_id, &reference).with_login(login))
         .collect()
 }
 
-fn image_of(mapping: &Mapping) -> Option<String> {
-    mapping
+/// A mapping's `image`, with its login: `credentials` (GitHub's, and cigen's own services) or
+/// `auth` (CircleCI's), each a `username` and `password`.
+fn image_of(mapping: &Mapping, add: &mut impl FnMut(String, Option<WrittenLogin>)) {
+    let Some(image) = mapping
         .get("image")
         .and_then(Value::as_str)
         .map(|image| image.trim().to_string())
         .filter(|image| !image.is_empty())
+    else {
+        return;
+    };
+    let login = ["credentials", "auth"]
+        .iter()
+        .find_map(|key| mapping.get(*key).and_then(Value::as_mapping))
+        .and_then(|login| {
+            let field = |name: &str| login.get(name).and_then(Value::as_str).map(str::to_string);
+            Some(WrittenLogin {
+                username: field("username")?,
+                password: field("password")?,
+            })
+        });
+    add(image, login);
 }
 
 /// The pin for one reference: resolved as written, with `<< pipeline.<name> >>` filled in from

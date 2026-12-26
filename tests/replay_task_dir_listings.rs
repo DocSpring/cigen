@@ -82,8 +82,10 @@ fn each_commit_lists_a_task_directory_once() {
         .collect();
     // Once per commit's tree, and once more for the checks run as the config loads (in the
     // working tree, under its own snapshot).
+    // A replay worktree is a `cigen-replay-*/tree` directory (the temporary directory's own path
+    // may hold `cigen-replay` too).
     let replayed = (listings.iter())
-        .filter(|call| call.contains("cigen-replay"))
+        .filter(|call| call.contains("/tree ls-files"))
         .count();
     assert_eq!(replayed, 2, "lib/tasks listed per step: {listings:#?}");
     assert!(

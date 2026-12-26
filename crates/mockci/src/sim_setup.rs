@@ -22,6 +22,22 @@ impl Simulator {
         self
     }
 
+    /// Places `source` at `destination` after every checkout in the job `job` alone, as a
+    /// self-hosted runner that doesn't clean its workspace might leave a file there.
+    pub fn provide_file_in(
+        &mut self,
+        job: &str,
+        destination: &str,
+        source: impl AsRef<Path>,
+    ) -> &mut Self {
+        self.job_files.push((
+            job.to_string(),
+            destination.to_string(),
+            source.as_ref().to_path_buf(),
+        ));
+        self
+    }
+
     /// Makes `uses: <name>@...` succeed without doing anything, with these outputs.
     pub fn stub_action<'a>(
         &mut self,
@@ -63,6 +79,18 @@ impl Simulator {
     /// A repository variable, `vars.<name>` in every job's expressions.
     pub fn var(&mut self, name: &str, value: &str) -> &mut Self {
         self.vars.insert(name.to_string(), value.to_string());
+        self
+    }
+
+    /// Lands every job on a self-hosted label set that names no architecture
+    /// (`[self-hosted, linux]`) on an `arch` machine (`"X64"` or `"ARM64"`; `"X64"` until set),
+    /// as a pool that serves both picks one: `runner.arch` and `RUNNER_ARCH` say so.
+    pub fn pool_arch(&mut self, arch: &'static str) -> &mut Self {
+        assert!(
+            matches!(arch, "X64" | "ARM64"),
+            "pool_arch takes X64 or ARM64"
+        );
+        self.pool_arch = arch;
         self
     }
 

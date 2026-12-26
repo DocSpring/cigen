@@ -77,7 +77,8 @@ fn package_runtimes(project_root: &Path) -> Result<Vec<&'static str>> {
             continue;
         };
         let text = String::from_utf8_lossy(&bytes);
-        let tools: Vec<String> = if pin.ends_with(".toml") {
+        // `mise.lock` is TOML too, with a `tools` table.
+        let tools: Vec<String> = if pin.ends_with(".toml") || pin.ends_with(".lock") {
             match text.parse::<toml::Table>() {
                 Ok(table) => match table.get("tools") {
                     Some(toml::Value::Table(tools)) => tools.keys().cloned().collect(),

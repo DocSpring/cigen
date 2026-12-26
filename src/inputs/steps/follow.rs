@@ -70,7 +70,8 @@ impl Walk<'_> {
                         match self.moved(place, step) {
                             Some(next) => moved.insert(next),
                             None => {
-                                self.downloads_after_cd(&place.at, step, climbs);
+                                let later = &moves[index + 1..];
+                                self.downloads_after_cd(&place.at, step, climbs, later, index);
                                 return reached;
                             }
                         };

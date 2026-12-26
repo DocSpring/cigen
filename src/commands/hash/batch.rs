@@ -19,6 +19,16 @@ pub struct ToHash {
     pub placement: Option<String>,
 }
 
+/// Where the jobs [`job_hashes`] hashes run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Runs {
+    /// On other runners, as a planner's do: a file git doesn't track hashes as a value used
+    /// once ([`FileHasher::for_another_runner`]).
+    Elsewhere,
+    /// Here, as `cigen plan local` previews them.
+    Here,
+}
+
 /// Hashes several jobs with one config load and one file cache, for `cigen plan` (`--hash-dir`
 /// and `--github-hashes`). Each job gets the hash `cigen hash --job` gives it with the same
 /// arguments, in order; a job it can't hash gets its error, so the others still get theirs.
@@ -28,6 +38,7 @@ pub fn job_hashes(
     config: Option<&Path>,
     jobs: &[ToHash],
     pipeline: &PipelineValues,
+    runs: Runs,
 ) -> Result<Vec<Result<JobHash>>> {
     // Nothing writes the files or the index while the jobs hash: each repository's listing (what
     // it tracks, its submodules, its top level) is read once for the config and every job, not
@@ -55,6 +66,11 @@ pub fn job_hashes(
     let mut file_hasher = FileHasher::new(None);
     // A file's digest holds the checkout's settings, so Windows jobs share their own cache.
     let mut windows_hasher = FileHasher::for_hosted_windows();
+    // A planner's jobs run on other runners (STATUS known problem 72).
+    if runs == Runs::Elsewhere {
+        file_hasher = file_hasher.for_another_runner();
+        windows_hasher = windows_hasher.for_another_runner();
+    }
     Ok(jobs
         .iter()
         .map(|job| {
@@ -67,7 +83,7 @@ pub fn job_hashes(
                 }
                 None => None,
             };
-            hash_job(
+            let hashed = hash_job(
                 placed.as_ref().unwrap_or(&config),
                 &job.config_id,
                 &root,
@@ -80,7 +96,14 @@ pub fn job_hashes(
                 job.definition_digest.as_deref(),
                 job.matrix_entry.as_deref(),
                 pipeline,
-            )
+            )?;
+            // A pin whose tag moved off it is this job's error: the job runs, and its own hash
+            // step fails with the same message.
+            let stale = cigen::hashing::floating::take_stale_pins();
+            if !stale.is_empty() {
+                anyhow::bail!("{}", stale.join("\n"));
+            }
+            Ok(hashed)
         })
         .collect())
 }

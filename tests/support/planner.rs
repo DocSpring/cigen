@@ -24,6 +24,17 @@ pub fn fixture_with_jobs(test_extra: &str, on: &str, jobs: &str) -> FixtureRepo 
     fixture_with_top("", test_extra, on, jobs)
 }
 
+/// As [`fixture_with_jobs`], with `files` (path, contents) written before it generates: the
+/// scripts the added jobs run.
+pub fn fixture_with_job_files(
+    test_extra: &str,
+    on: &str,
+    jobs: &str,
+    files: &[(&str, &str)],
+) -> FixtureRepo {
+    fixture_with_top_files("", test_extra, on, jobs, files)
+}
+
 /// The fixture, its workflow keeping passes in the HTTP pass store at `url` (`pass_store:`).
 pub fn fixture_with_store(url: &str) -> FixtureRepo {
     fixture_with_top(&format!("pass_store:\n  url: {url}\n"), "", "", "")
@@ -31,6 +42,16 @@ pub fn fixture_with_store(url: &str) -> FixtureRepo {
 
 /// The fixture with `top` (top-level config keys) as well.
 pub fn fixture_with_top(top: &str, test_extra: &str, on: &str, jobs: &str) -> FixtureRepo {
+    fixture_with_top_files(top, test_extra, on, jobs, &[])
+}
+
+fn fixture_with_top_files(
+    top: &str,
+    test_extra: &str,
+    on: &str,
+    jobs: &str,
+    files: &[(&str, &str)],
+) -> FixtureRepo {
     let on = if on.is_empty() {
         String::new()
     } else {
@@ -38,6 +59,9 @@ pub fn fixture_with_top(top: &str, test_extra: &str, on: &str, jobs: &str) -> Fi
     };
     let repo = FixtureRepo::new();
     write_config(&repo, top, &on, test_extra, jobs);
+    for (path, contents) in files {
+        repo.write(path, contents);
+    }
     repo.write("src/build.sh", "echo building\n")
         .write("Cargo.toml", "[package]\nname = \"fixture\"\n")
         .write("tests/test.sh", "echo testing\n")

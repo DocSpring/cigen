@@ -197,6 +197,82 @@ fn a_job_with_submodules_runs_when_only_a_submodules_pin_moves() {
     }
 }
 
+/// A local composite action the job uses that checks out submodules counts the pins too (#721):
+/// an `actions/checkout` step with `submodules` among its steps, or a `git submodule` command
+/// there (refused unless a trust covers it, as in the job's own steps). The job needs no other
+/// job, so only its own hash decides.
+#[test]
+fn a_local_action_that_checks_out_submodules_runs_when_only_a_pin_moves() {
+    let checkout = "    - uses: actions/checkout@v4\n      with: { submodules: true }\n";
+    for mode in MODES {
+        let repo = with_local_action(mode, checkout, "");
+        pin(&repo, "1111111111111111111111111111111111111111");
+        let sha = repo.commit("initial, with a submodule");
+        let mut sim = simulator(&repo);
+        let first = run(&mut sim, &push(&sha));
+        assert!(first.job("test").ran(TEST_STEP), "{mode}: {first}");
+
+        repo.write("README.md", "unrelated\n");
+        let sha = repo.commit("change nothing the job reads");
+        let same = run(&mut sim, &push(&sha));
+        assert!(!worked(&same), "{mode}: nothing it reads changed\n{same}");
+
+        pin(&repo, "2222222222222222222222222222222222222222");
+        let sha = repo.commit("move the submodule's pin");
+        let moved = run(&mut sim, &push(&sha));
+        assert!(
+            worked(&moved),
+            "{mode}: only the pin moved, so the job must run\n{moved}"
+        );
+    }
+    // mockci can't fetch the submodule, so a `git submodule` command is checked by what the hash
+    // reads.
+    let pinned = ("vendor/lib".to_string(), "submodule pin".to_string());
+    for (step, trust) in [
+        (checkout, ""),
+        (
+            "    - shell: bash\n      run: git submodule update --init\n",
+            "      trust_inputs: the pins are hashed\n",
+        ),
+        // In an action the action uses.
+        ("    - uses: ./.github/actions/inner\n", ""),
+    ] {
+        let repo = with_local_action("in_job", step, trust);
+        pin(&repo, "1111111111111111111111111111111111111111");
+        repo.commit("initial, with a submodule");
+        let files = derived_files(&repo, "test");
+        assert!(files.contains(&pinned), "{step}: {files:?}");
+    }
+}
+
+/// A repository whose one job, `test`, uses the local composite action `fetch` with the steps
+/// `steps`, then runs its tests, under `mode`. `trust` is added to the `uses:` step.
+fn with_local_action(mode: &str, steps: &str, trust: &str) -> FixtureRepo {
+    let repo = FixtureRepo::new();
+    // Another local action, for `fetch` to use in turn.
+    repo.write(
+        ".github/actions/inner/action.yml",
+        "name: inner\nruns:\n  using: composite\n  steps:\n    - uses: actions/checkout@v4\n      with: { submodules: recursive }\n",
+    );
+    repo.write(
+        ".cigen/config.yml",
+        &format!(
+            "provider: github\nworkflows:\n  ci:\n    skip: {mode}\n    jobs:\n      test:\n        \
+             image: ubuntu-latest\n        inputs: ['tests/**']\n        steps:\n          \
+             - uses: ./.github/actions/fetch\n{trust_lines}          \
+             - run: {{ name: Run tests, command: sh tests/test.sh }}\n",
+            trust_lines = trust.lines().map(|line| format!("      {line}\n")).collect::<String>()
+        ),
+    )
+    .write(
+        ".github/actions/fetch/action.yml",
+        &format!("name: fetch\nruns:\n  using: composite\n  steps:\n{steps}"),
+    )
+    .write("tests/test.sh", "echo testing\n")
+    .generate();
+    repo
+}
+
 /// The derived files `cigen explain` gives `job`, as `(path, reason)`.
 fn derived_files(repo: &FixtureRepo, job: &str) -> Vec<(String, String)> {
     let output = support::cigen()

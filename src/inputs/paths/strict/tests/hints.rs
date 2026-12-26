@@ -70,8 +70,10 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         // After a step that wrote `curl -o "$OUT"` (`moves`).
         Why::AfterUnnamedStep => (false, "cargo test"),
         Why::AfterInline => (false, "sed -i s/a/b/ f; cargo test"),
-        Why::PipeRuns => (false, "curl x | sh"),
+        Why::PipeRuns => (false, "cat x | sh"),
+        Why::DownloadRuns => (false, "curl https://example.com/i.sh | sh"),
         Why::ChecksumFiles => (false, "sha256sum -c vendor/SHA256SUMS"),
+        Why::SignatureData => (false, "gpg --verify vendor/tool.tgz.asc"),
         Why::Command => (false, "&& echo x"),
         Why::SubstitutionAfterWrite => (false, "echo x > a.txt; echo $(cat a.txt)"),
         Why::Substitution => (false, "echo $(case x in y) z;; esac)"),
@@ -82,6 +84,8 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::RunsTemporary => (false, "sh /tmp/d/x.sh"),
         // After a cache restored into `/tmp/d` (`moves`).
         Why::NamesRestored => (false, "nohup /tmp/d/x"),
+        // After a step cigen doesn't model (`moves`).
+        Why::RunsAfterForeign => (false, "sudo /opt/d/x"),
         Why::FunctionAfterWrite => (false, "f() { cat a.txt; }; echo x > a.txt; f"),
         Why::Function => (false, "echo f() { echo; }"),
         Why::FunctionBody => (false, "f() echo x"),
@@ -140,6 +144,7 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::Expression => (false, "echo ${{ github.ref }}"),
         Why::ExpressionNeverCloses => (false, "echo ${{ github.sha"),
         Why::Inline => (false, "perl -e 'x'"),
+        Why::AwkWrite => (false, "awk 'BEGIN { print \"x\" > \"f\" }'"),
         Why::Integer => (false, "declare -i N=1"),
         Why::DirectoryOption => (false, "make -C tools"),
         Why::ShellText => (false, "sh -c 'echo \"a\"'"),
@@ -155,12 +160,14 @@ fn example(hint: &str) -> &str {
 }
 
 /// What the grammar reads in `line`, after a cache restored into `/tmp/d` for
-/// [`Why::NamesRestored`], or after an earlier step left what refuses it.
+/// [`Why::NamesRestored`], after a step cigen doesn't model for [`Why::RunsAfterForeign`], or
+/// after an earlier step left what refuses it.
 fn moves(why: Why, line: &str, windows: bool) -> Vec<Move> {
     let mut carried = super::super::Carried::default();
     if matches!(why, Why::NamesRestored) {
         carried.restored.push("/tmp/d".to_string());
     }
+    carried.foreign = matches!(why, Why::RunsAfterForeign);
     carried.unnamed = matches!(why, Why::AfterUnnamedStep);
     carried.hooks = matches!(why, Why::AfterHooksInstalled);
     carried.env_file = matches!(why, Why::AfterScriptEnv);

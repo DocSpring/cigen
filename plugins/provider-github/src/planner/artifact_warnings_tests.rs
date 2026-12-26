@@ -100,12 +100,12 @@ fn a_job_whose_if_decides_for_itself_takes_no_outputs() {
 /// whenever the job does, and `cigen generate` says why.
 #[test]
 fn a_windows_or_macos_job_takes_outputs_only_from_a_hosted_linux_producer() {
-    for consumer in ["windows-latest", "macos-latest"] {
+    for consumer in ["windows-latest", "macos-15"] {
         for (producer, takes) in [
             ("ubuntu-latest", true),
             ("ubuntu-24.04-arm", true),
-            ("[self-hosted, linux]", false),
-            ("{group: linux-big, labels: [linux]}", false),
+            ("[self-hosted, linux, X64]", false),
+            ("{group: linux-big, labels: [linux, x64]}", false),
             ("${{ vars.RUNNER }}", false),
         ] {
             let mut jobs = build_and_test();
@@ -156,7 +156,7 @@ fn a_windows_or_macos_job_takes_outputs_only_from_a_hosted_linux_producer() {
         let mut jobs = build_and_test();
         jobs[0]
             .extra
-            .insert("runs-on".into(), "[self-hosted, linux]".into());
+            .insert("runs-on".into(), "[self-hosted, linux, X64]".into());
         jobs[1].restores = vec!["build".into()];
         assert!(messages(&jobs).is_empty(), "{consumer}");
     }

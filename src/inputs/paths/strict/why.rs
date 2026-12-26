@@ -9,16 +9,37 @@
 pub(in crate::inputs) const THROUGH_LINK: &str = "a path through a symbolic link the job made";
 
 /// The reasons that say a step runs a file cigen never saw.
-pub(super) const RUNS: [Why; 4] = [
+pub(super) const RUNS: [Why; 6] = [
     Why::RunsWritten,
     Why::RunsTemporary,
     Why::NamesRestored,
+    Why::RunsAfterForeign,
     Why::PipeRuns,
+    Why::DownloadRuns,
 ];
 
+/// The reasons that say a step runs or installs what a server hands it at run time, which no pin
+/// in the step fixes: the ones a remote action's steps are checked for (#926).
+pub(super) const DOWNLOADS: [Why; 3] = [
+    Why::DownloadRuns,
+    Why::UnlistedDownload,
+    Why::PackageDownload,
+];
+
+/// Whether `why` should be the reason a step gives in place of `before`, an earlier refusal of
+/// the same step: the first that `strict_inputs: false` never sets aside, unless a later one is a
+/// download ([`DOWNLOADS`]), which a remote action's check looks for (#926).
+pub(super) fn rather(why: Why, before: Option<Why>) -> bool {
+    match before {
+        None => never_aside(why),
+        Some(before) => DOWNLOADS.contains(&why) && !DOWNLOADS.contains(&before),
+    }
+}
+
 /// The reasons that say a step leaves outside the project, or where cigen can't tell, what can
-/// differ between runs with the same hash (#564, #667): a download or an in-place edit.
-pub(super) const LEAVES_OUTSIDE: [Why; 7] = [
+/// differ between runs with the same hash (#564, #667): a download or an in-place edit, or an
+/// `awk` program's write to a path cigen doesn't read (#610).
+pub(super) const LEAVES_OUTSIDE: [Why; 8] = [
     Why::DownloadOutside,
     Why::PackageDownload,
     Why::SubmoduleRemote,
@@ -26,6 +47,7 @@ pub(super) const LEAVES_OUTSIDE: [Why; 7] = [
     Why::UnseenTarget,
     Why::UnseenContent,
     Why::UnlistedDownload,
+    Why::AwkWrite,
 ];
 
 /// Whether `why` is one `strict_inputs: false` never sets aside ([`RUNS`], [`LEAVES_OUTSIDE`]):
@@ -117,7 +139,9 @@ reasons! {
     AfterHooksInstalled => "a git command after a command that may install git hooks (`pre-commit install`, `npm ci`)",
     AfterScriptEnv => "a command after an earlier step ran a file that writes `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV`",
     PipeRuns => "a command after a pipe that may run what it reads",
+    DownloadRuns => "a download piped into a command that may run it",
     ChecksumFiles => "a checksum check of a checklist's files, which cigen doesn't hash",
+    SignatureData => "a signature check that finds its data file from the signature's name, which cigen doesn't hash",
     AfterUnnamedStep => "a command after an earlier step wrote a file cigen can't name (a clone, a download by URL, an extraction or a directory copy)",
     AfterWrite => "a command after a write to a file a program may read (anything but a log or report in the project)",
     AfterInline => "a command after an inline program that writes a file (`sed -i`, `awk` with a `>`)",
@@ -131,8 +155,9 @@ reasons! {
     ConfigDirectory => "a write, copy, link, move or edit in a directory that configures a program (`.git`, `.cargo`)",
     DatabaseRuns => "a database client's option or command that may run a program or write a file (`\\!`, `.shell`, `COPY`, `-o`)",
     RunsWritten => "a file the step wrote, run or read by a command that may run it",
-    RunsTemporary => "a script run from a temporary directory (`sh /tmp/d/x.sh`), which an earlier step, a cache or an artifact may have filled with files cigen never saw",
-    NamesRestored => "a path under a temporary directory a cache or an artifact restored (`/tmp/d` from `actions/cache`), which holds files cigen never saw",
+    RunsTemporary => "a script run from a temporary directory, which an earlier step, a cache or an artifact may have filled with files cigen never saw",
+    NamesRestored => "a path under a directory outside the project a cache or an artifact restored, which holds files cigen never saw",
+    RunsAfterForeign => "a path outside the project, named by a program other than a file utility after a step that may have written anywhere there (an action cigen doesn't model, a cache it can't place, a CircleCI `restore_cache` or orb step) from files cigen never saw",
     SystemSettings => "a write outside the project, where a program may run or read it in a later step (`/etc/apt/…`, `/usr/local/bin/…`, `~/.bashrc`), of content cigen didn't see or doesn't allow",
     FunctionAfterWrite => "a function called after a write it may run",
     Function => "a function cigen can't read",
@@ -195,6 +220,7 @@ reasons! {
     Expression => "an expression other than `github.workspace` or `runner.workspace`",
     ExpressionNeverCloses => "an expression that never closes",
     Inline => "an inline program, which may run a script cigen can't see (move it into a script file the step names)",
+    AwkWrite => "an `awk` program that writes a file (`print > \"f\"`), whose path cigen doesn't read",
     Integer => "an integer variable, whose assignments are arithmetic",
     DirectoryOption => "another command's directory option",
     ArithmeticUnseen => "arithmetic on a value cigen can't see",

@@ -194,7 +194,8 @@ fn a_manual_parameter_the_config_declares_is_an_error() {
         &format!(
             "provider: circleci\ncircleci:\n  parameters:\n    run_ci: {{ type: boolean, default: false }}\nworkflows:\n  ci:\n{PUSHES}{BUILD}"
         ),
-    );
+    )
+    .write("src/build.sh", "echo build\n");
     let error = collides.try_generate().unwrap_err();
     assert!(error.contains("declares it too"), "{error}");
 }

@@ -3,6 +3,7 @@
 //! is read positively: what cigen can prove only filters its input, or only writes a file, is
 //! let stand; any other is refused, since it may run a script cigen never sees.
 
+mod awk_program;
 mod print;
 mod sed;
 
@@ -16,6 +17,9 @@ pub(super) enum Inline {
     Filter,
     /// A filter that also writes a file: `sed -i`, `awk` with a `>`.
     Writes,
+    /// An `awk` program that writes a file from its own text (`print > "f"`, `>>`): cigen
+    /// doesn't read where (#610).
+    WritesUnread,
     /// Anything else, which may run a program.
     Runs,
 }
@@ -94,6 +98,8 @@ fn awk(texts: &[&str]) -> Inline {
     }
     if program.contains("system") || program.contains(['|', '@']) {
         Inline::Runs
+    } else if awk_program::redirects(program) {
+        Inline::WritesUnread
     } else if program.contains('>') {
         Inline::Writes
     } else {

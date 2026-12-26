@@ -55,6 +55,26 @@ pub fn runner_platforms(job: &JobDefinition) -> Vec<Option<Platform>> {
     schema::with_stated(runs, schema::parse_stated(&job.runner_platform))
 }
 
+/// Whether every run of `job` lands on one architecture: its `runner_platform` names one, or
+/// every run's labels fix one (`schema::runner_arch_fixed`).
+pub fn runner_arch_fixed(job: &JobDefinition) -> bool {
+    if schema::parse_stated(&job.runner_platform).is_some_and(|stated| stated.arch.is_some()) {
+        return true;
+    }
+    let strategy = job
+        .extra
+        .get("strategy")
+        .map(|value| serde_yaml::from_str(value).unwrap_or_else(|_| Value::String(value.clone())));
+    schema::runner_arch_fixed(
+        runs_on(job).as_ref(),
+        &job.image,
+        runs_in_container(job),
+        strategy.as_ref(),
+    )
+    .into_iter()
+    .all(|fixed| fixed)
+}
+
 /// Whether every run of `job` is on a GitHub-hosted Windows runner (`schema::hosted_windows`).
 pub fn on_hosted_windows(job: &JobDefinition) -> bool {
     let strategy = job
@@ -120,6 +140,34 @@ pub fn runs_on_value(job: &JobDefinition) -> Option<Result<String, String>> {
     }
     let runs_on = runs_on(job);
     Some(schema::runs_on_value(runs_on.as_ref(), &job.image))
+}
+
+/// For a job whose runner is an expression (STATUS known problem 46): what another job's hash
+/// step can pass for it (`schema::runs_on_value`, `Err` when it reads `needs`, `matrix` or
+/// `strategy`), and what its own hash step can pass (`schema::runs_on_value_in_job`). `None`
+/// for a runner with no expression.
+pub fn expression_runner_values(
+    job: &JobDefinition,
+) -> Option<(Result<String, String>, Result<String, String>)> {
+    let runs_on = runs_on(job);
+    let mut texts = String::new();
+    match &runs_on {
+        Some(value) => texts.push_str(&serde_yaml::to_string(value).unwrap_or_default()),
+        None => texts.push_str(&job.image),
+    }
+    if !texts.contains("${{") {
+        return None;
+    }
+    Some((
+        schema::runs_on_value(runs_on.as_ref(), &job.image),
+        schema::runs_on_value_in_job(runs_on.as_ref(), &job.image),
+    ))
+}
+
+/// Whether `job` reads `vars` in its runner (stated or not).
+pub fn runner_reads_vars(job: &JobDefinition) -> bool {
+    let runs_on = runs_on(job);
+    schema::runner_reads_vars(runs_on.as_ref(), &job.image)
 }
 
 /// Whether `job` states `runner_platform` and its runner reads `vars`, which a job with a GitHub

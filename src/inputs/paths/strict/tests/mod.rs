@@ -171,6 +171,7 @@ fn the_line_in_a_refusal_is_cut_short() {
     assert!(why.ends_with("…`)"), "{why}");
 }
 
+mod build_files;
 mod checksums;
 mod counters;
 mod downloaders;
@@ -200,6 +201,7 @@ mod review431;
 mod review434;
 mod review499;
 mod review8;
+mod scripts;
 mod spellings;
 mod system_files;
 mod unmodelled;

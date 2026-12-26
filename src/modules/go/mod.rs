@@ -26,6 +26,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
     summary: "Installs Go, downloads the modules and caches the module and build caches.",
     family: "go",
     providers: &["github"],
+    reads_hashed: true,
     requires: &[],
     parameters: &[
         Parameter {

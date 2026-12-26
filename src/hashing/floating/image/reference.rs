@@ -6,7 +6,8 @@ use anyhow::{Result, bail};
 pub(super) const DOCKER_HUB: &str = "registry-1.docker.io";
 
 /// Other names Docker gives Docker Hub's registry, all served from `registry-1.docker.io`.
-const DOCKER_HUB_ALIASES: [&str; 3] = ["docker.io", "index.docker.io", "registry.hub.docker.com"];
+pub(super) const DOCKER_HUB_ALIASES: [&str; 3] =
+    ["docker.io", "index.docker.io", "registry.hub.docker.com"];
 
 /// A tagged image reference, as Docker reads one.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +75,22 @@ impl ImageRef {
             name,
             tag: tag.to_string(),
         }))
+    }
+
+    /// For a reference pinned by both tag and digest (`app:1.4@sha256:…`), the tag's reference
+    /// (`app:1.4`), as parsed, and the pinned digest. `None` for any other reference, a digest
+    /// alone (`app@sha256:…`) included.
+    pub fn tag_and_digest(reference: &str) -> Option<(String, Self, String)> {
+        if !matches!(Self::parse(reference), Ok(None)) {
+            return None;
+        }
+        let (tagged, digest) = reference.trim().split_once('@')?;
+        let last = tagged.rsplit('/').next().unwrap_or_default();
+        if !last.contains(':') {
+            return None;
+        }
+        let image = Self::parse(tagged).ok()??;
+        Some((tagged.to_string(), image, digest.to_string()))
     }
 
     /// The registry's base URL: `http` for one on this machine, as Docker reaches it.

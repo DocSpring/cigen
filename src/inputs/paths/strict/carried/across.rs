@@ -15,7 +15,11 @@ impl Parser<'_> {
     /// artifacts to a step that doesn't) and hasn't changed directory. One a step of this job
     /// wrote is refused already, as a written file a command reads, and one another command
     /// named isn't trusted (`taint_artifacts`).
-    fn extracts_artifact(&self, name: &str, args: &[Word]) -> bool {
+    pub(in crate::inputs::paths::strict) fn extracts_artifact(
+        &self,
+        name: &str,
+        args: &[Word],
+    ) -> bool {
         let texts: Vec<&str> = args.iter().map(|word| word.text.as_str()).collect();
         let Some(archives) = super::archives::archives(name, &texts) else {
             return false;
@@ -267,9 +271,9 @@ fn writes_unnamed(name: &str, args: &[Word]) -> bool {
     }
 }
 
-/// Whether the build tool `name` reads, without being told, a file an earlier step of the job
-/// wrote (`carried`): `make` a `Makefile`, `go` a `.go` file, `cargo` a `Cargo.toml` (#512).
-pub(in crate::inputs::paths::strict) fn reads_carried(name: &str, carried: &[String]) -> bool {
+/// Whether the build tool `name` reads, without being told, one of `files`, which the step or an
+/// earlier one wrote: `make` a `Makefile`, `go` a `.go` file, `cargo` a `Cargo.toml` (#512).
+pub(in crate::inputs::paths::strict) fn reads_unasked(name: &str, files: &[String]) -> bool {
     let reads = |file: &str| match name {
         "make" | "gmake" => {
             matches!(file, "Makefile" | "makefile" | "GNUmakefile") || file.ends_with(".mk")
@@ -285,7 +289,7 @@ pub(in crate::inputs::paths::strict) fn reads_carried(name: &str, carried: &[Str
         }
         _ => false,
     };
-    carried.iter().any(|file| reads(file))
+    files.iter().any(|file| reads(file))
 }
 
 /// Whether a source of the copy, move or link `name` with `args` names a directory: one ending in

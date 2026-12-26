@@ -31,7 +31,9 @@ pub(super) fn read(
         written: Vec::new(),
         carried: outside.names.clone(),
         restored: &outside.restored,
+        foreign: outside.foreign,
         artifacts: &outside.artifacts,
+        fetched: &outside.fetched,
         tainted: Vec::new(),
         outside: Vec::new(),
         listed: Vec::new(),
@@ -45,6 +47,7 @@ pub(super) fn read(
         hooks: outside.hooks,
         installs_hooks: false,
         functions: Vec::new(),
+        function_scripts: Vec::new(),
         path_values: Vec::new(),
         background: false,
         exported: Vec::new(),
@@ -70,7 +73,15 @@ pub(super) fn read(
         .or_else(|| parser.uncounted(&counted));
     if refusal.is_some() {
         // A later run of what cigen never saw is the reason given (#626).
+        let first = refusal;
         refusal = parser.read_on(single.is_none()).or(refusal);
+        // A first refusal that's a download stays the reason (#926).
+        if let (Some(first), Some(later)) = (first, refusal)
+            && super::why::DOWNLOADS.contains(&first.0)
+            && !super::why::DOWNLOADS.contains(&later.0)
+        {
+            refusal = Some(first);
+        }
     }
     outside.listed.extend(parser.listed);
     outside.packages.extend(parser.packages);

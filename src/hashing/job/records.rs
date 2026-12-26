@@ -64,13 +64,21 @@ pub struct DerivedInputs {
     /// became of it: trusted (`trust_inputs`), set aside (`strict_inputs: false`) or refused
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub refusals: Vec<crate::inputs::trust::Refusal>,
+    /// How each Docker build's context was read: the `.dockerignore` that narrowed it, or why
+    /// its whole context counts
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub docker_contexts: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct DerivedPattern {
     pub pattern: String,
-    /// Why it's an input: `from a module`, `every package.json`, or listed by a step's compgen
+    /// Why it's an input: `from a module`, `every package.json`, or one of a step's reasons
+    /// (`crate::inputs::steps::step_patterns`)
     pub reason: &'static str,
+    /// The step that added it, as messages name it (`` step 3 `Link gems` ``)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
     /// Files relative to the project root, sorted
     pub files: Vec<String>,
     /// Submodules it names itself, each by its pin: a pattern cigen adds never reaches inside
@@ -93,6 +101,7 @@ impl DerivedPattern {
         Self {
             pattern: found.pattern,
             reason,
+            step: None,
             files: found.files,
             submodules: found.submodules,
             modules: Vec::new(),

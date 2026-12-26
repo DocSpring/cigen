@@ -5,6 +5,7 @@ mod guard;
 mod moves;
 mod shell;
 mod strict;
+pub(in crate::inputs) use strict::complete;
 pub(in crate::inputs) use strict::folders;
 pub(in crate::inputs) use strict::only_read;
 
@@ -18,15 +19,17 @@ pub(super) use moves::{Move, Shell, cd_moves};
 pub(in crate::inputs) use shell::group_end;
 pub(super) use shell::{SEPARATORS, UNREADABLE, shell_tokens, unquote};
 pub(in crate::inputs) use strict::literal_words;
+pub(in crate::inputs) use strict::script_arguments;
 pub(super) use strict::{
-    Carried, EarlierStep, Left, Made, Placed, UNSECURE_COMMANDS, after_earlier_step, climbs_out,
-    download_outside, mentions_env_file, restored_prefix, strict_moves_after, wrapper_safe,
+    Carried, EarlierStep, Left, Made, Placed, Restore, UNSECURE_COMMANDS, after_earlier_step,
+    climbs_out, download_outside, mentions_env_file, restored_prefix, script_writes_read,
+    strict_moves_after, wrapper_safe,
 };
 pub(super) use strict::{
     Node, THROUGH_LINK, after_hooks, installs_packages, package_download, package_name,
     runs_unseen, text_installs_hooks, text_runs_git,
 };
-pub(crate) use strict::{leaves_outside, refusal_hint, variable_changes_commands};
+pub(crate) use strict::{download_run, leaves_outside, refusal_hint, variable_changes_commands};
 
 /// Stands for the project root at the start of a path: the workspace written as an expression
 /// or a variable becomes this, so the path resolves from the root wherever the step is.
@@ -63,6 +66,10 @@ pub(super) struct Rules {
     /// The names of the job's command inputs with `name:` (#806): an image reference made of
     /// them is one the hash fills in.
     pub(super) command_inputs: std::collections::BTreeSet<String>,
+    /// The values the step's literal `env:` gives variables, for a database client's SQL only
+    /// (#980): `Walk::sql_env` keeps only those nothing may have changed by the time the step's
+    /// text runs.
+    pub(super) sql_env: std::collections::BTreeMap<String, String>,
 }
 
 impl Rules {
@@ -89,6 +96,7 @@ impl Rules {
             circleci,
             container: false,
             command_inputs: Default::default(),
+            sql_env: Default::default(),
         }
     }
 
@@ -192,6 +200,10 @@ pub(crate) fn project_path(word: &str) -> Option<String> {
 /// out of a symbolic link: the kernel follows the link first and goes back from where it leads,
 /// so the name cigen resolves isn't where the path goes. A path that goes on through a link the
 /// job made (`made`, project paths) counts too, `..` or not: it may lead anywhere (#560 review).
+/// A made link everywhere: an archive extracted at the project root, or where cigen can't tell,
+/// may put a link at any name (#588), so any path with a folder in it may go through one.
+pub(super) const ANYWHERE: &str = "\u{0}";
+
 pub(super) fn pops_a_link(root: &Path, dir: &str, path: &str, made: &BTreeSet<String>) -> bool {
     readings(path)
         .iter()
@@ -210,6 +222,9 @@ fn readings(path: &str) -> Vec<String> {
 }
 
 fn pops(root: &Path, dir: &str, path: &str, made: &BTreeSet<String>) -> bool {
+    // A path outside the project, or an option, goes through no link an extraction left in it.
+    let anywhere = made.contains(ANYWHERE)
+        && !((path.starts_with('/') && !path.starts_with(ROOT)) || path.starts_with(['~', '-']));
     let (dir, path) = match path.strip_prefix(ROOT) {
         Some(rest) => ("", rest.trim_start_matches('/')),
         None => (dir, path),
@@ -221,7 +236,10 @@ fn pops(root: &Path, dir: &str, path: &str, made: &BTreeSet<String>) -> bool {
     let made_before =
         // Made links are kept lowercased: a disk that ignores case (macOS, Windows) reads
         // `a/b/UP` as `a/b/up` (#580).
-        |parts: &[String]| (1..=parts.len()).any(|n| made.contains(&parts[..n].join("/").to_lowercase()));
+        |parts: &[String]| {
+            (!parts.is_empty() && anywhere)
+                || (1..=parts.len()).any(|n| made.contains(&parts[..n].join("/").to_lowercase()))
+        };
     if made_before(&parts[..parts.len().saturating_sub(1)]) {
         return true;
     }

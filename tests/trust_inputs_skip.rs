@@ -7,8 +7,9 @@ mod support;
 use support::fixture_repo::FixtureRepo;
 use support::skip::{WORKFLOW, push, simulator, tests_ran};
 
-/// A step the grammar refuses (`eval`), harmless to run.
-const REFUSED: &str = "eval \"echo linking\"";
+/// A step the grammar refuses (a command through a variable), harmless to run. Not `eval` or a
+/// sourced script, which hash every file (#903).
+const REFUSED: &str = "\"${LINK:-true}\" gems";
 
 fn config(job: &str, extra: &str) -> String {
     config_running(job, extra, REFUSED)
@@ -51,7 +52,7 @@ fn a_trusted_job_skips_and_reruns_on_its_inputs_its_step_and_its_reason() {
     };
     let base = trusted("links gems from the image", REFUSED);
     let reason = trusted("links the image's gems", REFUSED);
-    let step = trusted("links the image's gems", "eval \"echo linking gems\"");
+    let step = trusted("links the image's gems", "\"${LINK:-true}\" gems vendor");
     assert_eq!(
         runs(
             &base,

@@ -1,0 +1,24 @@
+# The `.dockerignore` reader against a real Docker (#894): `docker::dockerignore::docker_tests`
+# builds each ignore file and compares the files Docker copies in with cigen's reading. The test
+# jobs run in a container with no Docker daemon, where these tests skip, so this job runs on the
+# runner itself, which has Docker and Buildx. `CIGEN_REQUIRE_DOCKER` turns a skip into a failure.
+# Their result depends only on the reader and Docker, so the reader's files are the inputs.
+image: ubuntu-latest
+inputs:
+  - "src/inputs/steps/docker/dockerignore.rs"
+  - "src/inputs/steps/docker/dockerignore/**"
+  - "rust-toolchain.toml"
+  - "Cargo.lock"
+
+steps:
+  - run:
+      name: Install protobuf compiler
+      command: |
+        set -e
+        sudo apt-get update
+        sudo apt-get install -y protobuf-compiler
+  - run:
+      name: Compare with Docker
+      command: cargo test -p cigen --lib dockerignore::docker_tests
+      env:
+        CIGEN_REQUIRE_DOCKER: "1"

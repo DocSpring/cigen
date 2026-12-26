@@ -11,11 +11,14 @@ mod carried;
 pub(in crate::inputs) use carried::folders;
 mod checks;
 mod checksums;
+mod complete;
+pub(in crate::inputs) use complete::complete;
 mod compound;
 mod counters;
 mod env_files;
 mod expansions;
 mod exports;
+mod fetched_runs;
 mod git;
 mod hints;
 mod hooks;
@@ -38,6 +41,10 @@ mod read_only;
 pub(in crate::inputs) use read_only::only_read;
 mod refusals;
 mod restored;
+mod script_args;
+mod script_writes;
+mod scripts;
+mod signatures;
 mod subshell;
 mod system;
 mod system_files;
@@ -66,8 +73,10 @@ pub(in crate::inputs) use env_files::mentions as mentions_env_file;
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use literals::literal_words;
 pub(in crate::inputs) use refusals::{EarlierStep, after_earlier_step};
-pub(crate) use refusals::{leaves_outside, refusal_hint};
-pub(in crate::inputs) use restored::restored_prefix;
+pub(crate) use refusals::{download_run, leaves_outside, refusal_hint};
+pub(in crate::inputs) use restored::{Restore, restored_prefix};
+pub(in crate::inputs) use script_args::script_arguments;
+pub(in crate::inputs) use script_writes::{env_file_shapes, script_writes_read};
 use wording::numbered;
 pub(in crate::inputs) use wording::{climbs_out, download_outside};
 pub(in crate::inputs) use writers::Made;
@@ -157,10 +166,14 @@ struct Parser<'a> {
     written: Vec<String>,
     /// Files earlier steps of the job wrote outside the project, by name (`carried`)
     carried: Vec<String>,
-    /// Temporary directories a cache or an artifact restored into (`restored`)
+    /// Directories outside the project a cache or an artifact restored into (`restored`)
     restored: &'a [String],
+    /// An earlier step may have written anywhere outside the project (`Carried::foreign`).
+    foreign: bool,
     /// Where artifacts from this run were downloaded (`Carried::artifacts`).
     artifacts: &'a [String],
+    /// Temporary directories a needed job's artifact was downloaded into (`Carried::fetched`).
+    fetched: &'a [String],
     /// Those a command other than an extraction named, which may have replaced them
     /// (`az storage blob download -f app.tar.gz`): no longer trusted, here or later (#579).
     tainted: Vec<String>,
@@ -189,6 +202,9 @@ struct Parser<'a> {
     /// Functions the step defines, with how much it had written by then (`written`'s length,
     /// `unseen_write`): one called after a later write may run what it wrote.
     functions: Vec<(String, usize, Option<Why>)>,
+    /// The scripts each function runs by path (`Placed::Script`, `Placed::Ran`), placed where
+    /// it's called rather than where it's defined (#622).
+    function_scripts: Vec<(String, Vec<carried::Placed>)>,
     /// Variables the step set, unexported, to a file that may be in the checkout (`exports`):
     /// exporting one later is refused.
     path_values: Vec<String>,

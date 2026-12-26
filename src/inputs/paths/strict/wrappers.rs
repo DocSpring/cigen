@@ -39,6 +39,7 @@ pub(in crate::inputs) fn safe(name: &str, value: &str, rooted: &dyn Fn(&str) -> 
                     .all(|part| part.is_empty() || outside(part, rooted))
         }
         Some(Kind::Flags) => pieces(value).all(|piece| flag(piece, rooted)),
+        Some(Kind::Options) => value.split_whitespace().all(|word| option(word, rooted)),
         Some(Kind::MakeFlags) => value.split_whitespace().all(make_flag),
     }
 }
@@ -77,8 +78,26 @@ pub(super) fn names_the_checkout(value: &str, rooted: &dyn Fn(&str) -> String) -
         let loadable = piece.rsplit_once('.').is_some_and(|(_, extension)| {
             LOADABLE.contains(&extension.to_ascii_lowercase().as_str())
         });
-        loadable && !outside(piece, rooted)
+        (loadable || unseen_extension(piece)) && !outside(piece, rooted)
     })
+}
+
+/// Whether `piece` names a file whose extension is a value cigen can't see
+/// (`tools/a.${{ vars.EXT }}`, `deploy.$EXT`): it may be a script's (#661). The name before the
+/// dot must be a plain file name (letters, digits, `_`, `-`, `.`) with a letter in it, so a
+/// version (`1.0.${{ github.run_number }}`) and `${{ x }}.${{ y }}` don't count.
+fn unseen_extension(piece: &str) -> bool {
+    let (directory, file) = piece.rsplit_once('/').unwrap_or(("", piece));
+    // The first dot an unseen value follows: an expression holds dots of its own
+    // (`a.${{vars.EXT}}`).
+    let at = [".$", ".`"].iter().filter_map(|dot| file.find(dot)).min();
+    let Some(at) = at else {
+        return false;
+    };
+    let name = &file[..at];
+    let plain = (name.chars()).all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c));
+    let named = plain && name.chars().any(|c| c.is_ascii_alphabetic());
+    named && !directory.ends_with(['$', '{'])
 }
 
 fn unquoted(value: &str) -> &str {
@@ -143,6 +162,24 @@ fn flag(piece: &str, rooted: &dyn Fn(&str) -> String) -> bool {
         return plain;
     }
     (plain && !piece.contains('.')) || outside(piece, rooted)
+}
+
+/// One word of a JVM's or BEAM's options: a flag read as [`flag`] reads one, or a path outside
+/// the project. A word on its own may be any flag's directory (`-cp lib`, `-pa lib`), and a
+/// property whose name ends in `path` or `dirs` (`-Djava.class.path=lib`) one too.
+fn option(word: &str, rooted: &dyn Fn(&str) -> String) -> bool {
+    if !word.starts_with(['-', '+']) {
+        return outside(word, rooted);
+    }
+    if let Some((property, value)) = word.split_once('=') {
+        let property = property.to_ascii_lowercase();
+        if property.ends_with("path") || property.ends_with("dirs") {
+            return value
+                .split(':')
+                .all(|part| !part.is_empty() && outside(part, rooted));
+        }
+    }
+    pieces(word).all(|piece| flag(piece, rooted))
 }
 
 /// One of `make`'s flags that runs nothing more: jobs, load, keep going, silent, output sync.

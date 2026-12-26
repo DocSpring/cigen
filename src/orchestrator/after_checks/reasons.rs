@@ -39,7 +39,20 @@ pub(super) fn reasons(
                 download.describe()
             ));
         }
-        if let Some(reason) = cache_reason(&used.caches, &produced.caches, label) {
+        let (own, stand_in) = Uses::of_job_and_stand_in(producer, provider);
+        let saves: Vec<(&str, bool)> = (own.caches.iter().map(|cache| (cache, false)))
+            .chain(stand_in.caches.iter().map(|cache| (cache, true)))
+            .flat_map(|(cache, stand_in)| {
+                cache
+                    .saves
+                    .iter()
+                    .map(move |save| (save.as_str(), stand_in))
+            })
+            .collect();
+        let only_its_stand_in = |key: &str| {
+            provider == "circleci" && only_stand_in_saves(config, provider, producer_id, key)
+        };
+        if let Some(reason) = cache_reason(&used.caches, &saves, label, only_its_stand_in) {
             reasons.push(reason);
         }
     }
@@ -73,12 +86,41 @@ pub(super) fn reasons(
     reasons
 }
 
-fn cache_reason(restores: &[CacheUse], saves: &[CacheUse], label: &str) -> Option<String> {
-    let saved: Vec<&str> = saves
-        .iter()
-        .flat_map(|cache| cache.saves.iter().map(String::as_str))
-        .collect();
-    if saved.is_empty() {
+/// The value CircleCI sets anew for every run of a workflow, a rerun included. A pipeline's id
+/// and number stay the same when a workflow is rerun, so a key with them could find what an
+/// earlier attempt saved.
+const WORKFLOW_ID: &str = ".Environment.CIRCLE_WORKFLOW_ID";
+
+/// Whether the cache `key` a dependent restores can only find what `producer_id`'s `when_skipped`
+/// stand-in saved in this run of the workflow (#908). The key ends on the workflow's id, so a
+/// key from another run can't match it, even by CircleCI's prefix lookup. And every save in the
+/// config that could match it is the stand-in's: never the job's own steps or another job's. The
+/// stand-in runs exactly when the job skips, so the dependent finds the stand-in's cache when the
+/// job skipped and nothing when it ran.
+fn only_stand_in_saves(config: &CigenConfig, provider: &str, producer_id: &str, key: &str) -> bool {
+    if !keys::ends_on(key, WORKFLOW_ID) {
+        return false;
+    }
+    config.jobs.iter().all(|(id, job)| {
+        let (own, stand_in) = Uses::of_job_and_stand_in(job, provider);
+        let matches = |uses: &Uses| {
+            (uses.caches.iter())
+                .flat_map(|cache| &cache.saves)
+                .any(|save| keys::could_match(key, save, true))
+        };
+        !matches(&own) && (id == producer_id || !matches(&stand_in))
+    })
+}
+
+/// Why a restore in `restores` could find a save in `saves` (each with whether the stand-in
+/// makes it), unless the save is the stand-in's and `only_its_stand_in` holds for the key.
+fn cache_reason(
+    restores: &[CacheUse],
+    saves: &[(&str, bool)],
+    label: &str,
+    only_its_stand_in: impl Fn(&str) -> bool,
+) -> Option<String> {
+    if saves.is_empty() {
         return None;
     }
     for restore in restores {
@@ -87,12 +129,11 @@ fn cache_reason(restores: &[CacheUse], saves: &[CacheUse], label: &str) -> Optio
                 "a cache restore fails on a miss or reads `cache-hit`, and {label} saves caches"
             ));
         }
-        for save in &saved {
-            if let Some(key) = restore
-                .exact
-                .iter()
-                .find(|key| keys::could_match(key, save, restore.prefix_only))
-            {
+        for &(save, stand_in) in saves {
+            if let Some(key) = restore.exact.iter().find(|key| {
+                keys::could_match(key, save, restore.prefix_only)
+                    && !(stand_in && only_its_stand_in(key))
+            }) {
                 return Some(format!(
                     "restores cache key `{key}`, which could find the key `{save}` that {label} saves"
                 ));

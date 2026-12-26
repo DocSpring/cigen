@@ -19,16 +19,20 @@ pub enum Reason {
     /// The planner's checkout isn't `$GITHUB_SHA` with every tracked file as committed
     /// (`cigen::checkout_guard`), so it planned no job.
     CheckoutNotTheCommit,
+    /// The job reads a file git doesn't track, which only its own runner can hash (STATUS
+    /// known problem 72).
+    ReadsUntracked,
 }
 
 impl Reason {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::CantHash,
         Self::ConfigDidntLoad,
         Self::PlannerNotLinux,
         Self::CaseInsensitiveWorkspace,
         Self::CaseUnchecked,
         Self::CheckoutNotTheCommit,
+        Self::ReadsUntracked,
     ];
 
     fn slug(self) -> &'static str {
@@ -39,6 +43,7 @@ impl Reason {
             Self::CaseInsensitiveWorkspace => "case-insensitive-workspace",
             Self::CaseUnchecked => "case-unchecked",
             Self::CheckoutNotTheCommit => "checkout-not-the-commit",
+            Self::ReadsUntracked => "reads-untracked",
         }
     }
 
@@ -57,6 +62,9 @@ impl Reason {
             }
             Self::CheckoutNotTheCommit => {
                 "the planner's checkout isn't the commit under test, so it planned no job (its log says why)"
+            }
+            Self::ReadsUntracked => {
+                "the job reads a file git doesn't track, which only its own runner can hash (the planner's log says which)"
             }
         }
     }

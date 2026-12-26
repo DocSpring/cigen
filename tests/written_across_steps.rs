@@ -38,8 +38,10 @@ fn running_a_file_an_earlier_step_wrote_always_runs() {
     }
 }
 
-/// A download to a file cigen can't name may be any file, a committed script too, so every
-/// later step reads as one after a write it can't follow.
+/// A download to a file cigen can't name may be any file, a committed script too, and may land
+/// somewhere else on each run (#616), so the download's own step is refused, as one outside the
+/// project is. A download cigen can't name inside the project leaves every later step reading
+/// as one after a write it can't follow.
 #[test]
 fn a_download_cigen_cant_name_leaves_later_steps_unfollowed() {
     for first in [
@@ -49,9 +51,14 @@ fn a_download_cigen_cant_name_leaves_later_steps_unfollowed() {
         always_runs_because(
             first,
             "sh tools/check.sh",
-            "an earlier step wrote a file cigen can't name",
+            "a download to a file outside the project",
         );
     }
+    always_runs_because(
+        "curl -sSf https://example.com/x -o \"dist/$NAME\"",
+        "sh tools/check.sh",
+        "an earlier step wrote a file cigen can't name",
+    );
 }
 
 /// A log an earlier step wrote, read or printed later, and a committed script run after it,

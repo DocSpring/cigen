@@ -35,8 +35,41 @@ pub fn take_warnings() -> Vec<Warning> {
         .unwrap_or_default()
 }
 
+/// Whether warnings are left out ([`skip_warnings`]).
+static SKIPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// From now on, leave warnings out, neither printed nor collected: `generate --check --fast`
+/// says it gave none, and `validate` gives them all (#950).
+pub fn skip_warnings() {
+    SKIPPED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether warnings are left out, so work done only to give one can be left out too.
+pub fn skipping_warnings() -> bool {
+    SKIPPED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Set by `validate`, which lists every job that never skips for a reason the config can change
+/// (`hashing::never_skips`), with that reason: converting the config then leaves out its own
+/// note on such a job, so `validate` says it once (#614).
+static NEVER_SKIPS_LISTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// From now on, the command lists the jobs that never skip itself.
+pub fn list_never_skips() {
+    NEVER_SKIPS_LISTED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the command lists the jobs that never skip itself.
+pub fn never_skips_listed() -> bool {
+    NEVER_SKIPS_LISTED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Reports a warning: collected with its code, or printed to stderr as `text`.
 pub fn warn(code: &str, message: impl Into<String>, text: impl Display) {
+    if skipping_warnings() {
+        return;
+    }
     let mut collected = COLLECTED.lock().expect("the warnings lock");
     match collected.as_mut() {
         Some(warnings) => warnings.push(Warning {

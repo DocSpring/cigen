@@ -46,6 +46,7 @@ job a `.star` built is an ordinary job: the same strict keys, modules, checks, `
 | `cigen.command(name, **keys)`            | `commands.<name>`                                                                                                                |
 | `cigen.template(name, **keys)`           | `templates.<name>`                                                                                                               |
 | `cigen.workflow(name, **keys)`           | `workflows.<name>`'s settings (its jobs come from `cigen.job`)                                                                   |
+| `cigen.service(name, **keys)`            | `services.<name>`, a service container jobs name in their `services`                                                             |
 | `repo.read(path)`                        | The text of a file git tracks, by its path from the project                                                                      |
 | `repo.exists(path)`                      | Whether git tracks a file there                                                                                                  |
 | `repo.glob(pattern)`                     | The tracked files a pattern matches (the syntax `inputs` uses), sorted                                                           |
@@ -53,9 +54,9 @@ job a `.star` built is an ordinary job: the same strict keys, modules, checks, `
 
 The rules:
 
-- **One place per job, command or template.** The unit is the whole job, command or template: a `.star` may add jobs
-  to a workflow its YAML defines, but a job, command or template defined in both is a `defined_twice` error naming
-  both places, never merged key by key. A workflow setting both sides set is one too.
+- **One place per job, command, template or service.** The unit is the whole job, command, template or service: a
+  `.star` may add jobs to a workflow its YAML defines, but one defined in both is a `defined_twice` error naming both
+  places, never merged key by key. A workflow setting both sides set is one too.
 - **Nothing reads back what's registered.** There's no way to list or look up the jobs so far, so the order entry
   files run in changes nothing. Share code by loading helpers.
 - **Only top-level entries register.** A file you `load()` runs once, for whichever entry loads it first, so
@@ -97,7 +98,7 @@ read, over a pipe, so the rules above are cigen's: tracked files only, inside th
 
 ## Hashing
 
-A job's hash reads its resolved definition, however it was built. A change to a `.star` file, or to a file it reads,
+A job's hash reads its resolved definition, however it was built, and the definition of each service it names. A change to a `.star` file, or to a file it reads,
 that changes a job reruns that job and no other; one that changes nothing a job runs reruns nothing. The generated
 workflow is committed, and a plain data file outside `.cigen/` that a `.star` file reads can change it. A commit that
 changes such a file without regenerating runs the old commands. That job then runs every time and records no pass
@@ -106,3 +107,15 @@ until the workflow is regenerated, with a warning to regenerate. See
 or a pre-commit hook catches it before the commit lands. `cigen hash` evaluates the `.star` files from the commit
 being tested in every job, sparse checkouts included, so the hash follows the job the generator would build from that
 commit, never an older committed one.
+
+A service's image can come from a file the project's other tools read too, so a version is
+written once:
+
+```python
+# .cigen/services.star
+version = repo.read(".db-version").strip()
+cigen.service("postgres", image = "postgres:" + version)
+```
+
+A commit that changes `.db-version` reruns every job whose `services` names `postgres`, and no other job. A
+change to the file that leaves the image the same (a comment, a blank line) reruns nothing.

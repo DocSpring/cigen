@@ -64,6 +64,10 @@ pub(super) struct Word {
     /// For each of `expansions`, whether it stands inside double quotes, where bash neither
     /// splits nor globs what it gives.
     pub quoted: Vec<bool>,
+    /// Quotes are all that keep it from being `literal`: nothing in it expands or globs
+    /// (`"./tools/x.sh"`). A quoted path may name a program (#665); a quoted keyword or builtin
+    /// isn't one.
+    pub only_quoted: bool,
 }
 
 /// Characters a literal word may hold unquoted. A `!` is plain text in a script (`!=`): history
@@ -225,6 +229,7 @@ impl Lexer<'_> {
 mod brace;
 mod expansion;
 pub(super) use expansion::token_expression;
+pub(in crate::inputs::paths::strict) use expansion::trimmed_class;
 pub(super) mod number;
 pub(in crate::inputs) use number::numbers_replaced;
 mod redirect;

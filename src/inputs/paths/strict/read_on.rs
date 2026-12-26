@@ -51,7 +51,7 @@ impl Parser<'_> {
             }
             let start = self.index;
             if let Err(refusal) = self.list() {
-                if unseen.is_none() && super::why::never_aside(refusal.0) {
+                if super::why::rather(refusal.0, unseen.map(|(why, _)| why)) {
                     unseen = Some(refusal);
                 }
                 self.record_alone();
@@ -95,8 +95,7 @@ pub(super) fn read_lines(
     // A refusal of `part`, placed in `whole`: every part is a slice of it.
     let note = |part: &str, result: Result<_, Refusal>, unseen: &mut Option<Refusal>| {
         if let Err((why, at)) = result
-            && unseen.is_none()
-            && super::why::never_aside(why)
+            && super::why::rather(why, unseen.map(|(why, _)| why))
         {
             let offset = part.as_ptr() as usize - whole.as_ptr() as usize;
             *unseen = Some((why, at.saturating_add(offset)));

@@ -44,6 +44,8 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
     // validate writes nothing, so git's listings and what the steps' files say are read once
     // for every job (as `cigen hash` does), not once per job.
     let _snapshot = cigen::pathspec::Snapshot::begin();
+    // Its warnings list every job that never skips, with why: converting says it no more.
+    cigen::report::list_never_skips();
     // validate predicts generate, so it checks the config against the project generate writes
     // for, and `--base-dir` overrides it the same way (`super::project`).
     let located = locate(args.config.as_deref(), args.base_dir.as_deref());
@@ -66,10 +68,12 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
         .map_err(Clone::clone)
         .and_then(|path| {
             let config = config_path.as_deref().unwrap_or(path);
-            load_for(config, root).map(|config| (path, config))
+            cigen::timings::time("load", || load_for(config, root)).map(|config| (path, config))
         })
         .and_then(|(path, config)| {
-            let refused = cigen::orchestrator::after_checks::check_providers(&config, root);
+            let refused = cigen::timings::time("check_providers", || {
+                cigen::orchestrator::after_checks::check_providers(&config, root)
+            });
             if refused.is_empty() {
                 Ok((path, config))
             } else {
@@ -82,36 +86,44 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
             let located = located
                 .as_ref()
                 .map_err(|error| ConfigErrors::from(error.clone()))?;
-            let hash = hash_config(located).map_err(ConfigErrors::from)?;
+            let hash = cigen::timings::time("hash_config", || hash_config(located))
+                .map_err(ConfigErrors::from)?;
             Ok((path, config, hash))
         });
-    let warnings = match &result {
-        Ok((_, config, hash)) => {
-            let outside = hash.warning.iter().map(|message| cigen::report::Warning {
-                code: CONFIG_OUTSIDE.to_string(),
-                message: message.clone(),
-            });
-            nothing_planned(config, &hash.file, root)?
+    let warnings =
+        match &result {
+            Ok((_, config, hash)) => {
+                let outside = hash.warning.iter().map(|message| cigen::report::Warning {
+                    code: CONFIG_OUTSIDE.to_string(),
+                    message: message.clone(),
+                });
+                cigen::timings::time("nothing_planned", || {
+                    nothing_planned(config, &hash.file, root)
+                })?
                 .into_iter()
                 .map(|message| cigen::report::Warning {
                     code: cigen::planning::warnings::CODE.to_string(),
                     message,
                 })
                 .chain(
-                    cigen::planning::warnings::mixed_os_matrices(config, &hash.file, root)?
-                        .into_iter()
-                        .map(|message| cigen::report::Warning {
-                            code: cigen::planning::warnings::MIXED_OS_CODE.to_string(),
-                            message,
-                        }),
+                    cigen::timings::time("planning::warnings::mixed_os_matrices", || {
+                        cigen::planning::warnings::mixed_os_matrices(config, &hash.file, root)
+                    })?
+                    .into_iter()
+                    .map(|message| cigen::report::Warning {
+                        code: cigen::planning::warnings::MIXED_OS_CODE.to_string(),
+                        message,
+                    }),
                 )
                 .chain(
-                    cigen::planning::forced_needs::warnings(config, &hash.file, root)?
-                        .into_iter()
-                        .map(|message| cigen::report::Warning {
-                            code: cigen::planning::forced_needs::CODE.to_string(),
-                            message,
-                        }),
+                    cigen::timings::time("planning::forced_needs::warnings", || {
+                        cigen::planning::forced_needs::warnings(config, &hash.file, root)
+                    })?
+                    .into_iter()
+                    .map(|message| cigen::report::Warning {
+                        code: cigen::planning::forced_needs::CODE.to_string(),
+                        message,
+                    }),
                 )
                 .chain(
                     cigen::config::triggers::gate_warnings(config)
@@ -122,20 +134,44 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         }),
                 )
                 .chain(
-                    cigen::hashing::excludes::warnings(config, root)?
-                        .into_iter()
-                        .map(|message| cigen::report::Warning {
-                            code: cigen::hashing::excludes::CODE.to_string(),
-                            message,
-                        }),
+                    cigen::timings::time("hashing::excludes::warnings", || {
+                        cigen::hashing::excludes::warnings(config, root)
+                    })?
+                    .into_iter()
+                    .map(|message| cigen::report::Warning {
+                        code: cigen::hashing::excludes::CODE.to_string(),
+                        message,
+                    }),
                 )
                 .chain(
-                    cigen::hashing::never_skips::warnings(config, root)
-                        .into_iter()
-                        .map(|message| cigen::report::Warning {
-                            code: cigen::hashing::never_skips::CODE.to_string(),
-                            message,
-                        }),
+                    cigen::timings::time("hashing::every_file::warnings", || {
+                        cigen::hashing::every_file::warnings(config, root)
+                    })
+                    .into_iter()
+                    .map(|message| cigen::report::Warning {
+                        code: cigen::hashing::every_file::CODE.to_string(),
+                        message,
+                    }),
+                )
+                .chain(
+                    cigen::timings::time("skip_flow::without_inputs::warnings", || {
+                        cigen::skip_flow::without_inputs::warnings(config)
+                    })
+                    .into_iter()
+                    .map(|message| cigen::report::Warning {
+                        code: cigen::skip_flow::without_inputs::CODE.to_string(),
+                        message,
+                    }),
+                )
+                .chain(
+                    cigen::timings::time("hashing::never_skips::warnings", || {
+                        cigen::hashing::never_skips::warnings(config, root)
+                    })
+                    .into_iter()
+                    .map(|message| cigen::report::Warning {
+                        code: cigen::hashing::never_skips::CODE.to_string(),
+                        message,
+                    }),
                 )
                 .chain((config.input_warnings.iter()).map(|(code, message)| {
                     cigen::report::Warning {
@@ -144,12 +180,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                     }
                 }))
                 .chain(
-                    cigen::modules::lockfile_note::warnings(config, root)
-                        .into_iter()
-                        .map(|message| cigen::report::Warning {
-                            code: cigen::modules::lockfile_note::CODE.to_string(),
-                            message,
-                        }),
+                    cigen::timings::time("modules::lockfile_note::warnings", || {
+                        cigen::modules::lockfile_note::warnings(config, root)
+                    })
+                    .into_iter()
+                    .map(|message| cigen::report::Warning {
+                        code: cigen::modules::lockfile_note::CODE.to_string(),
+                        message,
+                    }),
                 )
                 .chain(
                     cigen::config::triggers::circleci_warnings(config)
@@ -168,12 +206,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         }),
                 )
                 .chain(
-                    cigen::config::docker_restart::warnings(config, root)
-                        .into_iter()
-                        .map(|message| cigen::report::Warning {
-                            code: cigen::config::docker_restart::CODE.to_string(),
-                            message,
-                        }),
+                    cigen::timings::time("config::docker_restart::warnings", || {
+                        cigen::config::docker_restart::warnings(config, root)
+                    })
+                    .into_iter()
+                    .map(|message| cigen::report::Warning {
+                        code: cigen::config::docker_restart::CODE.to_string(),
+                        message,
+                    }),
                 )
                 .chain(unmatched_inputs(config, root))
                 .chain(cigen::config::after_all::warnings(config).into_iter().map(
@@ -191,12 +231,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         }),
                 )
                 .chain(
-                    cigen::inputs::unlisted_releases(config)
-                        .into_iter()
-                        .map(|message| cigen::report::Warning {
-                            code: cigen::inputs::UNLISTED_RELEASE_CODE.to_string(),
-                            message,
-                        }),
+                    cigen::timings::time("inputs::unlisted_releases", || {
+                        cigen::inputs::unlisted_releases(config)
+                    })
+                    .into_iter()
+                    .map(|message| cigen::report::Warning {
+                        code: cigen::inputs::UNLISTED_RELEASE_CODE.to_string(),
+                        message,
+                    }),
                 )
                 .chain(
                     cigen::config::command_inputs::env::warnings(config)
@@ -207,12 +249,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         }),
                 )
                 .chain(
-                    cigen::config::template_excludes::warnings(config, root)
-                        .into_iter()
-                        .map(|message| cigen::report::Warning {
-                            code: cigen::config::template_excludes::CODE.to_string(),
-                            message,
-                        }),
+                    cigen::timings::time("config::template_excludes::warnings", || {
+                        cigen::config::template_excludes::warnings(config, root)
+                    })
+                    .into_iter()
+                    .map(|message| cigen::report::Warning {
+                        code: cigen::config::template_excludes::CODE.to_string(),
+                        message,
+                    }),
                 )
                 .chain(
                     config
@@ -225,9 +269,9 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                 )
                 .chain(outside)
                 .collect::<Vec<_>>()
-        }
-        Err(_) => Vec::new(),
-    };
+            }
+            Err(_) => Vec::new(),
+        };
     let mut warnings = warnings;
     if base_dir.is_none()
         && let Some(config) = &config_path

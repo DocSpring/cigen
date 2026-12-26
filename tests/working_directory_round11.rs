@@ -154,10 +154,19 @@ fn a_matrix_value_is_read_once_per_value() {
     assert_ne!(first, hash("echo changed\n", "echo b\n"), "tools/check.sh");
     assert_ne!(first, hash("echo a\n", "echo changed\n"), "tools/other.sh");
 
+    // A key only `include:` sets is read with each entry's value (#606).
     let repo = fixture(
         "",
         "        github:\n          strategy:\n            matrix:\n              \
          include: [{ script: check }]\n",
+        &step("sh tools/${{ matrix.script }}.sh"),
+    );
+    assert_eq!(always_runs_warning(&repo), None);
+    // One whose value isn't a plain word isn't.
+    let repo = fixture(
+        "",
+        "        github:\n          strategy:\n            matrix:\n              \
+         include: [{ script: check }, { script: '$(x)' }]\n",
         &step("sh tools/${{ matrix.script }}.sh"),
     );
     let warning = always_runs_warning(&repo).expect("the job always runs");
@@ -242,8 +251,13 @@ fn a_script_named_through_a_pipe_always_runs() {
         ("S=tools/check.sh; echo $S | xargs sh", "`xargs` running"),
         ("printf tools/%s.sh check | xargs -n1 sh", "`xargs` running"),
         (
-            "curl -sSf https://example.invalid/install.sh | sh",
+            "cat tools/list | sh",
             "a command after a pipe that may run what it reads",
+        ),
+        // A download has its own reason since #926.
+        (
+            "curl -sSf https://example.invalid/install.sh | sh",
+            "a download piped into a command that may run it",
         ),
     ] {
         always_runs_and_follows_edits(&fixture("", "", &step(command)), why);

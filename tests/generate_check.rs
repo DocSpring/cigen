@@ -202,3 +202,73 @@ fn a_symlinked_scripts_directory_is_never_followed() {
     assert!(outside.path().join("precious.sh").exists());
     assert!(outside.path().join("retired.sh").exists());
 }
+
+/// `--fast` (#950) says what it left out, gives no warnings, and in JSON lists what it left out
+/// under `unchecked`.
+#[test]
+fn a_fast_check_says_what_it_left_out() {
+    let repo = project();
+    let output = check(&repo, &["--fast"]);
+    assert!(output.status.success(), "{output:?}");
+    let text = stdout(&output);
+    assert!(text.contains("are up to date"), "{text}");
+    assert!(
+        text.contains("--fast left out the warnings and the check of each step cigen refuses"),
+        "{text}"
+    );
+    let output = check(&repo, &["--fast", "--format", "json"]);
+    assert!(output.status.success(), "{output:?}");
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(json["fresh"], true, "{json}");
+    assert_eq!(
+        json["unchecked"],
+        serde_json::json!(["warnings", "refused_steps"]),
+        "{json}"
+    );
+    assert_eq!(json["warnings"], serde_json::json!([]), "{json}");
+    let output = check(&repo, &["--format", "json"]);
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(json.get("unchecked").is_none(), "{json}");
+}
+
+/// A step cigen refuses is an error for `--check`, and `--fast` leaves it to `validate`: it
+/// never changes the generated files, and the fast check says it didn't look.
+#[test]
+fn a_fast_check_leaves_a_refused_step_to_validate() {
+    let repo = FixtureRepo::new();
+    repo.write(".cigen/config.yml", CONFIG)
+        .write(
+            ".cigen/workflows/ci/jobs/test.yml",
+            "image: ubuntu-latest\ninputs:\n  - src/**\nsteps:\n  - run: eval \"$SCRIPT\"\n",
+        )
+        .write("src/main.txt", "text\n");
+    // The full check stops at the step, before anything is rendered.
+    let output = check(&repo, &[]);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(!stdout(&output).contains("missing:"), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("eval"),
+        "{output:?}"
+    );
+    // The fast one renders: nothing is generated yet, so it fails on the missing file alone.
+    let output = check(&repo, &["--fast"]);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(stdout(&output).contains("missing:"), "{output:?}");
+    assert!(stdout(&output).contains("--fast left out"), "{output:?}");
+}
+
+/// `--fast` only makes sense with `--check`.
+#[test]
+fn fast_needs_check() {
+    let repo = project();
+    let output = support::cigen()
+        .args(["generate", "--config", ".cigen", "--fast"])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("--check"),
+        "{output:?}"
+    );
+}

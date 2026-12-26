@@ -36,10 +36,15 @@ const BASH_WITHOUT_ERREXIT: Shell = Shell {
 mod action_steps;
 mod actions;
 mod artifacts;
+mod bash_env;
+mod case_platform;
 mod conditional;
 mod docker;
 mod env_files;
 mod follow;
+mod foreign;
+mod github_script;
+mod hook_runners;
 mod job_env;
 mod lines;
 mod links_out;
@@ -51,7 +56,10 @@ mod parameters;
 mod probe;
 mod restored;
 mod runners;
+mod scripts;
 mod shells;
+mod sql_env;
+pub mod step_patterns;
 mod text;
 mod through_links;
 mod trusted;
@@ -119,6 +127,8 @@ pub(super) struct Walk<'a> {
     /// Globs whose matching tracked files decide what a step does (`compgen -G`), relative to
     /// the root: the job's inputs hash what they match.
     pub patterns: BTreeSet<String>,
+    /// Why each of `patterns` is there, and the step that added it (#905).
+    pub pattern_reasons: BTreeMap<String, step_patterns::StepPattern>,
     /// Every directory a step is placed in, relative to the root (`dir_pins`, #701).
     pub dirs: BTreeSet<String>,
     /// What the steps refused that makes the job run every time: each refusal under
@@ -127,6 +137,10 @@ pub(super) struct Walk<'a> {
     pub unplaced: BTreeSet<String>,
     /// Every refusal, where it came from and what became of it (`crate::inputs::trust`).
     pub refusals: Vec<Refusal>,
+    /// Whether a step of a local composite action the job uses brings in submodules at their
+    /// pins (`checkout_options::checks_out_submodules`, #721): the job's hash then reads every pin,
+    /// as for one of its own steps.
+    pub action_submodules: bool,
     /// The images the steps start containers from, each a reference cigen sees whole: the job's
     /// hash resolves each to the digest its registry gives now (`docker::runs`, #807).
     pub images: BTreeSet<String>,
@@ -134,6 +148,12 @@ pub(super) struct Walk<'a> {
     /// container started from one runs the build's output, which the build's inputs cover, so
     /// it isn't looked up (`docker::runs`).
     pub built_images: BTreeSet<String>,
+    /// How each Docker build's context was read: the `.dockerignore` that narrowed it, or why
+    /// its whole context counts (`docker::dockerignore`, #894). `cigen explain` lists them.
+    pub docker_contexts: BTreeSet<String>,
+    /// What the job says about `DOCKER_BUILDKIT`, for which builder runs a Docker build
+    /// (`docker::builder`).
+    builder: docker::JobBuilder,
     /// The names an earlier `docker tag` in the job gave an image (`docker::tags`, #831).
     tags: docker::Tags,
     /// The tags of the script whose builds are being read (`docker::docker_builds`).
@@ -144,6 +164,24 @@ pub(super) struct Walk<'a> {
     /// The step being read, as written in the config (JSON), for its raw text
     /// (`docker::command_values`, `docker::later_use`).
     step_text: String,
+    /// On CircleCI alone, whether a run step that sets no `shell:` runs in bash, which has read
+    /// `$BASH_ENV` before its first command (`bash_env`, #918): the job sets no `shell` or
+    /// `executor` of its own.
+    bash_env_read: bool,
+    /// An earlier step may have put something other than the grammar's `export` and `unset`
+    /// lines in `$BASH_ENV`: one cigen read leniently (trusted, or in a job that isn't strict)
+    /// mentions it outside a blanked reread. Sourcing the file again may then do something, so
+    /// no later step's reread is blanked (#918).
+    bash_env_unread: bool,
+    /// Each variable the job's `env:` blocks set (the top-level `github:`, the workflow's, the
+    /// job's, its `env:`, the most specific last), with its value when that is plain text a
+    /// database client's SQL may hold (`sql_env::plain`), None otherwise (#980).
+    job_sql_env: BTreeMap<String, Option<String>>,
+    /// [`Walk::job_sql_env`] with the step's own `env:` over it.
+    step_sql_env: BTreeMap<String, Option<String>>,
+    /// A step read so far names `$GITHUB_ENV` or `$BASH_ENV`, so it may have set any variable
+    /// for the steps after it: none of the job's `env:` values is known after it (#980).
+    env_written: bool,
     /// An earlier step's raw text mentions an environment file (`$GITHUB_ENV`, `$BASH_ENV`),
     /// which may give a command input's variable another value (`docker::command_values`).
     env_file_mentioned: bool,
@@ -172,6 +210,14 @@ pub(super) struct Walk<'a> {
     outside_written: std::cell::RefCell<super::paths::Carried>,
     /// What the job's needed jobs upload, so a same-run artifact comes from a job it waits for.
     pub uploads: artifacts::Uploads,
+    /// Every run of the job is on a GitHub-hosted runner, a new machine: `/tmp` holds nothing an
+    /// earlier job left, so a needed job's artifact downloaded there is only that job's (#605).
+    hosted: bool,
+    /// Every run of the job is on Linux, whose file names are case-sensitive: the
+    /// environment-file search doesn't follow a name in another letter case (`case_platform`).
+    case_sensitive: bool,
+    /// The config generates for CircleCI, whose own steps and orbs `foreign` checks.
+    circleci: bool,
     /// How deep in a step's mappings the walk is: 0 between steps. Only a step's own mapping
     /// holds its `trust_inputs`.
     depth: usize,
@@ -184,6 +230,15 @@ pub(super) struct Walk<'a> {
     checkout: Option<String>,
     /// The directories an earlier step or a module installed node packages in (`runners`).
     installed: BTreeSet<String>,
+    /// The files a same-run artifact from a needed job puts in the project (`restored`): the one
+    /// file of an upload with a single literal path, under the directory the download writes
+    /// to. A script that is one of them is fixed by that job's hash.
+    artifact_files: std::cell::RefCell<BTreeSet<String>>,
+    /// The directories (each ending in `/`) a same-run artifact a needed job uploads as one
+    /// directory downloads into, other than the project's root (`restored`): a script under one
+    /// is that job's file. A download into the root places nothing this way, since it would
+    /// place every script in the project.
+    artifact_dirs: std::cell::RefCell<BTreeSet<String>>,
 }
 
 /// Where a step's script may be: `start`, where it starts, `dirs`, every directory it might
@@ -209,15 +264,24 @@ impl<'a> Walk<'a> {
             parameters: BTreeMap::new(),
             files: BTreeSet::new(),
             patterns: BTreeSet::new(),
+            pattern_reasons: BTreeMap::new(),
             dirs: BTreeSet::new(),
             unplaced: BTreeSet::new(),
             refusals: Vec::new(),
+            action_submodules: false,
             images: BTreeSet::new(),
             built_images: BTreeSet::new(),
+            docker_contexts: BTreeSet::new(),
+            builder: Default::default(),
             tags: Default::default(),
             step_tags: Default::default(),
             unseen_pull: None,
             step_text: String::new(),
+            bash_env_read: false,
+            bash_env_unread: false,
+            job_sql_env: BTreeMap::new(),
+            step_sql_env: BTreeMap::new(),
+            env_written: false,
             env_file_mentioned: false,
             left_running: false,
             conditional: 0,
@@ -229,11 +293,16 @@ impl<'a> Walk<'a> {
             reading: Vec::new(),
             outside_written: Default::default(),
             uploads: artifacts::Uploads::default(),
+            hosted: false,
+            case_sensitive: false,
+            circleci: false,
             depth: 0,
             resolved_env: Vec::new(),
             compose: Default::default(),
             checkout: None,
             installed: BTreeSet::new(),
+            artifact_files: Default::default(),
+            artifact_dirs: Default::default(),
         }
     }
 
@@ -270,7 +339,17 @@ impl<'a> Walk<'a> {
                 .find_map(|block| block.get("working_directory")?.as_str())
                 .unwrap_or("~/project");
             self.rules = Rules::new(Some(working_directory));
+            self.circleci = true;
         }
+        let own_shell = (job.circleci.as_ref())
+            .is_some_and(|block| block.get("shell").is_some() || block.get("executor").is_some());
+        self.bash_env_read = config
+            .providers
+            .iter()
+            .all(|provider| provider == "circleci")
+            && !config.providers.is_empty()
+            && !own_shell;
+        self.bash_env_unread = false;
         self.job_containers(config, job);
         self.rules.container = job.runs_in_github_container();
         self.rules.command_inputs = (config.command_inputs(&job.inputs).unwrap_or_default())
@@ -278,7 +357,13 @@ impl<'a> Walk<'a> {
             .filter_map(|input| input.name)
             .collect();
         self.matrix = matrix::values(job.github.as_ref());
+        self.job_sql_env = sql_env::of_job(config, job);
+        self.step_sql_env = self.job_sql_env.clone();
+        self.env_written = false;
+        self.hosted = job.github_hosted(config.default_runs_on(job));
+        self.case_sensitive = case_platform::linux_only(config, job);
         self.checkout = super::checkout_path::checkout_dir(job);
+        self.builder = docker::JobBuilder::of(config, job, commands);
         self.resolved_env = (crate::modules::resolved_env(config, job).into_iter())
             .map(|(name, value)| (name.to_string(), value.trim().to_string()))
             .collect();

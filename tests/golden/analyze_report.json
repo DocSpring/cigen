@@ -5,6 +5,7 @@
     "github"
   ],
   "rules": [
+    "hosted-runner-free-disk",
     "job-timeout",
     "pin-actions",
     "pin-reusable-workflows",

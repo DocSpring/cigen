@@ -31,6 +31,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
     summary: "Installs a JDK and caches Maven's downloads, leaving the project's own artifacts out.",
     family: "java",
     providers: &["circleci", "github"],
+    reads_hashed: true,
     requires: &[],
     parameters: &[
         Parameter {

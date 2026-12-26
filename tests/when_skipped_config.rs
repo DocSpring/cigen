@@ -1,5 +1,5 @@
-//! A job's `when_skipped:` (#545): validate refuses a stand-in that can never run, or that takes
-//! what the skipped job makes, and each refusal names the fix.
+//! A job's `when_skipped:` (#545, and on CircleCI #573): validate refuses a stand-in that can
+//! never run, or that takes what the skipped job makes, and each refusal names the fix.
 
 mod support;
 
@@ -84,14 +84,12 @@ fn an_always_run_job_never_skips() {
 }
 
 #[test]
-fn circleci_has_no_stand_in_yet() {
-    refused(
-        &config(
-            "provider: [github, circleci]\n",
-            &format!("{INPUTS}{STAND_IN}"),
-        ),
-        "only GitHub Actions supports so far",
+fn circleci_takes_a_stand_in() {
+    let yaml = config(
+        "provider: [github, circleci]\n",
+        &format!("{INPUTS}{STAND_IN}"),
     );
+    assert_eq!(refusals(&yaml), Vec::<Json>::new(), "{yaml}");
 }
 
 #[test]

@@ -9,6 +9,13 @@
 //! would leave the image out. A run cigen can't read this way, and a reference with a value
 //! cigen can't see (`ci:$TAG`), make the job always run, and strict reading refuses them.
 //!
+//! A run of the image a `docker build` earlier in the same script tagged with the same words
+//! (`docker build -t "a:${H}" .` then `docker run "a:${H}"`, #933) runs that build's output,
+//! though cigen can't see the variable's value: the build surely ran first ([`Order`]: not in
+//! the background, a condition or a subshell), the run stands at the top level too, nothing
+//! between them may set the variable ([`unseen_tag_holds`]), and the step sets no variable its
+//! text doesn't show.
+//!
 //! The `FROM` of a Dockerfile a step builds is read in `dockerfile.rs`, and a compose file's
 //! `image:` entries in `compose`. Not read: an image a script the step runs starts (STATUS.md).
 
@@ -301,13 +308,30 @@ impl Walk<'_> {
             }
         }
         let mut own_tags = Tags::default();
+        // Tags a build that surely ran gave in words cigen can't see the value of, each with the
+        // index of its command (#933).
+        let mut unseen_built: Vec<(String, usize)> = Vec::new();
+        let all_words: Vec<Vec<&str>> = listed.iter().map(|(_, words, _)| words.clone()).collect();
+        let hidden_sets = super::command_values::may_set_variables(own, &self.step_text);
+        // Tags the build just before `&&` gave in such words: the next command alone may use them.
+        let mut unseen_next: Vec<String> = Vec::new();
         for (index, (before, words, after)) in listed.into_iter().enumerate() {
             let place = order.place(before, &words);
+            let unseen_just_built = std::mem::take(&mut unseen_next);
             let next_only = std::mem::take(&mut order.next_only);
             let next_tags = std::mem::take(&mut order.next_tags);
             let counted =
                 place.and_then(|_| order.counts(after, index == last, self.conditional == 0));
             if let Some(Build::Context { tags, .. }) = build_in(&words) {
+                let unseen =
+                    (tags.iter()).filter(|tag| !is_literal(tag) && variables(tag).is_some());
+                match counted {
+                    Some(Counts::Job) if !hidden_sets => {
+                        unseen_built.extend(unseen.map(|tag| (tag.clone(), index)));
+                    }
+                    Some(Counts::Next) if !hidden_sets => unseen_next.extend(unseen.cloned()),
+                    _ => {}
+                }
                 let built =
                     (tags.iter().filter(|tag| is_literal(tag))).filter_map(|tag| same_image(tag));
                 match counted {
@@ -336,7 +360,23 @@ impl Walk<'_> {
             if let Some(found) = image_in(&words) {
                 let built =
                     |image: &str| self.built_images.contains(image) || next_only.contains(image);
+                // The run stands at the top level too, in the build's own shell: in `( )` or a
+                // pipeline stage another value may stand for the variable (#935 review).
+                // Straight after the build's `&&`, it needs only the build's own shell.
+                let in_shell = order.depth == 0 && order.case == 0 && !order.lost;
+                let after_build = before == Some("&&") && in_shell && !unseen_just_built.is_empty();
+                let run_on_top =
+                    (place.is_some() || after_build) && !matches!(after, Some("|" | "|&"));
+                let local = |reference: &str| {
+                    run_on_top
+                        && (unseen_just_built.iter().any(|tag| tag == reference)
+                            || unseen_built.iter().any(|(tag, at)| {
+                                tag == reference
+                                    && unseen_tag_holds(reference, &all_words[at + 1..index])
+                            }))
+                };
                 let found = match found {
+                    RunImage::Reference(reference) if local(&reference) => Vec::new(),
                     RunImage::Reference(reference) => {
                         let mut tags = self.tags.clone();
                         tags.sure.extend(next_tags.sure.clone());
@@ -390,6 +430,78 @@ impl Walk<'_> {
     }
 }
 
+/// The names of the variables `reference` expands, when it's made only of literal text and
+/// plain `$NAME` or `${NAME}` expansions: None for anything else (`$(…)`, `${NAME:-x}`, a word
+/// cigen can't read).
+fn variables(reference: &str) -> Option<BTreeSet<String>> {
+    if reference.contains([
+        UNREADABLE,
+        super::command_values::MARK,
+        '`',
+        '*',
+        '?',
+        '[',
+        ' ',
+    ]) {
+        return None;
+    }
+    let name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let mut names = BTreeSet::new();
+    let mut rest = reference;
+    while let Some(at) = rest.find('$') {
+        let after = &rest[at + 1..];
+        let (found, next) = match after.strip_prefix('{') {
+            Some(inner) => {
+                let end = inner.find('}')?;
+                (&inner[..end], &inner[end + 1..])
+            }
+            None => {
+                let end = after.find(|c: char| !name(c)).unwrap_or(after.len());
+                (&after[..end], &after[end..])
+            }
+        };
+        let valid = found
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && found.chars().all(name);
+        if !valid {
+            return None;
+        }
+        names.insert(found.to_string());
+        rest = next;
+    }
+    Some(names)
+}
+
+/// Whether the variables of `reference` (a tag a build gave) hold the same values through
+/// `between`, the commands from the build to the run: none of them assigns one (`H=x`), or
+/// names one as an argument of a builtin that sets variables (`read H`, `export H=x`): any word
+/// that names one other than as an expansion counts as setting it.
+pub(super) fn unseen_tag_holds(reference: &str, between: &[Vec<&str>]) -> bool {
+    let Some(names) = variables(reference) else {
+        return false;
+    };
+    between.iter().flatten().all(|word| {
+        names.iter().all(|name| {
+            let mut rest = *word;
+            while let Some(at) = rest.find(name.as_str()) {
+                let before = rest[..at].chars().next_back();
+                let after = rest[at + name.len()..].chars().next();
+                let part_of_word =
+                    |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+                let expanded =
+                    rest[..at].ends_with('$') || (rest[..at].ends_with("${") && after == Some('}'));
+                if !part_of_word(before) && !part_of_word(after) && !expanded {
+                    return false;
+                }
+                rest = &rest[at + name.len()..];
+            }
+            true
+        })
+    })
+}
+
 /// Each command in `tokens`, without its redirections, with the separator before and after it
 /// (`None` at either end).
 pub(super) fn commands(tokens: &[String]) -> Vec<(Option<&str>, Vec<&str>, Option<&str>)> {
@@ -424,7 +536,7 @@ struct Order {
     next_tags: Tags,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Counts {
     /// For every command after it in the job.
     Job,

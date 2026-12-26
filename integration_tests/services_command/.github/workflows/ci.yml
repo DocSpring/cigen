@@ -25,15 +25,15 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        c84638394188d5b7cba281399c1de36225ab03f0f30a379152e9447cbffa457d  .github/cigen/skip-start/action.yml
+        a670ea87990498f48c621fb4e234fef9d90282a4b590b072287a9fa0b256cfb4  .github/cigen/skip-start/action.yml
         E
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: test
-        digest: 4de8552a7dce8a3b246791fc9297fbfefac56bf68555018522b9466cb7153684
+        digest: 8ed7184866ee37fe22fe20c985602410fc917446e5e20d37bf988f3070f89818
         hash-args: --job test --base-dir . --definition-digest eabb5ef62f674c9e
-        cigen-version: 0.9.0
+        cigen-version: 0.13.25
     - run: sh src/check-store.sh
       if: steps.cigen.outputs.run != 'false'
     - if: success() && steps.cigen.outputs.run != 'false'

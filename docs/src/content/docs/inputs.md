@@ -37,7 +37,8 @@ Files cigen finds by itself, such as a module's lockfile and version files or a 
 names, are read as CI's checkout would have them. A file git ignores never counts, so a local `Cargo.lock`, a
 `.node-version` only you have, or build output changes neither what a module picks nor the hash. A tracked file counts
 with its content from disk. An untracked file git doesn't ignore counts as the disk has it, since it's about to be
-committed; before a project's first commit, that's every file it doesn't ignore. Your repository decides, never a
+committed; before a project's first commit, that's every file it doesn't ignore. The [planner](/docs/skipping/) hashes on its own runner, so it
+leaves out a job whose hash reads an untracked file, and the job hashes the file on its own runner. Your repository decides, never a
 nested one inside it that it doesn't track as a submodule. A tracked file a sparse checkout left off the disk is read
 from git as the commit has it, and a link among them is followed. In a partial clone (`--filter=blob:none`) cigen
 fetches a blob the clone lacks from its promisor remote, first with the credentials git already has: `actions/checkout`
@@ -58,8 +59,10 @@ filter's config (Git LFS's, say), though the stored blob stays the same. On GitH
 [checkout check](/docs/skipping/) has passed, cigen reads the IDs from git's index without opening the files. Anywhere
 else (your machine, CircleCI) it runs `git hash-object` on the files on disk, so an edit you haven't staged counts, and
 a clean checkout hashes as CI does. CI reads the attributes from the index too, so an untracked `.gitattributes`
-changes only the hash on your machine. A filter counts by its config, not by the program it runs: if its smudge
-command runs a script in your repository, add that script to the job's `inputs`. A tracked file a sparse checkout
+changes only the hash on your machine. A filter counts by its config and by the files in your repository its
+commands run. When a smudge command runs `sh tools/smudge.sh`, that script is hashed, and so is
+every tracked file it names in turn. cigen reads those commands and scripts only when each line is plain words: an expansion, a quote, an operator, a `cd`, `env`, an assignment before a command, or an option that names a path or another directory (`--config=tools/c.yml`, `-C dir`) makes the hash a value used once, and so
+does a path that git doesn't track. Git LFS's `lfs.fetchinclude`, `lfs.fetchexclude` and `.lfsconfig` count too. A tracked file a sparse checkout
 left off the disk hashes by the index's ID. When the sparse checkout also left out a `.gitattributes`, an untracked
 `.gitattributes` on disk makes the hash a value used once, so the job runs: commit it or remove it. Outside
 a git repository, files hash by their bytes.
@@ -85,8 +88,8 @@ the same whether the submodule is checked out, left empty, or gone. A glob that 
 nothing inside it. So does a link to a directory that holds one, or to a path inside one. `.gitmodules` counts when it's
 an input, and in every job whose checkout brings in submodules. A link whose path goes into a submodule and out again
 (`e2e/assets/src/../../t.ts`) counts the file it ends at and the submodule's pin. `cigen explain` lists each submodule
-an input counts as `submodule <path> at <pin>`. A job whose checkout sets `submodules`, or that runs `git submodule`,
-counts every submodule's pin and `.gitmodules`, inputs or not ([skipping](/docs/skipping/#checkout-options)).
+an input counts as `submodule <path> at <pin>`. A job whose checkout sets `submodules`, or that runs `git submodule`
+(in its own steps or in a local action's), counts every submodule's pin and `.gitmodules`, inputs or not ([skipping](/docs/skipping/#checkout-options)).
 
 A step that runs `git submodule update --remote` makes the job always run, even with
 `strict_inputs: false`, whatever git options come before `submodule`: it moves each submodule to its branch's newest
@@ -374,6 +377,13 @@ On top of the job's `inputs`, a job's hash covers:
   `$HOME/` or `/home/circleci/`. A path inside a submodule (`sh tools/check.sh`, with `tools` a submodule) counts the
   submodule's pin, whether it's checked out or not, and so does a local action that is a submodule (`uses: ./tools`) or
   sits inside one.
+- **Folders a step gives a script**. A project script the step runs may read or run any file in
+  a folder it's given (`tools/check.sh tools`, `sh tools/check.sh tools`), so every tracked file in that folder is an
+  input: adding `tools/x.sh` reruns the job. An option's value counts too (`--dir tools`, `--dir=tools`), and the
+  project root (`.`, `./`, `"$GITHUB_WORKSPACE"`) makes every file an input. Only a plain word given to a project file
+  the step runs counts, either as the program or as the script a shell or interpreter runs. A folder by a variable
+  cigen can't see is refused, or set aside under `strict_inputs: false`. A folder given to `ls` or `echo` doesn't. `cigen explain`
+  lists it as `tools/** (a folder a step gives a script: …)`.
 - **Docker builds.** A build reads every file in its context and its Dockerfile, so both are in
   the hash. cigen reads `docker build`, `docker buildx build`, `docker image build` and `docker builder build` (or
   `podman`) wherever `docker` stands in a script's command (`sudo docker build`, `timeout 600 docker build`), and the
@@ -382,9 +392,20 @@ On top of the job's `inputs`, a job's hash covers:
   `-f` file are looked up from each directory the step may be in, as other paths are, the step's start included: `cd img && docker build .` hashes the whole project, while
   `docker build img` hashes only `img`. The action's are looked up from
   the workspace: no `context` (the commit's tree) or `.` is the whole project, and `{{defaultContext}}:img` is `img`.
-  cigen doesn't read `.dockerignore`: every file under the context counts, so editing one the build ignores still
-  reruns the job, and a given Dockerfile's own ignore file (`docker/App.Dockerfile.dockerignore`, which BuildKit reads
-  in its place) is hashed too. cigen refuses the step when it can't read the build: a context or Dockerfile that is a variable, an
+  A build's `.dockerignore` narrows its context, so a file it leaves out doesn't rerun the job. BuildKit reads the
+  Dockerfile's own ignore file (`docker/App.Dockerfile.dockerignore` beside `docker/App.Dockerfile`), else the
+  context's. The legacy builder reads only the context's. cigen counts a build as BuildKit when it's
+  `docker buildx build` or `docker/build-push-action`, or when `DOCKER_BUILDKIT=1` comes before the command or is in
+  the step's or the job's `env` with no other value of it in the job. A plain `docker build` may run on either
+  builder, so a file counts unless both readings leave it out. To narrow by the Dockerfile's own file, use
+  `docker buildx build` or set `DOCKER_BUILDKIT=1`. The ignore file and
+  the Dockerfile always count. cigen reads plain paths, `*`, `?`, a `**` that is a whole path segment, `!` exceptions,
+  `#` comment lines and blank lines. As in Docker, a pattern matches a file or any folder holding the file, and the last
+  pattern that matches decides, so `*` followed by `!app` leaves in only `app`. If the file holds anything else, the
+  whole context counts, as it does with no ignore file: a character class (`[…]`), a `\` escape, `..`, a `#` after
+  spaces, or a `!` that isn't the first character of its line. So does a build with more than
+  one context or Dockerfile. `cigen explain` names the ignore file that narrowed each context, or the line it didn't
+  read. cigen refuses the step when it can't read the build: a context or Dockerfile that is a variable, an
   expression, a glob, a URL or Git remote (`github.com/…`, `git@…`, a `#ref`), out of the project, or a context that
   isn't in the project from any directory the step may be in (one an earlier step makes), `docker buildx bake` (its
   contexts are in a file cigen doesn't read), a named context (`--build-context`, the action's `build-contexts`) that
@@ -567,11 +588,26 @@ On top of the job's `inputs`, a job's hash covers:
 
 - **Toolchain pins** in the project root: `rust-toolchain.toml`, `rust-toolchain`, `.ruby-version`, `.node-version`,
   `.nvmrc`, `.python-version`, `.go-version`, `.java-version`, `.terraform-version`, `.tool-versions`, `mise.toml`,
-  `.mise.toml`, and `package.json`'s `packageManager`. The same files in a directory a step runs in count too, and so
+  `.mise.toml`, `mise.local.toml`, `.mise.local.toml`, `mise.lock`, and `package.json`'s `packageManager`. The same
+  files in a directory a step runs in count too, and so
   do those in each directory between it and the root. That covers a step's `working-directory`,
   an action's `working_directory` input, `defaults.run.working-directory` and each directory a script's `cd` reaches.
   mise and asdf read a version file from where they run upward, so `cd mobile && mise run test` runs what
-  `mobile/mise.toml` pins. `ruby/setup-ruby` reads the one in its `working-directory`.
+  `mobile/mise.toml` pins. `ruby/setup-ruby` reads the one in its `working-directory`. Every other config mise reads
+  in those directories counts too: `.miserc.toml`, each environment's `mise.<env>.toml` (cigen
+  doesn't work out which `MISE_ENV` a step sets), and the configs under `.config/mise/`, `.config/`, `mise/` and
+  `.mise/`, `conf.d/` included. A mise monorepo task (`mise //server:install`, `mise run //server:test`) reads
+  `server`'s configs and pins, so that directory counts as if a step ran there, and so does `mise -C server` (or
+  `--cd`, from where the step runs); `//...:task`, or a `-C` directory cigen can't place, counts every mise config in
+  the project. A config that `MISE_CONFIG_FILE`, `MISE_CONFIG_DIR`, `MISE_DEFAULT_CONFIG_FILENAME`,
+  `MISE_OVERRIDE_CONFIG_FILENAMES` or `MISE_OVERRIDE_TOOL_VERSIONS_FILENAMES` names counts too, set in the job's or a
+  step's `env:` or the step's text. One cigen can't place in the project makes the job run every time. The files a mise config's
+  `[env]` loads count too: each `_.file`, each `_.source` script, and everything under each
+  `_.path` directory, placed from the config's directory or `{{config_root}}` (a `_.path` of `.` at the root counts
+  every file). A `_.file` or `_.source` cigen can't
+  place there (an absolute path, `~`, a variable or another template) makes the job run every time. A `_.path`
+  directory outside the project (`{{env.HOME}}/.cargo/bin`) is part of the machine, like the image's tools, and isn't
+  hashed.
 - **Lockfiles** in the project root: `Cargo.lock`, `Gemfile.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`,
   `bun.lock`, `bun.lockb`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `composer.lock`, `go.sum`.
 - **Every `package.json`** in the project, tracked by git. `npm run test` runs whatever the `test` script says, and
@@ -598,6 +634,16 @@ A step cigen refuses (each case below that says so) is an error in `cigen genera
 are covered by the job's inputs, or set `strict_inputs: false` to set it aside with a warning: see
 [trusting a step](#trusting-a-step). A refused step with neither never lets the job skip.
 
+- A script a step runs that git doesn't track is never hashed, so cigen refuses the step. That
+  covers a script outside the project or under `~` (`sh ../other/x.sh`, `bash ~/x.sh`), and one CI gets from a cache
+  or the image (`sh tools/local.sh` or `./tools/local.sh`, with `tools/local.sh` gitignored), whether or not your own
+  disk has it. A shell function's script is checked where the function is called. A tool under `node_modules` is
+  read when an earlier step installs packages there (`npm ci`, then `./node_modules/.bin/eslint` in the next step),
+  and the lockfile is hashed. The file a needed job uploads as an artifact reads too, when the upload names that one
+  file (`path: target/app`, then `./app` after `actions/download-artifact`), since that job's hash is in this one's.
+  So does a file under the directory an uploaded directory downloads into (`path: out/`, then `sh out/run.sh` after a
+  download to `out`), unless that's the project's root. Other files under a download's directory don't. A script you've written but not committed yet
+  counts as hashed, as long as git doesn't ignore it.
 - A script given no arguments that reaches a downloaded file from its working directory (`tools/check.sh` running
   `dl/*.sh` after `curl -o dl/x.sh …`) leaves the job skipping: only a word naming the folder or the root counts.
 - In a local composite action, any expression mentioning the temporary directory or the workspace counts as naming a
@@ -605,8 +651,6 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   often than it needs to.
 - Files that a named script reads aren't followed, apart from the Ruby and shell loads above, and neither are the
   scripts it runs.
-- Build output to a path built from a value cigen can't see (`go build -o "$OUT/x"`, `cargo build --target-dir "$X"`)
-  leaves the job skipping, though it may land somewhere else on each run (#616).
 - A program written in a step's arguments is read only to tell what it may do: the files it opens
   aren't inputs unless you declare them. A `sed` script of filter commands, an `awk` program with no `system`, pipe or
   `@`, and a `python -c`, `ruby -e` or `node -p`/`-e` that only prints literals and names, with no option after the
@@ -614,15 +658,21 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   (`"YJIT: #{RubyVM::YJIT.enabled?}"`) and come after `--disable=…` or `--disable-…` options, and
   the `$` and glob characters in such a program are its own text, not values cigen can't see
   (`awk 'NR == 1 { print $1 }'`). `sed -i` and an `awk` program with a `>` may write a file, so a command after one
-  makes cigen refuse the step. Any other (`python -c 'import os; …'`, `perl -e`, `php8.3 -r`, `sed 's/a/b/e'`,
+  makes cigen refuse the step. An `awk` program that writes a file from its own text (`print > "/usr/local/bin/x"`,
+  `printf "%s\n", $1 >> "out"`) makes the job run every time, even with `strict_inputs: false`: cigen doesn't read where it writes. Print to the program's output and redirect that in the shell
+  (`awk '{ print $1 }' list.txt > out.log`). A `>` that compares, in a pattern (`NR > 1`) or in parentheses
+  (`if ($1 > 2)`), is read as before. Any other (`python -c 'import os; …'`, `perl -e`, `php8.3 -r`, `sed 's/a/b/e'`,
   `node -p 1 -r ./tools`, `osascript -e`, `pwsh -c`) may run a script cigen never sees, so cigen refuses the step: move
   the program into a script file the step names.
 - A checksum check reads the files its checklist names, which cigen doesn't hash, so one from a file
   (`sha256sum -c vendor/SHA256SUMS`, `-c < vendor/SHA256SUMS`, `{ sha256sum -c; } < vendor/SHA256SUMS`), through a
-  wrapper, `!` or not, in any spelling (`--ch`, `cksum -a sha256 -c`), makes cigen refuse the step. Write the sums into the step for files it downloads and pipe them in, or add `trust_inputs` to the step. `rhash -c`,
-  `sha3sum -c` and a gpg check that names only the signature (`gpg --verify file.asc`, `gpg --verify-files`,
-  `gpgv file.asc`, a bare `gpg file.asc`) still leave the job skipping (#637). Naming the data file as well
-  (`gpg --verify file.asc file`, `gpgv file.asc file`) moves the hash.
+  wrapper, `!` or not, in any spelling (`--ch`, `cksum -a sha256 -c`), makes cigen refuse the step. So do `sha3sum -c`, `b3sum -c`, `xxhsum -c` and
+  any `rhash` check. Write the sums into the step for files it downloads and pipe them in, or add
+  `trust_inputs` to the step.
+- A signature check that names only the signature reads the data file it finds from the signature's name, which cigen
+  doesn't hash. cigen refuses it: `gpg --verify file.asc`, `gpg --verify-files`, `gpgv file.asc`
+  and a bare `gpg file.asc`, which may verify by default. Name the data file as well
+  (`gpg --verify file.asc file`, `gpgv file.asc file`): cigen hashes both, and the step is read.
 - A committed symbolic link named like a log (`ci.log` pointing at `Makefile`) lets a step write through it to a file
   a program reads, and cigen takes the write for a log.
 - A step that may change directory in a way cigen can't follow exactly is refused, since a script there could be any
@@ -671,7 +721,12 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   `echo NAME=value >> "$GITHUB_ENV"` (on `$BASH_ENV`, `export NAME=value` and a fixed `unset NAME...` of plain names
   too), where the value's only expansions are
   `$PWD`, `$GITHUB_WORKSPACE`, `$HOME` and `$RUNNER_TEMP`, and NAME isn't one that changes how a later script starts or
-  where it goes (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `SHELLOPTS`, `CDPATH`, `HOME` and the like). An `unset` of one
+  where it goes (`BASH_ENV`, `ENV`, `PROMPT_COMMAND`, `SHELLOPTS`, `CDPATH`, `HOME` and the like). In
+  `$GITHUB_ENV`, a value that starts with a literal `http://` or `https://` may also hold a variable trimmed to a set
+  of safe characters, as in `echo "S3=http://127.0.0.1:${port%%[!0-9]*}" >> "$GITHUB_ENV"`.
+  GitHub reads the file line by line, so a plain `$port` could hold a line break and set any variable for later steps.
+  The trim leaves only characters from its class. The class may hold only `0-9`, `A-Z`, `a-z`, `.`, `_`, `:` and a
+  final `-`. An `unset` of one
   of those, of `PATH` or of an `LD_` variable is refused too, as are `unset -f` and a name with an expansion. `PATH` may gain only
   runner directories (`$HOME`, `$RUNNER_TEMP`, `$RUNNER_TOOL_CACHE`, or an absolute path under a system or home
   directory), whether the step sets it, writes it to `$GITHUB_ENV` or `$BASH_ENV`, or adds a line to `$GITHUB_PATH`
@@ -684,7 +739,15 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   to allow them on its own (its own environment) isn't seen. cigen doesn't read a script a step runs, so it searches the
   text of each file a step names for `GITHUB_PATH`, `GITHUB_ENV` and `BASH_ENV`: one that holds any of them (a script
   that writes one, `sh tools/setup_path.sh`), or that isn't text, makes cigen refuse the step that names it if a
-  later step runs a command. Write such lines in the step instead. A file the step only reads isn't searched: one
+  later step runs a command. Write such lines in the step instead, or make each of them a line the step could write
+  itself: a script the step names, runs or sources is read when every line of it that mentions
+  one of the names is read alone as a step's own write, as in `echo "S3_DIR=$HOME/s3" >> "$GITHUB_ENV"`. Three more
+  shapes read too, in a script and in a step: a guard, `if [ -n "${GITHUB_ENV:-}" ]; then`, a check that the
+  variable is set, `: "${GITHUB_ENV:?}"`, and a brace group of such lines with one redirect,
+  `{ echo A=1; echo B=2; } >> "$GITHUB_ENV"`. The check may carry a literal message (`${GITHUB_ENV:?not on CI}`) but
+  no `$`, backtick, quote or backslash. A script that defines an alias or a function
+  named `echo`, turns off a builtin, holds a heredoc, continues such a line onto the next, uses an indirect expansion (`${!v}`), or names `RUNNER_TEMP` or `_runner_file_commands` is searched as before. So
+  is any file the script leads to. A file the step only reads isn't searched: one
   named only as an argument of `cat`, `cp`, `grep`, `head`, `tail`, `wc`, `diff` or `cmp`, in a pipeline of those
   alone (`cp .env.test .env.development`). Any other use, a comment included, searches it. The search follows every
   name a file holds, however deep, including a
@@ -699,7 +762,11 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   files hold many tasks a step doesn't run, so a file reached through them (a task file, and what it names) counts as a
   write only by its text: `$GITHUB_ENV`, `$GITHUB_PATH`, `$BASH_ENV`, `::add-path::` or `::set-env::`. A script there
   run by a computed path (`sh ${dir}x.sh`) doesn't count there. It still counts in a script the step names, and the
-  scripts the task file names literally beside it are still read. A
+  scripts the task file names literally beside it are still read. make's `$(CURDIR)` is the directory make runs in, in
+  the makefile and every makefile it includes (`sh $(CURDIR)/scripts/env.sh`). Ruby's `__dir__` in a Rakefile or a
+  `.rake` file is the file's own directory
+  (`"#{__dir__}/scripts/env.sh"`, `File.join(__dir__, "scripts", "env.sh")`, `File.expand_path("scripts/env.sh",
+__dir__)`). cigen follows the script either one names. A
   local action's steps are read in order, nested local actions included: one that writes such a line, or prints
   `::add-path::`, changes the job's later steps, and a step of the action after it makes cigen refuse the action's step. A nested script's names and task runners are looked up where the step runs it too
   (`cd sub && sh ../tools/a.sh`, where `a.sh` runs `make` or `./b.sh`, reads `sub/Makefile` and `sub/b.sh`), and so are
@@ -722,25 +789,35 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   its comment is dropped, being more often bytes that look like one, while one on a clean line (a self-extracting
   installer's shell header) counts, and literal moves count. A documentation file a script reaches (a `CHANGELOG.md` it
   reads) is read whole, prose included, like any other file: prose that names `$GITHUB_PATH` counts as a write.
-  But a Markdown file (`.md` or `.markdown`) that another file names only on comment lines (a line that starts with `#`
-  or `//`) isn't followed onward: its own text is searched, and the files it names aren't, since a doc isn't run. One
-  named on any other line, or by the step itself, is followed like any other file. In a Python, Ruby, JavaScript,
-  TypeScript or stylesheet file, a Markdown file is followed only from a line that also holds a program that may run it
+  But a data file that another file names only on comment lines (a line that starts with `#` or `//`) isn't followed
+  onward: its own text is searched, and the files it names aren't, since data isn't run. Data files are a list: prose, a patch, a table, a lock file, an image or
+  a font (`.md`, `.txt`, `.rst`, `.patch`, `.diff`, `.csv`, `.lock`, `.svg`), a project's prose file (`CHANGES`,
+  `LICENSE`, `README`, `NOTICE`), a `CODEOWNERS` file where GitHub reads one (the root, `.github/` or `docs/`), or a `.json`, `.yaml`, `.toml`, `.ini` or `.cfg` config that no tool runs commands
+  from. Configs that run commands are programs: `package.json`, `pnpm-workspace.yaml`, `.pre-commit-config.yaml`,
+  `lefthook.yml`, `pyproject.toml`, `tox.ini`, `setup.cfg`, `mise.toml`, `deno.json`, `composer.json`, nx's
+  `project.json`, `action.yml` and compose files, among others. Every other file is a program, and so is a data file
+  that starts with `#!` or that git records as executable. One named on any other line, or by the step
+  itself, is followed like any other file. In a Python, Ruby, JavaScript, TypeScript or stylesheet file, a data file is
+  followed only from a line that also holds a program that may run it
   (`sh`, `bash`, `source`, `.`, `python`, `ruby`, `node`, `eval`, `runme` and the like), so a docstring or a string that
   names `README.md` isn't followed. That holds only when the file runs nothing it reads on another line: one that holds
   `eval`, `exec`, `system`, `load`, `subprocess`, `getoutput`, `getstatusoutput`, `spawn`, `child_process`, `Open3`, a
   Ruby backquote or a pipe open (`open("|" + cmd)`) gets the comment-line rule. A file a `package.json` names only under
   a key tools read as data (`sideEffects`, `files`, `browserslist`, `repository`, the dependency maps, `overrides`,
-  `resolutions` and `pnpm.overrides`) is searched by its own text and not followed either; one it also names under any
-  other key, such as `scripts`, `main`, `bin` or a tool's settings, is followed. A package
-  manager's command reads only the scripts it runs: none for `pnpm exec`, `npx` and `dlx`, `build`
+  `resolutions` and `pnpm.overrides`) is searched by its own text and not followed either. So is a file a
+  `pnpm-workspace.yaml` names only under a data key such as `packages`, `catalog`, `overrides` or `patchedDependencies`. One also named under any other key, such as `scripts`, `main`, `bin`, `pnpmfile` or a tool's
+  settings, is followed.
+  A package manager's command reads only the scripts it runs: none for `pnpm exec`, `npx` and `dlx`, `build`
   with `prebuild` and `postbuild` for `pnpm run build`, the lifecycle scripts for `install` or `ci`, and `test`,
-  `start`, `pack`, `publish` and `version` likewise. A script those run that runs another by name (`npm run setup`,
+  `start`, `pack`, `publish` and `version` likewise. A run in every workspace member (`pnpm -r run setup`,
+  `npm run setup --workspaces`, `yarn workspaces foreach -A run setup`) reads `setup` and its hooks in each member's
+  `package.json` (#570). A script those run that runs another by name (`npm run setup`,
   `run-s a b`, `concurrently "npm:a"`) adds that one. A subcommand cigen doesn't know, a script name built from a
   variable or a pattern, a script runner such as `turbo` or `nx`, and a dependency on a project folder (`file:`,
   `link:`) read every script, as before. So does any option but the few known to leave the package alone (`--silent`,
   `--if-present`, `--frozen-lockfile`, `--prefer-offline`, `--prod`, `--ignore-scripts`, `--reporter`, `--loglevel`
-  and `--no-` ones): `-r`, `--filter`, `-C` and an abbreviation npm expands (`--pref` for `--prefix`) among them. npm
+  and `--no-` ones): `--filter`, `-C`, bun's `-r` (which preloads a module)
+  and an abbreviation npm expands (`--pref` for `--prefix`) among them. npm
   runs `server.js` for `start` without a `start` script, and `node-gyp`, which reads `binding.gyp`, for `install`
   without an `install` or `preinstall` script, so those files are followed then. The workspace's member packages are
   read with the same scripts, and `.npmrc`, `.pnpmfile.cjs`, `.yarnrc.yml` and `pnpm-workspace.yaml` are followed
@@ -753,20 +830,54 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   `.gz`) and UTF-32 text aren't searched. It
   misses a name the script builds (`"GITHUB_""PATH"`), a file named only by a variable or a glob
   (`for f in setup.d/*.sh`), a module an interpreter imports by name (python's `import helper`, `require('./helper')`,
-  `require_relative 'helper'`), a move an interpreter makes itself (python's `os.chdir`, node's `process.chdir`), a name
-  in another letter case (Windows reads `github_path`), runners it doesn't read (mise, tox, nox, `deno task`, composer,
-  `cargo make`, invoke, poe, `uv run`, gradlew, turbo, nx, lerna, ninja, meson, `cmake --build`, `cmake -S` and
-  `cmake -C`'s initial-cache script), and a runner's own ways to more files: make's `$(MAKE) -C sub` and an `include` by
-  a glob, a `Rakefile`'s own `Dir[...]`, and just's `mod`. A variable that makes a program run another one or load files
+  `require_relative 'helper'`), a move an interpreter makes itself (python's `os.chdir`, node's `process.chdir`), and
+  runners it doesn't read (mise, tox, nox, `deno task`, composer, `cargo make`, invoke, poe, `uv run`, gradlew, ninja,
+  meson, `cmake --build`, `cmake -S` and `cmake -C`'s initial-cache script). Where a file reaches more files by a
+  route cigen can't name, the step counts as one that writes, so the job's later steps always run (#570). Those
+  routes are make's `include` by a pattern or a variable, a `Rakefile`'s own `Dir[...]`, just's `mod`, and any
+  `turbo`, `nx` or `lerna` followed by another word. make's `$(MAKE) -C sub` leads to `sub`'s makefile.
+  A script line that names the script's own path (`$0`, `${0%/*}`, `BASH_SOURCE`) is one too, unless the line only
+  prints a message (`echo "usage: $0 <dir>"`). So is a script that sources a file by a path holding a variable or a
+  command (`. "${D}/env"`, ``. "`pwd`/env"``, though `$HOME/` is outside the project).
+  So is a makefile variable whose value make takes from a command or a file (`TOOL := $(shell cat .tool)`,
+  `$(file <.tool)`, `TOOL != cat .tool`) when a recipe may run it. A recipe may run the value
+  when any line but a comment, a conditional or a plain `echo` uses it. A command run with the value counts
+  anywhere, even in a conditional (`ifeq ($(shell sh tools/$(TOOL)),y)`) or an assignment no recipe uses. So does a
+  computed name (`$($(N))`). An exported value counts, and so does any such value in a makefile that includes another
+  or is a `.mk` file.
+  A shell line that runs content cigen can't see counts too, in a shell script, a makefile, a
+  justfile or a `package.json` script. That's a pipe into a shell or an interpreter (`| sh`, `| python3`,
+  `| source /dev/stdin`, `xargs sh`), or an interpreter reading computed stdin (`sh <<< "$(cat x)"`,
+  `bash < <(cat x)`, a here-document that expands something). An `eval` of anything but literal text counts, and so
+  does a command substitution or a variable where a command or a script goes (`sh "$(find tools -name 'w*')"`,
+  `sh "$f"`, `$TOOL`), though a variable counts only where a computed path does, never in a task runner's files.
+  Lines joined by a backslash at the end are read as one line, as the shell reads them, so
+  `pytest \` followed by `$(find tests -name migrations) \` passes the substitution as an argument. A comment's
+  backslash and an even run of backslashes join nothing.
+  `"$@"`, `"$0"` and a directory under the home directory or the runner's own directories don't. An interpreter
+  given its program as an option (`python3 -c`, `ruby -e`) reads stdin as data. In Ruby,
+  Python, JavaScript and Perl files, a pipe into a shell or a computed script for one counts the same way.
+  `GITHUB_ENV`, `GITHUB_PATH` and `BASH_ENV` match in any letter case (Windows reads `github_path`). A file name in
+  another case leads to every project file with that name in any case, since macOS and Windows runners ignore case. A
+  job that runs only on GitHub-hosted Linux runners (`ubuntu-latest`, `ubuntu-24.04-arm`, a container on one) or on
+  CircleCI's cloud Linux executors (Docker, CircleCI's `ubuntu-*` machine images) doesn't follow such a name: its workspace is case-sensitive. A self-hosted runner still follows it, whatever its labels or
+  `runner_platform` say, since its workspace may ignore case (ext4's casefold, a directory mounted from a Mac). A variable
+  that makes a program run another one or load files
   (`RUSTC_WRAPPER`, `RUSTC`, `CC`, `CC_<target>`, `TARGET_CC`, `CARGO_TARGET_<triple>_RUNNER` or `_LINKER`,
   `RUSTUP_TOOLCHAIN`, `GOCACHEPROG`, `GIT_SSH`; directories and files such as `CARGO_HOME`, `RUSTUP_HOME`, `GOROOT`,
   `GOENV`, `GOWORK` (but a value the `go` module resolved in an `env:`), `MAKEFILES`, `LD_PRELOAD`, `PYTHONPATH` and
-  apt's `APT_CONFIG`; flags such as `RUSTFLAGS`, `CFLAGS`, `GOFLAGS=-toolexec=…`, `NODE_OPTIONS` and `MAKEFLAGS`; and
-  `GIT_CONFIG_*`) may name only a program by name or a path outside the checkout, wherever it's set (in the step, in
+  apt's `APT_CONFIG`; where a language loads code from, such as `CLASSPATH`, `JAVA_HOME`, `GEM_PATH`, `GEM_HOME`,
+  `PHPRC`, `LUA_PATH`, `R_LIBS`, `ERL_LIBS`, `DOTNET_STARTUP_HOOKS` and `PKG_CONFIG_PATH`; flags
+  such as `RUSTFLAGS`, `CFLAGS`, `GOFLAGS=-toolexec=…`, `NODE_OPTIONS` and `MAKEFLAGS`; a JVM's or BEAM's options
+  (`JAVA_OPTS`, `JAVA_TOOL_OPTIONS`, `MAVEN_OPTS`, `GRADLE_OPTS`, `ERL_AFLAGS`), where each separate word must be a
+  flag or a path outside the checkout, so `-cp lib` and `-pa lib` aren't read; and
+  `GIT_CONFIG_*`, `LUA_INIT` and `PERL5DB`) may name only a program by name or a path outside the checkout, wherever it's set (in the step, in
   `$GITHUB_ENV`, in `env:`): `RUSTC_WRAPPER=sccache` is read, `RUSTC_WRAPPER=$W/check.sh`, `CARGO_HOME=ch` and
   `RUSTFLAGS=@args` aren't. Any other variable a program can read (in `env:`, `$GITHUB_ENV`, `export`, `env`, or set for
   one command) may not name a script, module or library that may be in the checkout (`SCRIPT=tools/check.sh`,
-  `X=$W/x.js`); a directory there (`BUNDLE_PATH=$PWD/vendor/bundle`) is fine. A step that sets `$GITHUB_WORKSPACE`,
+  `X=$W/x.js`); a directory there (`BUNDLE_PATH=$PWD/vendor/bundle`) is fine. A file whose extension is a value cigen
+  can't see (`SCRIPT=tools/a.${{ vars.EXT }}`, `deploy.$EXT`) counts as one. A version
+  (`1.0.${{ github.run_number }}`) or a directory (`dist/${{ matrix.os }}`) doesn't. A step that sets `$GITHUB_WORKSPACE`,
   `$RUNNER_TEMP` or GitHub's output files is refused. Writes are an allow-list too: a write may be to `$GITHUB_OUTPUT`
   and its kin (quoted or not), a device (`/dev/null`, `/dev/stdout`, `/dev/stderr`, `/dev/tty`, `/dev/fd/N`), or a log
   or report in the project (`.log`, `.out`, `.txt`, `.csv`, `.tsv`, `.html`, `.md`, `.sarif`, `.lcov`), outside `.git`,
@@ -808,6 +919,11 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   client command (a backslash, a line starting with `.`) and none of the words that run a program, write a file or
   read another file of commands (`COPY`, `PROGRAM`, `system`, `pager`, `tee`, `source`, `OUTFILE`, `edit`,
   `writefile`); any other (`psql -f`, `psql -o`, `sqlite3 -init`, `sqlite3 db '.sh …'`) makes cigen refuse the step.
+  A `$NAME` or `${NAME}` in double quotes in the client's words is read with the value an `env:` gives it, so `psql -c "CREATE ROLE $PGUSER LOGIN;"` with `PGUSER: app` in the job's `env:` is read, and the SQL it
+  checks is the SQL that runs. The value must be plain text, from the most specific `env:` (the step's over the job's,
+  the job's over the workflow's), on a GitHub-only config, in a job whose `container:` sets no `env:`. No earlier step may be an action or name `$GITHUB_ENV` or
+  `$BASH_ENV`, which may set variables for later steps. Anywhere but a database client's words, such a variable is
+  still a value cigen can't see.
   tar's, rsync's, ssh's, scp's and sftp's options are read from a list too: `tar --to-command`, `--checkpoint-action`,
   `-I`, `rsync -e` with anything but `ssh`, `--rsync-path`, an `ssh -o` setting outside a short list
   (`StrictHostKeyChecking`, `BatchMode`, `Port` and a few more; `ProxyCommand` isn't), ssh's options after the host too,
@@ -832,8 +948,16 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   Makefile that installs hooks (`sh tools/setup.sh`, `make setup`) isn't seen, as cigen doesn't read the commands in it
   (#529), nor is a third-party action that commits after an install (`git-auto-commit-action`), nor a tool that runs git
   itself (`semantic-release`, `standard-version`, `git-cz`, `gh repo sync`, `cargo release`), nor `cargo-husky`, which
-  installs hooks from a build script during `cargo test`: list the hook files in the job's `inputs` there. `npm version`
-  and `yarn version` commit with hooks, so they count as git commands. git takes a long option abbreviated, so
+  installs hooks from a build script during `cargo test`: list the hook files in the job's `inputs` there. A step that
+  runs the hooks itself (`pre-commit run`, `prek run`, `lefthook run`, however it's started) hashes the runner's config,
+  a `--config` file it names, and the project scripts its hooks run: a pre-commit `repo: local`
+  hook's `entry`, lefthook's `run` commands and its `.lefthook/` directory. The files lefthook's `extends:` names count
+  too. A lefthook `remotes:` entry fetches another repository's config, so the job always runs unless every remote's
+  `ref` is a full commit SHA. A remote pre-commit hook is pinned by the `rev` in its config. `npm version`
+  and `yarn version` commit with hooks, so they count as git commands. With npm, pnpm and bun, so does any word starting
+  `vers` or `veri`, since npm takes abbreviations. The exception is a command that runs a script (`npm run verify`) or
+  only looks a package up (`npm view react version`), with only options cigen knows before it.
+  yarn takes no abbreviation, so only `version` itself counts there, and `yarn verify` runs a script. git takes a long option abbreviated, so
   `--templ=` counts as `--template`, `ls-remote --exec` as `--upload-pack`, and each `git config` option is read against
   git's own list with the value it takes (`--comm get` is `--comment get`): one not on it is refused. A
   write while a command sent to the background may still run is refused (add `wait` first) unless it's to a log or
@@ -870,8 +994,10 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   parent (`$RUNNER_WORKSPACE/x`, `${{ runner.workspace }}/x` or `$(dirname "$GITHUB_WORKSPACE")/x`), `$(realpath ..)`
   at the root, and a download into the step's directory after a `cd` above the root (`cd .. && curl -o x URL`). So
   does a download into the step's directory, with `-o`, `>` or `tee`, after a `cd` to the home directory (`cd ~`,
-  `cd $HOME` or a bare `cd`) or to an absolute path that isn't a temporary directory (`cd /etc`), or in a
+  `cd $HOME` or a bare `cd`) or to an absolute path that isn't a temporary directory (`cd /etc`, `cd /tmp/../etc`), or in a
   `working-directory` or `defaults.run.working-directory` outside the project (`..`, `${{ runner.workspace }}`). A
+  `cd` to a variable cigen can't see (`cd "$RUNNER_TOOL_CACHE"`) counts as leaving the project, and so does a later
+  `cd` out of a temporary directory (`cd /tmp && cd .. && curl -o x URL`). A
   package runner that fetches a package at whatever version the registry has makes the job always run too: `pnpm dlx`, `pnpx`, `yarn dlx`, `uvx`, `uv tool run` and `pipx run` of a package without
   an exact version (`create-vite@5.5.2`, `ruff==0.6.9` and `ruff@0.6.9` are exact; `@latest`, `^1` and a bare name
   aren't), a `uv run --with` of one, and `npx`, `npm exec`, `npm x`, `bunx` and `bun x` of one that
@@ -923,9 +1049,22 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   `build/models`, and `ln -sr` reads its text from where it runs. A link the job makes is a link for the rest of the
   job: a path through it (`ln -s ../.. a/up && echo x >> a/up/../../.bashrc`, in that step or a later one) makes
   cigen refuse the step, since the system follows the link where cigen can't. So does a path through a copy, move or hard link
-  of a link (`cp -P`, `cp -a`, `mv`, `rsync -a`, `ln`), the checkout's or the job's, or through a copy of a folder that
-  holds one. A source under a link or a submodule, or one holding a submodule, counts as holding
-  links. Links are matched in any case, as a macOS or Windows disk reads them.
+  of a link (`cp -P`, `cp -a`, `mv`, `git mv`, `rsync -a`, macOS's `ditto`, `ln`), the checkout's or the job's, or
+  through a copy of a folder that holds one. An archive may hold links cigen can't see, so a path under where one is
+  extracted counts too: `tar x -C x` and `unzip -d x` make `x/…` count. So does any other
+  write that may make a link, such as a patch, `git clone` (under its folder), or `git checkout` or `git pull` of
+  another tree. One whose folder cigen can't tell, one into the project's root, and one by a program cigen doesn't
+  know makes every later path with a folder in it count, in the job's later steps. Writes known to make no link don't
+  count: a download, a compressor, `sed -i`, and git commands that write only HEAD's own files (`git restore`,
+  `git checkout -- path`, `git submodule update`). A needed job's artifact is the exception too, since the needed
+  job's hash covers its files. A path given as an option's value (`--output=x/up/q.log`, `-ox/up/q.log`) counts as
+  one given alone. A step under `trust_inputs` that cigen can't read may still copy or make a link: one that runs `ln` or `cp -s`, or `cp`, `mv`, `rsync` or `ditto` while the checkout holds a link or the job
+  made one,
+  makes a later path under the literal folder its destination starts with count (`plugins/` for
+  `ln -s "$dir" "plugins/$name/gems"`). A destination with no literal folder, or a step that changes directory,
+  makes every later path with a folder in it count. `cp -s` makes a link as `ln -s` does, in any step, and a later
+  write to a link the job made (`ln -s /etc/hosts h`, then `echo x > h`) counts as one through it. A source under a link or a submodule, or one holding a submodule,
+  counts as holding links. Links are matched in any case, as a macOS or Windows disk reads them.
   The exceptions are anything but a dotfile in or under `/tmp` or `$RUNNER_TEMP` (`/tmp/junit.xml`,
   `cp coverage.xml /tmp/artifacts/`, `tar -C /tmp -x`) and a log or
   report (the extensions above) directly in the home directory (`~/test.log`). On CircleCI, a `persist_to_workspace`
@@ -938,12 +1077,37 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   `pytest --junitxml=/tmp/artifacts/junit.xml` makes cigen refuse the step, so write reports to a directory of their
   own. A path through a symbolic link in the checkout that leads out of it makes cigen refuse the step, and so does an
   extraction that retains its members' absolute or `..` paths (`tar -P`, `--absolute-names`, `unzip -:`), wherever it
-  points. Only an option that names a directory counts as where a copy or extraction writes (`-C./build`,
+  points. So does any extraction by a program whose manual doesn't say it strips both: `cpio -i` (even with
+  `--no-absolute-filenames`), `jar x`, `python3 -m tarfile -e`, `pax -r`, `dpkg -x` and `dpkg-deb -x`, `ar xP`,
+  `unrar x`, `unar`, `ditto -x`, `unsquashfs`, `cabextract`, `bsdunzip`, `lha x` and `arj x`.
+  Their other commands (`cpio -o`, `jar tf`, `ar x`, `lsar`) and `python3 -m zipfile -e`, which strips both, still read.
+  Only an option that names a directory counts as where a copy or extraction writes (`-C./build`,
   `--target-directory=/tmp/d`), so `rsync --exclude=/node_modules` and `cp --suffix=/x` don't.
   Running a script from a temporary directory as the command or by a shell or interpreter (`sh /tmp/d/x.sh`,
-  `python3 $RUNNER_TEMP/x.py`) makes cigen refuse the step in any step. After an `actions/cache` or
+  `python3 $RUNNER_TEMP/x.py`) makes cigen refuse the step in any step. The one exception is a script under a directory
+  of its own in `/tmp` (`path: /tmp/dist`, never `/tmp` itself) that `actions/download-artifact` filled with an artifact
+  a job in `needs` uploads, named literally, on a job whose every run is on a GitHub-hosted runner (`ubuntu-*`,
+  `windows-*`, `macos-*`, no container): that job's hash is in this one's, so cigen reads `sh /tmp/dist/run.sh`. A
+  self-hosted or larger runner, a runner group or an expression may be a machine where an earlier job left files in
+  `/tmp`, so there the script is refused. Any
+  other action after the download, another download into the same directory, a write there or a path with `..` in it
+  makes it refused again. After an `actions/cache` or
   `actions/download-artifact` step restores into a temporary directory (`path: /tmp/d`), so does any later word naming
-  a path under it, however it runs (`nohup /tmp/d/x`); a restore elsewhere (`~/.cache/d`) isn't checked. Run scripts
+  a path under it, however it runs (`nohup /tmp/d/x`). A restore anywhere else outside the project counts the same way
+  (`~/.cache/d`, `/opt/d`, and `/home/runner/.cache/d` for `~/.cache/d`), each line of a `path:` list and a glob from
+  the folder before its first wildcard. A step cigen doesn't model may write anywhere outside
+  the project: an action other than `actions/checkout`, `actions/setup-*`, `actions/upload-artifact`,
+  `actions/cache` with its save and restore, `actions/download-artifact` and the setup actions cigen's modules use, a
+  local action that isn't composite, or a restore whose `path:` holds a variable, an expression or a glob from the
+  root. On CircleCI it's `restore_cache` and an orb's command. After one, a command that names a path outside the
+  project makes the job always run, by its program or any word it's given (`sudo /opt/d/x`, `tsx /opt/d/x.ts`,
+  `node -r /opt/d/hook.js app.js`, `make -f ~/d/Makefile`). A few utilities that never run their operands are exempt
+  (`mkdir`, `cp`, `cat`, `ls` and the like). Programs on `PATH` and in `/usr/bin` or `/bin` still skip, and so do
+  scripts in the project. A `path:`
+  relative to the workspace counts when it leads into the runner's temporary directory (`../../_temp/d`,
+  `${{ github.workspace }}/../../_temp/d`). After a restore into a temporary directory, a word whose `..` climbs above
+  its step's directory (`../../_temp/d/x`), or above a variable (`$PWD/../x`), makes cigen refuse the step too, since
+  cigen can't tell where it leads. Run scripts
   from the project. A later word naming a folder under a temporary directory that a download or copy filled, or a path
   under it, makes the job always run too: after `curl -o "$RUNNER_TEMP/dl/x.sh" …`, a script may run what's in the
   folder `tools/check.sh "$RUNNER_TEMP/dl"` names. So does the temporary directory itself
@@ -968,7 +1132,9 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   of a project file, or a command's output written to a file, holds what the hash already covers, so `npx eslint .`
   after `cp .env.example .env` or `cargo test > test.log` still skips. The runner's
   own paths name the roots too (`/home/runner/work/_temp`, `/Users/runner/work/_temp`,
-  `/home/runner/work/<repo>/<repo>`). In a local composite action, any expression that mentions the temporary
+  `/home/runner/work/<repo>/<repo>`). After a cache or an artifact restored into the temporary directory, a read of it
+  in any hosted runner's spelling makes the job run every time: `/home/runner/work/_temp`, `/Users/runner/work/_temp`,
+  a container job's `/__w/_temp` and Windows' `D:\a\_temp` on any drive. In a local composite action, any expression that mentions the temporary
   directory or the workspace (`${{ format('{0}/dl', runner.temp) }}`, `${{ runner['temp'] }}`) counts as naming
   either, and so does a `with:` value that names a written folder or file, since its `run:` may use it through
   `inputs`.
@@ -994,7 +1160,7 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   `uv run pytest`. A `${{ matrix.* }}` there is read only when every value the matrix gives it is a plain word.
   `compgen -G 'tmp/*.json'`, with the glob quoted and inside the project, runs nothing, and the glob becomes an input,
   inside a command substitution too (`[ -n "$(compgen -G 'tools/skip*')" ]`): adding or removing a tracked file it
-  matches reruns the job, and `explain` lists it as "listed by a step's `compgen -G`". Any other compgen (`-C`, `-F`,
+  matches reruns the job, and `explain` lists it as "listed by `compgen -G`" with the step that lists it. Any other compgen (`-C`, `-F`,
   `-W`, `-V`, a glob from a variable) makes cigen refuse the step.
   Anything outside the allow-list makes cigen refuse the step: a here-doc or a
   here-string (their text isn't read), a carriage return or any whitespace but spaces, tabs and newlines, an arithmetic
@@ -1002,13 +1168,23 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   holding one, wherever it stands, a template whose value cigen doesn't know (on CircleCI it's pasted in as text, so
   even `echo << pipeline.parameters.x >>` could hold `; cd tools`), an expression in single quotes (GitHub puts it in
   before the shell runs, quotes or not), `~+`, `~-` or `~name`, a move in a pipeline, a command word that expands
-  (`$GO tools`, `${{ matrix.cmd }}`, a glob), any other expression, a backslash escape outside quotes, any other write
+  (`$GO tools`, `${{ matrix.cmd }}`, a glob) or a quoted one without a `/` (`"cd"`), any other expression, a backslash escape outside quotes, any other write
   to either file, and the commands that change how later ones run or run other code (`eval`, `source`, `.`, `alias`,
-  `trap`, `shopt`, `mapfile`, `readarray`, `exec`, `command`, `builtin`, `kill`, `let`, `fc`, `history`, `enable`). On
+  `trap`, `shopt`, `mapfile`, `readarray`, `exec`, `command`, `builtin`, `kill`, `let`, `fc`, `history`, `enable`). A
+  quoted path as the program (`"./tools/x.sh"`, `"${{ github.action_path }}/x.sh"`) is read as the same path unquoted. On
   top of the grammar, a raw-text check for anything that could change directory (`cd` split by quotes, `$'…'`,
   `/dev/stdin`, `env -C`, `make -C`, `git -C`, `pnpm -C`, `docker run -w`) can only refuse a step the grammar would
   place, never place one it refuses. A PowerShell or cmd script is placed only when it is one plain command with literal
-  words, and single quotes holding `$`, `\` or a backtick, or a backslash in double quotes, are refused there. A
+  words, and single quotes holding `$`, `\` or a backtick, or a backslash in double quotes, are refused there.
+  `actions/github-script`'s `script` is JavaScript, so it isn't read as shell. Every name a
+  script uses, other than a member (`a.b`) or a key (`{ body: 'hi' }`), must be a keyword, a name the script declares,
+  or one of `github`, `context`, `core`, `JSON`, `Math`, `String`, `Number`, `Boolean`, `Array`, `Date`, `console`,
+  `Promise`, `Set`, `Map`, `parseInt`, `parseFloat`, `encodeURIComponent`, `decodeURIComponent` and `isNaN`.
+  `Object`, `Reflect`, `Proxy`, `Symbol`, `this`, `globalThis` and `fetch` are refused on purpose, and so is a script
+  that declares one of Node's globals. A computed member or key must be a digit (`commits[0]`; `payload['head']`,
+  `names[i]` and `{ [key]: 1 }` are refused). As a second guard, a script is refused when it holds text such as
+  `require`, `import`, `process`, `constructor`, `__`, `fs`, `exec`, `exportVariable` or `addPath` anywhere, comments
+  and strings included. An expression outside a string literal is refused too, since its value may add code. A
   `shell:` other than bash or sh with their usual options, or pwsh, powershell or cmd alone, makes cigen refuse the
   step, and so do `BASH_ENV`, `ENV`, `CDPATH`, `HOME`, `OLDPWD` or `PWD` set in an `env:` block or in a script. So does
   a directory cigen can't place: a variable or an expression (`${{ inputs.dir }}`, `cd "$APP_DIR"`,
@@ -1021,7 +1197,8 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   isn't such an expression where cigen knows each value: each instance of a [`matrix:` job](/docs/jobs/#matrix) is read
   with its own values, as it runs (from 0.3.0), so `cd ${{ matrix.dir }}` is followed into each instance's directory,
   `cargo +${{ matrix.toolchain }} test` is a literal argument, and only an instance whose own directory can't be placed
-  is refused; a GitHub `strategy.matrix` is read once per value when every value is a plain word. An expression that
+  is refused; a GitHub `strategy.matrix` is read once per value when every value is a plain word or empty. A key that
+  only `include:` entries set is read with each entry's value, and empty where a combination may not set it. An expression that
   picks between string literals, `${{ matrix.project == 'webkit' && '--workers=1' || '' }}` (or a chain,
   `a && 'x' || b && 'y' || 'z'`), is read once with each literal when each is a plain word or empty: GitHub puts the
   expression's value in before the shell runs, so its `&&` and `||` never reach the shell, and
@@ -1047,12 +1224,16 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   or not on its own). A few programs whose arguments never name a script take one too, quoted and only as the value of a
   harmless option, written `--opt "$X"` or `--opt="$X"`: `cargo build`, `test`, `check`, `clippy`, `fmt` and `doc` with
   `--target`, `--features`, `-F`, `-p`, `--package`, `-j`, `--jobs`, `--bin`, `--test`, `--example`, `--bench`,
-  `--profile`, `--target-dir`, `--message-format` or `--color` (`cargo build --target "$TARGET"`), `go test` and
-  `go build` with `-run`, `-skip`, `-tags`, `-o`, `-count`, `-timeout` or `-bench` (or the same with two dashes), `curl`
+  `--profile`, `--message-format` or `--color` (`cargo build --target "$TARGET"`), `go test` and
+  `go build` with `-run`, `-skip`, `-tags`, `-count`, `-timeout` or `-bench` (or the same with two dashes), `curl`
   with `-H` or `-o`, and `docker login -u` with `--password-stdin`; `rustup target add`, `rustup component add`,
   `git ls-files` and `docker push` (or `docker image push`) take a quoted argument too, so `docker push "$IMAGE"` is
   read. Any other docker command is refused with such a value: `docker tag "$IMAGE" app:test`
-  would give an image cigen can't see a name a later `docker run` or `FROM` reads. An unquoted value splits into
+  would give an image cigen can't see a name a later `docker run` or `FROM` reads. Build output or a download to a
+  path built from a value counts too, since it may land somewhere else on each run:
+  `go build -o "$OUT/x"`, `cargo build --target-dir "$X"` and `curl -o "$X"` make the job always run. A literal path
+  under `$RUNNER_TEMP` is the same place on each run, so `go build -o "$RUNNER_TEMP/x"`,
+  `cargo build --target-dir "$RUNNER_TEMP/target"` and `curl -o "$RUNNER_TEMP/x"` are read. An unquoted value splits into
   words, any of which may be an option, so
   `cargo build --target $TARGET` is refused, as are a value standing as an option (`F=--config; cargo build $F …`) or a
   positional argument, `cargo run`, `go run`, and options such as `--manifest-path`, `--config`, `-exec`, `-toolexec`
@@ -1300,7 +1481,8 @@ A job with a `toolchains` list hashes the root lockfiles and pins of:
   root `package.json` scripts it runs. This is a plain text match, so a word in a comment counts too: it can only add a
   toolchain, never drop one, and it doesn't make up for a short list.
 
-`.tool-versions`, `mise.toml` and `.mise.toml` can pin any tool, so a job without the list hashes all of each. A job
+`.tool-versions` and the mise files (`mise.toml`, `.mise.toml`, their `.local` forms and `mise.lock`) can pin any
+tool, so a job without the list hashes all of each. A job
 with it leaves out the pins of other families' toolchains: a Rust job no longer reruns when
 `mise.toml` pins a newer Node, whether it's spelled `node`, `nodejs`, `asdf:mise-plugins/asdf-nodejs` or
 `aqua:nodejs/node`, unless its steps run a Node command. Every other pin still counts, since cigen can't tell what runs
@@ -1413,6 +1595,17 @@ workflows:
           - run: bin/rspec
 ```
 
+A step cigen could clear only by reading prose as prose needs trust too. In a Python, Ruby, JavaScript or TypeScript
+file, a line that names a runner counts as running it, and only a line that starts with `#` or `//` is a comment. So
+`make` in a docstring or a `/* */` comment leads the search for `$GITHUB_ENV` writes to the `Makefile`, and if the
+`Makefile` leads to one, cigen refuses the step. When the script never runs `make`, say so and list what it reads:
+
+```yaml
+# fragment
+- run: python3 tools/bootstrap.py
+  trust_inputs: bootstrap.py names make only in its docstring; it reads only files under tools/
+```
+
 **A step that fetches code or data at its latest version has no honest reason.** A `git clone` of another repository,
 a rake task that pulls plugins, a `curl` of a "latest" release: nothing in the job's inputs can cover a change on the
 other end, and cigen can't see inside a rake task to refuse it. Such a job should set
@@ -1427,6 +1620,52 @@ What holds for a trusted step:
   directory (`cp -r tools /opt/tools`, `.`) hashes every file under it. `.` is where the step runs: under its own
   `working-directory`, `pip install -e .` hashes that directory, not the project. A step that may change directory
   (`cd`, `pushd`, `popd`, `eval`, `source` or `.` anywhere in it) hashes `.` from every directory it may be in.
+- A step that sources a script (`source env.sh`, `. ./env.sh`) or runs `eval` hashes every file in the project. cigen
+  doesn't read that text. It may `cd` elsewhere, export a variable a later command reads, or define a function that
+  replaces a command (`docker() { ...; }`), so the step's own words no longer say what it reads. Only a `.` in
+  command position sources a script: a `.` given to another command (`docker build -t "app:${TAG}" .`) is an
+  argument.
+- A step that sources only scripts cigen reads in full reads as if it didn't source them, and each
+  script is an input of the job. A file of version pins is the usual case:
+
+  ```sh
+  # scripts/versions.sh
+  export NODE_VERSION=22.11.0
+  export APP_RELEASE="2026.12"
+  ```
+
+  cigen reads a script only when every line is blank, a comment, or `export NAME=value` with one assignment. The value
+  must be a plain word or a quoted string with no `$`, backtick, `\`, `/`, `~` or glob. It can't start with `-`, be `.` or `..`,
+  or name a file or folder in the project. The name can't be one that changes what a command runs or reads: `PATH`, the
+  shell's own variables (`CDPATH`, `HOME`, `BASH_ENV`, `IFS`), a variable that names a program (`RUSTC_WRAPPER`), or
+  one starting with `LD_`, `DOCKER_`, `BUILDKIT`, `COMPOSE_`, `GIT_` or `BASH`.
+
+  The step must also source each script in a set form. Each `source PATH` or `. PATH` stands alone on its own line,
+  before any command but `set` with options. PATH is a project path with a `/` in it, a file the commit holds rather
+  than a link. The step has no `eval`, and no earlier step may have written the script: an
+  action, a module's step, or a write cigen can't name or of that file's name. Any other way of sourcing a script
+  hashes every file as above. This holds for a step cigen reads in full too: one that does nothing else cigen refuses
+  needs no `trust_inputs`.
+
+- A script sourced in that form that holds more than literal exports is read where its `source` line stands, as if the
+  step had its text there. cigen reads it the same way it reads the step itself: a `cd` in it
+  moves the commands after it, a script it runs by path is hashed, and anything cigen refuses in a step is refused
+  there. The script is an input too. This needs the step to start in one directory, and the script to hold no
+  `return` (which would stop it partway), no `source` or `.` of its own, and no `eval`. The script must also be
+  complete on its own. A last line ending in `\`, an open quote, a here-doc, or an `if`, loop, `case`, `{` or `(` it
+  doesn't close is refused: bash stops at the end of a sourced file, but text read in place would run on into the
+  step. It holds only in a step cigen
+  reads in full. A trusted or set-aside step that sources such a script hashes every file, as above.
+
+- On CircleCI, a step whose first command is `source $BASH_ENV` (or `source "$BASH_ENV"`, `. $BASH_ENV`,
+  `. "$BASH_ENV"`), alone on its line, reads as if that line weren't there. Bash reads
+  `$BASH_ENV` before the step's first command, so sourcing it again there changes nothing. This holds only in a step
+  that runs bash (no `shell:`, or one naming bash), in a job whose `circleci:` sets no `shell` or `executor`. Anywhere
+  later in the step, the line is read as sourcing a script, since an earlier line may have written to the file. It's
+  read that way too after a trusted step, or a step in a job with `strict_inputs: false`, that mentions `$BASH_ENV`:
+  such a step may have written a line (`cd sub`) that does something when the file is sourced again.
+- [`cigen explain`](/docs/cli/#cigen-explain) gives each of these patterns its reason and names the step that added it,
+  as in ``tools/** (a directory named by a step cigen didn't read: step 0 `Copy`; 3 files)``.
 - cigen still follows what it can read of the step, before the command it refuses and after it: files it writes by
   name (`curl -o tools/dl.sh …`) and symbolic links it makes (`ln -s tools lnk`) are carried to later steps as from
   any step, so a later step that runs a downloaded script or a path through the link is refused on its own, and the
@@ -1499,9 +1738,10 @@ then the project's), and the default is `true`.
 Setting aside is for text cigen can't read. A step cigen reads and knows runs a file it never saw makes the job run
 every time even then, and `cigen validate` (`job_never_skips`) and `cigen explain` name the file: one an earlier step
 or the same one wrote (`curl -o tools/dl.sh …`, then `sh tools/dl.sh`, or `apt-get -c` on a settings file it wrote), a
+build file the job wrote that a build tool reads without being told, as in `shuf a -o Makefile; make`, a
 path through a symbolic link the job made (`sh lnk/run.sh`), a script in a temporary directory (`sh /tmp/a.sh`), what
 a pipe hands a shell (`curl … | sh`), and a local action whose steps run a file an earlier step wrote. Commit the
-script and run it from the project, or trust the step if what it runs is covered by the job's inputs.
+script or build file and run it from the project, or trust the step if what it runs is covered by the job's inputs.
 So does a download to, or an in-place edit of, a file outside the project (`curl -o ~/.npmrc URL`,
 `sed -i … /etc/…`): what it leaves can differ between runs with the same hash.
 

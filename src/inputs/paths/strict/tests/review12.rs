@@ -142,7 +142,6 @@ fn programs_whose_arguments_never_name_a_script_take_a_value() {
         "rustup target add \"$TARGET\"",
         "rustup component add \"$C\"",
         "go test ./... -run \"$PATTERN\"",
-        "go build -o \"$OUT\" ./cmd/x",
         "curl -fsSL -H \"Authorization: Bearer $TOKEN\" https://example.com/x -o x",
         "curl -o \"$RUNNER_TEMP/x\" https://example.com/x",
         "echo \"$TOKEN\" | docker login ghcr.io -u \"$USER\" --password-stdin",
@@ -174,7 +173,9 @@ fn programs_whose_arguments_never_name_a_script_take_a_value() {
         "curl \"$URL\"",
         "docker login -p \"$P\" ghcr.io",
         "echo x | docker login -p \"$P\" --password-stdin ghcr.io",
-        "docker run \"$IMAGE\"",
+        // `docker run "$IMAGE"`: its image is read by the docker walk, which refuses one it can't
+        // see (#933, `tests/docker_run_after_build.rs`).
+        "docker run \"$CONTEXT\" \"$IMAGE\"",
         "docker build \"$CONTEXT\"",
         "docker build -f \"$DOCKERFILE\" .",
         "docker build --build-context base=\"$D\" .",

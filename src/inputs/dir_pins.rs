@@ -20,6 +20,22 @@ pub(super) fn add(
     narrowing: &Narrowing,
     files: &mut BTreeSet<String>,
 ) -> Result<()> {
+    for dir in ancestors(dirs) {
+        for pin in TOOLCHAIN_PINS {
+            if !families::SHARED_PINS.contains(pin) && !narrowing.hashes(pin) {
+                continue;
+            }
+            let path = format!("{dir}/{pin}");
+            if crate::tree::is_file(project_root, Path::new(&path))? {
+                files.insert(path);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Each of `dirs` and every directory between it and the root, the root left out.
+pub(super) fn ancestors(dirs: &BTreeSet<String>) -> BTreeSet<String> {
     let mut each = BTreeSet::new();
     for dir in dirs {
         let mut at = String::new();
@@ -34,16 +50,5 @@ pub(super) fn add(
             each.insert(at.clone());
         }
     }
-    for dir in each {
-        for pin in TOOLCHAIN_PINS {
-            if !families::SHARED_PINS.contains(pin) && !narrowing.hashes(pin) {
-                continue;
-            }
-            let path = format!("{dir}/{pin}");
-            if crate::tree::is_file(project_root, Path::new(&path))? {
-                files.insert(path);
-            }
-        }
-    }
-    Ok(())
+    each
 }

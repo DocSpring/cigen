@@ -198,7 +198,7 @@ fn circleci_ignores_runs_on_with_a_warning() {
 }
 
 /// A `runs_on` that is an expression works as a job's own expression `runs-on`: a job that takes
-/// it and states its platform is planned, its hash covers what the expression resolves to, so a
+/// it and states its platform with an architecture is planned, its hash covers what the expression resolves to, so a
 /// new value for the variable reruns it, and a stated platform beside a literal `runs_on` is
 /// refused (cigen can already tell it).
 #[test]
@@ -207,7 +207,7 @@ fn an_expression_runs_on_with_a_stated_platform_reruns_when_it_moves() {
     let stated = |runs_on: &str| {
         format!(
             "provider: github\nworkflows:\n  ci:\n    skip: planner\n    runs_on: {runs_on}\n    \
-             jobs:\n      plain:\n        runner_platform: linux\n        inputs: ['src/**']\n        \
+             jobs:\n      plain:\n        runner_platform: linux-x64\n        inputs: ['src/**']\n        \
              steps:\n          - run: echo plain\n"
         )
     };
@@ -238,10 +238,11 @@ fn an_expression_runs_on_with_a_stated_platform_reruns_when_it_moves() {
 }
 
 /// A container job taking an expression `runs_on` runs its image on whatever runner the
-/// expression picks: Linux, but on an architecture cigen can't tell. With `runner_platform`, its
-/// hash covers what the expression resolves to, so a move from x64 to arm64 reruns it. Without,
-/// the planner leaves it out, as it does a job's own expression `runs-on`, and it checks its own
-/// pass, under a key that names the runner's architecture. A job's own `github: { container }` under an expression
+/// expression picks: Linux, but on an architecture cigen can't tell. With `runner_platform:
+/// linux-x64`, its hash covers what the expression resolves to, so a move to another label
+/// reruns it. Without `runner_platform`, or with no architecture in it (STATUS known problem
+/// 49), the planner leaves it out, as it does a job's own expression `runs-on`, and it checks
+/// its own pass, under a key that names the runner's architecture. A job's own `github: { container }` under an expression
 /// `runs-on` may state its platform too.
 #[test]
 fn a_container_job_on_an_expression_runner_never_reuses_another_archs_pass() {
@@ -256,7 +257,7 @@ fn a_container_job_on_an_expression_runner_never_reuses_another_archs_pass() {
     let repo = FixtureRepo::new();
     repo.write(
         ".cigen/config.yml",
-        &boxed("        runner_platform: linux\n"),
+        &boxed("        runner_platform: linux-x64\n"),
     )
     .write("src/lib.txt", "x\n")
     .generate();
@@ -266,18 +267,23 @@ fn a_container_job_on_an_expression_runner_never_reuses_another_archs_pass() {
     let again = run(&mut sim, &push(&sha));
     green(&again);
     assert_eq!(again.job("boxed").result, Outcome::Skipped, "{again}");
-    sim.var("RUNNER", "ubuntu-24.04-arm");
+    sim.var("RUNNER", "ubuntu-24.04");
     let moved = run(&mut sim, &push(&sha));
     green(&moved);
     assert_eq!(moved.job("boxed").result, Outcome::Success, "{moved}");
 
-    let repo = FixtureRepo::new();
-    repo.write(".cigen/config.yml", &boxed(""))
-        .write("src/lib.txt", "x\n")
-        .generate();
-    let (verdict, reason) = reason_of(&repo, "boxed");
-    assert_eq!(verdict, "runs", "{reason}");
-    assert!(reason.contains("runner_platform"), "{reason}");
+    for (stated, names) in [
+        ("", "runner_platform"),
+        ("        runner_platform: linux\n", "architecture"),
+    ] {
+        let repo = FixtureRepo::new();
+        repo.write(".cigen/config.yml", &boxed(stated))
+            .write("src/lib.txt", "x\n")
+            .generate();
+        let (verdict, reason) = reason_of(&repo, "boxed");
+        assert_eq!(verdict, "runs", "{reason}");
+        assert!(reason.contains(names), "{reason}");
+    }
 
     let own = "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      boxed:\n        \
                runner_platform: linux\n        inputs: ['src/**']\n        github:\n          \

@@ -23,15 +23,24 @@ pub(super) mod targets;
 pub(in crate::inputs) mod unseen;
 
 /// What the steps read so far left for the ones after them: the names of files they wrote,
-/// outside the project or in it (`carried`, #500), and the temporary directories a cache or an
-/// artifact restored into (`restored`).
+/// outside the project or in it (`carried`, #500), and the directories outside the project a
+/// cache or an artifact restored into (`restored`).
 #[derive(Default, Clone)]
 pub(in crate::inputs) struct Carried {
     pub names: Vec<String>,
     pub restored: Vec<String>,
+    /// An earlier step may have written anywhere outside the project, from files cigen can't
+    /// name: an action it doesn't model (a third-party cache, a fork of `actions/cache`), a
+    /// restore whose `path:` it can't place, or a CircleCI `restore_cache` or orb step. A later
+    /// command naming a path outside the project makes the job always run (STATUS 58).
+    pub foreign: bool,
     /// Project directories an artifact from this run downloaded into (`./`, `dist`): extracting
     /// an archive there writes what a needed job, whose hash is in this one's, put in it (#512).
     pub artifacts: Vec<String>,
+    /// Temporary directories an artifact a needed job uploads was downloaded into, each ending
+    /// in `/` (`/tmp/dist/`): a script run from one is the needed job's,
+    /// whose hash is in this one's (#605).
+    pub fetched: Vec<String>,
     /// An earlier step wrote a file cigen can't name (`curl -o "$OUT"`): every later step reads
     /// as one after a write it can't follow, as within one step (#500).
     pub unnamed: bool,
@@ -79,8 +88,10 @@ pub(in crate::inputs) struct Left {
     /// It writes a file cigen can't name, at this line
     pub unnamed: bool,
     pub unnamed_line: Option<String>,
-    /// It names a file that writes `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`
+    /// It names a file that writes `$GITHUB_ENV`, `$GITHUB_PATH` or `$BASH_ENV`, reached
+    /// through these files (`env_files::Scan::trail`, #658)
     pub env_file: bool,
+    pub env_file_trail: Option<String>,
     /// It may install git hooks
     pub hooks: bool,
 }
@@ -93,6 +104,9 @@ impl Left {
             self.unnamed_line = other.unnamed_line.clone();
         }
         self.env_file |= other.env_file;
+        if self.env_file_trail.is_none() {
+            self.env_file_trail = other.env_file_trail.clone();
+        }
         self.hooks |= other.hooks;
         self
     }
@@ -114,6 +128,18 @@ pub(in crate::inputs) enum Placed {
     /// `.`): outside the project only after a `cd` above its root, which the step walk sees
     /// (#738's review).
     Download(String),
+    /// A script a shell runs (`sh tools/x.sh`, #622): one the job's hash doesn't read (outside
+    /// the project, or one git doesn't track) may differ between runs with the same hash.
+    Script(String),
+    /// A path run as the command word (`./bin/x`, #622), checked as [`Placed::Script`] is.
+    Ran(String),
+}
+
+impl Placed {
+    /// Whether it's a script the command runs ([`Placed::Script`], [`Placed::Ran`]).
+    pub(super) fn is_script(&self) -> bool {
+        matches!(self, Placed::Script(_) | Placed::Ran(_))
+    }
 }
 
 /// Why writes in `climbs` (#551) that can't be placed are refused: a download's never is set
@@ -261,10 +287,11 @@ const RUN_SCRIPTS: &[&str] = &[
 /// `sudo python3 $RUNNER_TEMP/x.py`). An earlier step, an `actions/cache` or a downloaded
 /// artifact may have filled it from project files cigen can't name, so their edits must move
 /// the hash, and can't.
-pub(super) fn runs_temporary(name: &str, args: &[Word]) -> bool {
+pub(super) fn runs_temporary(name: &str, args: &[Word], fetched: &[String]) -> bool {
     let temporary = |text: &str| {
         let text = text.trim_matches(['"', '\'']);
-        text == "/tmp" || TEMPORARY.iter().any(|temp| text.starts_with(temp))
+        (text == "/tmp" || TEMPORARY.iter().any(|temp| text.starts_with(temp)))
+            && !in_fetched(text, fetched)
     };
     if temporary(name) {
         return true;
@@ -288,7 +315,83 @@ pub(super) fn runs_temporary(name: &str, args: &[Word]) -> bool {
     false
 }
 
+/// Programs' own directories in a runner image, which no cache or action restores into, and the
+/// devices a command names for its input or output.
+const SYSTEM: &[&str] = &[
+    "/usr/bin/",
+    "/usr/sbin/",
+    "/bin/",
+    "/sbin/",
+    "/dev/null",
+    "/dev/stdin",
+    "/dev/stdout",
+    "/dev/stderr",
+    "/dev/fd/",
+];
+
+/// Utilities that never run their operands, so a path outside the project they name is a file
+/// they copy, move, list or print, never one they run. Not `tar` (`-I prog`, `--to-command`,
+/// `--checkpoint-action=exec=`) nor `install` (`--strip-program`), which may run one.
+const UTILITIES: &[&str] = &[
+    "mkdir", "cp", "mv", "rm", "ln", "chmod", "chown", "touch", "ls", "cat", "echo", "printf",
+    "test", "[", "tee", "unzip",
+];
+
+/// Whether the command `name` with `args` may run something by a path outside the project: the
+/// program itself, past any wrapper (`sudo /opt/d/x`), or any word it's given, an option's value
+/// included (`tsx /opt/d/x.ts`, `node -r /opt/d/hook.js app.js`, `make -f ~/d/Makefile`), unless
+/// the program is one of the [`UTILITIES`] (`sudo mkdir -p ~/.ssh`). Outside is from `/` other
+/// than the [`SYSTEM`] paths, from `~`, a drive, or a variable other than the workspace's. After
+/// a step that may have written anywhere outside the project, what's there may hold what it wrote
+/// (`Carried::foreign`, STATUS 58), and cigen can't tell which commands run what they name.
+pub(super) fn runs_outside(name: &str, args: &[Word], rules: &super::super::Rules) -> bool {
+    let outside = |text: &str| {
+        let text = rules.rooted(text.trim_matches(['"', '\'']));
+        let mut chars = text.chars();
+        let drive = chars
+            .next()
+            .is_some_and(|letter| letter.is_ascii_alphabetic())
+            && chars.next() == Some(':');
+        !text.starts_with(super::super::ROOT)
+            && (text.starts_with(['/', '~', '$']) || drive)
+            && !SYSTEM.iter().any(|system| text.starts_with(system))
+    };
+    let (program, rest) = super::unwrap::unwrapped(name, args).unwrap_or((name, args));
+    // The wrapped program's word, as written (`unwrapped` gives its base name): the one before
+    // its arguments.
+    let at = args.len() - rest.len();
+    let written = at.checked_sub(1).and_then(|at| args.get(at));
+    if outside(name) || written.is_some_and(|word| outside(&word.text)) {
+        return true;
+    }
+    if UTILITIES.contains(&super::unwrap::base(program)) {
+        return false;
+    }
+    rest.iter().any(|word| {
+        let text = word.text.as_str();
+        // The word (`path_text` gives it whole, or a short option's from its first `/`, `~` or
+        // `$`, as in `-I/opt/d`), or its value after `=` (`--rcfile=~/d/rc`, `FOO=/opt/d`).
+        let value = text.split_once('=').map(|(_, value)| value);
+        path_text(text).is_some_and(outside) || value.is_some_and(outside)
+    })
+}
+
 /// A path component without the `$` and braces a variable is spelled with (`${RUNNER_TEMP}`).
 fn component(part: &str) -> &str {
     part.trim_matches(['$', '{', '}', '"', '\''])
+}
+
+/// Whether `path` names a file under one of the `fetched` directories (`Carried::fetched`), with
+/// nothing in it that can lead elsewhere: no `..`, expansion, glob or escape after the
+/// directory.
+fn in_fetched(path: &str, fetched: &[String]) -> bool {
+    fetched.iter().any(|dir| {
+        path.strip_prefix(dir.as_str()).is_some_and(|rest| {
+            !rest.is_empty()
+                && !rest.contains(['$', '`', '\\', '*', '?', '[', '{', '~', '\'', '"'])
+                && rest
+                    .split('/')
+                    .all(|part| !part.is_empty() && part != ".." && part != ".")
+        })
+    })
 }

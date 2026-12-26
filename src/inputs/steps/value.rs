@@ -2,7 +2,7 @@
 //! script runs.
 
 use super::shells::quoted;
-use super::{BASH_WITHOUT_ERREXIT, Starts, Walk};
+use super::{BASH_WITHOUT_ERREXIT, Starts, Walk, sql_env};
 use crate::inputs::paths::{Place, unquote};
 use anyhow::Result;
 use serde_json::Value;
@@ -14,6 +14,7 @@ impl Walk<'_> {
             Value::String(text) => {
                 if self.depth == 0 {
                     self.note_opaque_step(value);
+                    self.foreign_step(value);
                 }
                 self.text(text, starts, false);
             }
@@ -25,6 +26,7 @@ impl Walk<'_> {
             Value::Object(map) => {
                 if self.depth == 0 {
                     self.note_opaque_step(value);
+                    self.foreign_step(value);
                 }
                 self.depth += 1;
                 let read = self.object(map, starts);
@@ -46,6 +48,10 @@ impl Walk<'_> {
         // the job's working directory), so it starts from the root.
         let mut starts = starts.clone();
         let compose_before = self.compose_step_env(map);
+        // The step's own mapping: its `env:` decides over the job's for its SQL (#980).
+        if self.depth == 1 {
+            self.step_sql_env = sql_env::of_step(&self.job_sql_env, map.get("env"));
+        }
         if let Some(Value::Object(env)) = map.get("env") {
             self.env_vars(
                 env.iter()
@@ -144,8 +150,24 @@ impl Walk<'_> {
                 ("trust_inputs", _) if self.depth == 1 => {}
                 // A script: only these run in the step's shell, where a move matters.
                 ("run" | "command", Value::String(script)) => {
+                    // On CircleCI, bash read `$BASH_ENV` before the first command (#918).
+                    let shell = map.get("shell").and_then(Value::as_str);
+                    let reread = if self.bash_env_read
+                        && super::bash_env::bash(shell)
+                        && self.bash_env_clean()
+                    {
+                        super::bash_env::without_reread(script)
+                    } else {
+                        None
+                    };
+                    let script = reread.as_deref().unwrap_or(script);
+                    self.notes_bash_env_script(script);
                     self.text(script, starts, true);
                     self.notes_runner_env_file(&starts.start, &starts.dirs, script);
+                }
+                // `actions/github-script`'s `script` is JavaScript, not shell (#666).
+                ("with", Value::Object(with)) if super::github_script::is_github_script(map) => {
+                    self.github_script(with, starts)?;
                 }
                 _ => self.value(item, starts)?,
             }

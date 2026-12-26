@@ -85,6 +85,12 @@ pub fn can_run_build(run: Option<Platform>, built: Option<Platform>) -> bool {
 /// GitHub-hosted image (`ubuntu-*` and `windows-*` are x64 unless they end in `-arm`; `macos-*`
 /// is Arm64 except `macos-13` and older, `-large` and `-intel`). `None` otherwise.
 pub(super) fn labels_arch(labels: &[String]) -> Option<Arch> {
+    names_arch(labels).or_else(|| hosted_arch(labels))
+}
+
+/// The architecture a label in `labels` names outright: `arm64`, `X64`, or a suffix such as
+/// `-arm` or `-intel`.
+fn names_arch(labels: &[String]) -> Option<Arch> {
     let labels: Vec<String> = labels
         .iter()
         .map(|label| label.trim().to_ascii_lowercase())
@@ -100,6 +106,15 @@ pub(super) fn labels_arch(labels: &[String]) -> Option<Arch> {
     }) {
         return Some(Arch::X64);
     }
+    None
+}
+
+/// The architecture a GitHub-hosted label's image has, as the label reads today.
+fn hosted_arch(labels: &[String]) -> Option<Arch> {
+    let labels: Vec<String> = labels
+        .iter()
+        .map(|label| label.trim().to_ascii_lowercase())
+        .collect();
     labels.iter().find_map(|label| {
         if label.starts_with("ubuntu-") || label.starts_with("windows-") {
             return Some(Arch::X64);
@@ -117,6 +132,28 @@ pub(super) fn labels_arch(labels: &[String]) -> Option<Arch> {
             Arch::Arm64
         })
     })
+}
+
+/// Whether `labels` fix the architecture every runner they match has (STATUS known problem 49).
+/// A label that names it (`ARM64`, `X64`, `ubuntu-24.04-arm`, `macos-15-intel`) does, and so
+/// does one GitHub-hosted label on its own: `ubuntu-*` and `windows-*` are x64 unless they
+/// say `-arm` (GitHub gives Arm its own labels), and a pinned macOS version keeps its
+/// architecture. `macos-latest` doesn't: it moved from Intel to Arm once and can move again.
+/// Any other label set (`[self-hosted, linux]`, a runner group, a larger runner's own name)
+/// could match machines of both, so it doesn't.
+pub(super) fn labels_fix_arch(labels: &[String], in_group: bool) -> bool {
+    if names_arch(labels).is_some() {
+        return true;
+    }
+    let [label] = labels else {
+        return false;
+    };
+    let lower = label.trim().to_ascii_lowercase();
+    !in_group
+        && (super::hosted_windows::hosted_linux_label(&lower)
+            || super::hosted_windows::hosted_windows_label(&lower)
+            || (super::hosted_windows::hosted_macos_label(&lower)
+                && !lower.starts_with("macos-latest")))
 }
 
 #[cfg(test)]
@@ -154,6 +191,70 @@ mod tests {
         }
         let container = runner_platforms(None, "rust:latest", false, None);
         assert_eq!(container[0].unwrap().arch, Some(X64));
+    }
+
+    /// Only labels that name an architecture, or one GitHub-hosted label that isn't
+    /// `macos-latest`, fix it (STATUS known problem 49).
+    #[test]
+    fn only_some_labels_fix_the_architecture() {
+        let fixed = |runs_on: &str, strategy: Option<&str>| {
+            let parse = |text: &str| serde_yaml::from_str::<Value>(text).unwrap();
+            crate::schema::runner_arch_fixed(
+                Some(&parse(runs_on)),
+                "",
+                false,
+                strategy.map(parse).as_ref(),
+            )
+        };
+        for runs_on in [
+            "ubuntu-latest",
+            "ubuntu-24.04",
+            "ubuntu-24.04-arm",
+            "windows-latest",
+            "windows-2025",
+            "windows-11-arm",
+            "macos-15",
+            "macos-14-large",
+            "macos-15-xlarge",
+            "macos-15-intel",
+            "depot-ubuntu-24.04",
+            "[self-hosted, linux, ARM64]",
+            "[self-hosted, linux, X64]",
+            "[self-hosted, linux, arm64]",
+            "{ group: big, labels: [linux, x64] }",
+        ] {
+            assert_eq!(fixed(runs_on, None), [true], "{runs_on}");
+        }
+        for runs_on in [
+            "macos-latest",
+            "macos-latest-large",
+            "macos-latest-xlarge",
+            "[self-hosted, linux]",
+            "[self-hosted, macos]",
+            "self-hosted",
+            "[ubuntu-latest, gpu]",
+            "ubuntu-latest-16-cores",
+            "my-runners",
+            "depot-ubuntu-24.04-gpu",
+            "{ group: big }",
+            "{ group: big, labels: [ubuntu-latest] }",
+            "${{ vars.RUNNER }}",
+            "${{ vars.OS }}-arm",
+            "[]",
+        ] {
+            assert_eq!(fixed(runs_on, None), [false], "{runs_on}");
+        }
+        assert_eq!(
+            fixed(
+                "${{ matrix.os }}",
+                Some("matrix:\n  os: [ubuntu-latest, macos-latest]")
+            ),
+            [true, false]
+        );
+        let container = crate::schema::runner_arch_fixed(None, "rust:latest", false, None);
+        assert_eq!(container, [true]);
+        let default = crate::schema::runner_arch_fixed(None, "", true, None);
+        assert_eq!(default, [true]);
     }
 
     #[test]

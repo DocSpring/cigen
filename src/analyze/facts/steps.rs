@@ -64,6 +64,7 @@ pub(super) fn job_facts(
         "id": id,
         "name": get("name"),
         "runs_on": get("runs-on"),
+        "runner_labels": runner_labels(job),
         "uses": get("uses"),
         "concurrency": get("concurrency"),
         "timeout_minutes": get("timeout-minutes"),
@@ -191,6 +192,47 @@ fn comments(text: &str, node: Option<&Node>) -> String {
 }
 
 /// A value as one string: a scalar's text, anything else as compact YAML.
+/// The runners a job may run on, one entry each: its `runs-on`, or for `${{ matrix.<key> }}`
+/// each value the matrix gives that key (its list and its `include:` entries). A runner named
+/// by several labels (`[self-hosted, linux]`) is one entry, the labels joined with `,`, so a
+/// rule matching one hosted label never mistakes it for that label. A `runs-on` cigen can't
+/// resolve (another expression, a `group:`) gives its text as written.
+fn runner_labels(job: &Value) -> Vec<String> {
+    let one = |value: &Value| match value {
+        Value::Sequence(labels) => labels.iter().map(scalar).collect::<Vec<_>>().join(","),
+        other => scalar(other),
+    };
+    let Some(runs_on) = job.get("runs-on") else {
+        return Vec::new();
+    };
+    let key = runs_on.as_str().and_then(|text| {
+        let inner = text.trim().strip_prefix("${{")?.strip_suffix("}}")?.trim();
+        let key = inner.strip_prefix("matrix.")?;
+        key.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            .then_some(key)
+    });
+    let matrix = job
+        .get("strategy")
+        .and_then(|strategy| strategy.get("matrix"));
+    let (Some(key), Some(matrix)) = (key, matrix) else {
+        return vec![one(runs_on)];
+    };
+    let mut labels: Vec<String> = match matrix.get(key) {
+        Some(Value::Sequence(values)) => values.iter().map(one).collect(),
+        Some(other) => vec![one(other)],
+        None => Vec::new(),
+    };
+    if let Some(Value::Sequence(include)) = matrix.get("include") {
+        labels.extend(include.iter().filter_map(|entry| entry.get(key)).map(one));
+    }
+    if labels.is_empty() {
+        return vec![one(runs_on)];
+    }
+    labels.dedup();
+    labels
+}
+
 pub(super) fn scalar(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
@@ -206,6 +248,42 @@ pub(super) fn scalar(value: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::node_package_manager;
+    use super::runner_labels;
+
+    fn labels(job: &str) -> Vec<String> {
+        runner_labels(&serde_yaml::from_str(job).unwrap())
+    }
+
+    #[test]
+    fn a_runner_from_the_matrix_is_each_value_the_matrix_gives() {
+        assert_eq!(labels("runs-on: ubuntu-latest"), ["ubuntu-latest"]);
+        assert_eq!(
+            labels("runs-on: [self-hosted, linux]"),
+            ["self-hosted,linux"]
+        );
+        assert_eq!(
+            labels(
+                "runs-on: ${{ matrix.os }}\nstrategy:\n  matrix:\n    os: [ubuntu-latest, windows-latest]\n    include:\n      - os: macos-latest\n"
+            ),
+            ["ubuntu-latest", "windows-latest", "macos-latest"]
+        );
+        assert_eq!(
+            labels(
+                "runs-on: ${{ matrix.os }}\nstrategy:\n  matrix:\n    os: [[self-hosted, big]]\n"
+            ),
+            ["self-hosted,big"]
+        );
+        // A matrix that doesn't give the key, or an expression cigen doesn't read, is left as written.
+        assert_eq!(
+            labels("runs-on: ${{ matrix.os }}\nstrategy:\n  matrix:\n    python: ['3.12']\n"),
+            ["${{ matrix.os }}"]
+        );
+        assert_eq!(
+            labels("runs-on: ${{ inputs.runner }}"),
+            ["${{ inputs.runner }}"]
+        );
+        assert!(labels("steps: []").is_empty());
+    }
 
     /// `package.json` is read as the workflows are: a link (to a file outside, or a device) is
     /// never followed, so it names no package manager (#402).

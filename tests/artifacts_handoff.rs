@@ -7,7 +7,9 @@
 mod support;
 
 use cigen_mockci::Outcome;
-use support::artifacts::{ARTIFACT, BUILD, ENTRIES, fixture, ran, started, test_log, unpack_error};
+use support::artifacts::{
+    ARTIFACT, BUILD, ENTRIES, fixture, fixture_with, ran, started, test_log, unpack_error,
+};
 use support::planner::{change, green, run};
 use support::skip::{WORKFLOW, push, simulator};
 
@@ -92,10 +94,12 @@ fn a_producer_that_doesnt_make_an_output_fails_and_saves_nothing() {
 #[test]
 fn a_producer_whose_output_is_a_symlink_fails() {
     let build = "          - run: { name: Build, command: sh src/link.sh }\n";
-    let repo = fixture(build);
-    repo.write(
-        "src/link.sh",
-        "mkdir -p dist real/sub && cp src/app.txt dist/ && touch real/sub/made && ln -s real out\n",
+    let repo = fixture_with(
+        build,
+        &[(
+            "src/link.sh",
+            "mkdir -p dist real/sub && cp src/app.txt dist/ && touch real/sub/made && ln -s real out\n",
+        )],
     );
     let mut sim = simulator(&repo);
     let report = run(&mut sim, &push(&repo.commit("initial")));

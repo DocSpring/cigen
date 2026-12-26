@@ -52,6 +52,13 @@ impl Scan<'_> {
             _ => &["package.json"],
         };
         let mut files: Vec<String> = names.iter().filter_map(|name| resolve(dir, name)).collect();
+        // make's `$(CURDIR)` is `dir`, in the makefile and every one it includes (#705's review).
+        if matches!(runner, "make" | "gmake") {
+            let curdir = dir.trim_matches('/');
+            files = (files.iter())
+                .map(|file| super::own_dirs::with_curdir(file, curdir))
+                .collect();
+        }
         // rake imports `rakelib/*.rake`, and Rails `lib/tasks/**/*.rake`.
         if matches!(runner, "rake" | "rails") {
             for tasks in ["rakelib", "lib/tasks"] {

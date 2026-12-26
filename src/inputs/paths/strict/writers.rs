@@ -12,6 +12,7 @@
 pub(super) mod buckets;
 mod copies;
 pub(super) mod downloads;
+mod extracts;
 mod fetches;
 mod links;
 pub(in crate::inputs) mod runners;
@@ -29,7 +30,7 @@ use crate::inputs::paths::strict::why::Why;
 /// Programs that write files they name.
 const WRITERS: &[&str] = &[
     "cp", "mv", "ln", "link", "install", "rsync", "scp", "truncate", "patch", "unzip", "gunzip",
-    "bunzip2", "unxz", "unzstd", "7z", "split", "cpio", "unrar", "unar",
+    "bunzip2", "unxz", "unzstd", "7z", "split", "cpio", "unrar", "unar", "ditto",
 ];
 
 /// Programs that compress or expand the files they name in place, unless told to write to
@@ -103,6 +104,7 @@ impl Parser<'_> {
                     return Err((Why::Inline, at));
                 }
                 Some(Inline::Writes) => Some(INLINE),
+                Some(Inline::WritesUnread) => return Err((Why::AwkWrite, at)),
                 Some(Inline::Filter) | None => None,
             },
         };
@@ -152,16 +154,26 @@ impl Parser<'_> {
         // file, and git, `find` and the rest write in the project.
         let copies = copies(name);
         let paths = super::carried::targets::paths(name, args);
-        // A symbolic link's text is read where the link lives (#551).
+        // A symbolic link's text is read where the link lives (#551). `cp -s` makes one as
+        // `ln -s` does (#999's review).
         let texts: Vec<String> = args.iter().map(|word| word.text.clone()).collect();
-        let links = (name == "ln").then(|| links::placed(&texts)).flatten();
+        let symbolic = copies::symbolic_copy(name, &texts);
+        let linked = symbolic.as_ref().unwrap_or(&texts);
+        let links_made = name == "ln" || symbolic.is_some();
+        let links = links_made.then(|| links::placed(linked)).flatten();
         self.links.extend(links.iter().flatten().cloned());
-        if name == "ln" {
+        if links_made {
             self.made
-                .extend(links::made(&texts).into_iter().map(Made::Link));
+                .extend(links::made(linked).into_iter().map(Made::Link));
         }
         // A copy, move or hard link of a link is another link (#580).
         self.made.extend(copies::copy(name, &texts));
+        // An archive may hold links cigen can't see, and so may another tree or a patch: any
+        // write that may make a link (#588), unless it's a needed job's artifact extracted,
+        // whose files that job's hash covers (#579).
+        if !self.extracts_artifact(name, args) {
+            self.made.extend(extracts::extracted(name, &texts));
+        }
         let outside = match &links {
             // Each read with the operand it comes from: one that expands names nothing.
             Some(placed) => placed.iter().any(|text| {

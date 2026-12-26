@@ -76,6 +76,34 @@ fn outcomes(args: &GateCheckArgs, env: impl Fn(&str) -> Option<String>) -> Resul
             args.jobs.len()
         );
     }
+    // Each job's own `if` as the run evaluated it again (`cigen::gate::own`), in `--job` order:
+    // `-` for none. Unset when no job's could be.
+    let owns: Vec<Option<cigen::gate::OwnValues>> = match env("CIGEN_GATE_OWN") {
+        None => vec![None; args.jobs.len()],
+        Some(owns) => {
+            let owns: Vec<&str> = owns.split(',').collect();
+            if owns.len() != args.jobs.len() {
+                anyhow::bail!(
+                    "CIGEN_GATE_OWN holds {} values for {} jobs: regenerate the workflow with `cigen generate`",
+                    owns.len(),
+                    args.jobs.len()
+                );
+            }
+            (owns.into_iter())
+                .map(|own| match own.trim() {
+                    "-" => Ok(None),
+                    text => cigen::gate::OwnValues::parse(text)
+                        .map(Some)
+                        .with_context(|| {
+                            format!(
+                                "CIGEN_GATE_OWN holds `{}`, not `-` or three of `t` and `f`",
+                                clean(text)
+                            )
+                        }),
+                })
+                .collect::<Result<_>>()?
+        }
+    };
     let plans = env("CIGEN_GATE_PLANS").unwrap_or_default();
     // No plans when the planner made none (it failed, or didn't run).
     let plans: std::collections::BTreeMap<String, String> = if plans.trim().is_empty() {
@@ -91,7 +119,8 @@ fn outcomes(args: &GateCheckArgs, env: impl Fn(&str) -> Option<String>) -> Resul
     args.jobs
         .iter()
         .zip(results)
-        .map(|(job, result)| {
+        .zip(owns)
+        .map(|((job, result), own)| {
             let (name, rule) = job
                 .split_once('=')
                 .with_context(|| format!("`--job {job}` should be `<name>=<rule>`"))?;
@@ -109,6 +138,7 @@ fn outcomes(args: &GateCheckArgs, env: impl Fn(&str) -> Option<String>) -> Resul
                 result: clean(result),
                 plan,
                 planned,
+                own,
             })
         })
         .collect()

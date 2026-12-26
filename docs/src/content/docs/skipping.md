@@ -297,7 +297,12 @@ cigen adds two jobs to the workflow, both on `ubuntu-latest`:
   such as a test report's `success() || failure()`, skips with any job up its chain that skipped, as GitHub's
   `success()` does, a job the plan skipped included. The gate reads a status function only on its own, joined by `!`,
   `&&` and `||`: one it can't see into, such as `failure() == false`, is a config error. A job skipped because a job it
-  needs failed fails the gate through that need. Any other skip, of a job whose plan was `run` or of a job the planner
+  needs failed fails the gate through that need. The gate evaluates a job's own `if` again in its run, with each status function set to what it returns when every need passed, when one skipped and when one
+  failed, and reads the value for what the jobs it needs did in that run. An `if` that was true there doesn't explain
+  the job's skip, which then needs the plan or a job it needs. One that was true after a skipped need runs the job past that skip, and one that was true after a
+  failed need runs it past a failed planner. Only an `if` that reads `github` (but `github.job` and `github.action*`),
+  `vars`, `inputs` and the `needs` of the jobs the gate checks is evaluated again, with no `[...]` index. Any other
+  `if` that may be false explains any skip, as before. Any other skip, of a job whose plan was `run` or of a job the planner
   leaves out, means a condition went wrong and the job never ran, so the gate fails and names it. The planner failing or
   timing out never fails the gate: with no plan, every job runs, and the gate judges them. GitHub's `failure()` and
   `success()` read the planner too, so a job after a planned one whose `if` GitHub reads as written (`!failure()`,
@@ -615,7 +620,10 @@ jobs whose `checkout` options give other files than the planner's checkout (belo
 isn't one of GitHub's hosted images, such as a self-hosted one or a runner group (the runner's own git settings decide
 its checkout's line endings), Windows jobs that set `core.autocrlf` or `core.eol` themselves, jobs on a runner cigen
 can't resolve (unless the job states its platform
-with [`runner_platform`](/docs/jobs/#image) and its runner reads only `github`, `vars` or `inputs`), and the
+with [`runner_platform`](/docs/jobs/#image) and its runner reads only `github`, `vars` or `inputs`), jobs on a
+runner that [doesn't fix an architecture](/docs/jobs/#image), such as `[self-hosted, linux]` or
+`macos-latest`, jobs that need a job whose runner reads `needs`, `strategy` or `matrix`, which [only that job can
+evaluate](/docs/jobs/#image), jobs whose hash reads a file git doesn't track, which only the job's own runner can hash, and the
 `cigen_install` job. **Every job they need runs too**, on every commit, since they always run: a job without inputs, or
 with a GitHub matrix the planner leaves out, that needs your build job keeps that build from ever skipping. Give such a
 job `inputs`, or a cigen [`matrix:`](/docs/jobs/#matrix) in place of a GitHub matrix built from an expression, to let
@@ -795,8 +803,8 @@ whatever its `inputs` say, so it skips until a commit moves one. A pin fixes the
 submodules too. It hashes `.gitmodules` as well, since a new `url` or `update = none` changes what the checkout fetches
 at the same pins. A step that runs `git submodule` (`git submodule update --init`) counts the same way, when
 `trust_inputs` or `strict_inputs: false` lets cigen read it. `cigen explain` lists each pin as a `submodule pin`, and
-`.gitmodules` as the `submodule settings`. A local composite action that brings in submodules isn't seen yet
-([#721](https://github.com/DocSpring/cigen/issues/721)).
+`.gitmodules` as the `submodule settings`. A step in a local composite action the job uses counts too, and so does
+one in an action that action uses.
 
 When the planner can plan none of a workflow's jobs, the workflow gets no planner and every job runs on every commit.
 `cigen generate` and `cigen validate` warn about it and give each job's reason (`cigen validate --format json` lists the
@@ -881,6 +889,15 @@ runner's `bash -e`) or comes straight before the run with `&&`. Its step has no 
 CircleCI `when:`. A build anywhere else may not run, so the run pulls the tag and cigen looks the tag up. So does a
 build in another job, a build inside `$( )` or a shell's `-c` text, and a build after the run.
 
+The tag may hold a variable cigen can't see the value of, as in `docker build -t "app:${SHA}" .` then
+`docker run "app:${SHA}"`. The run counts as the build's when its image is written in the same
+words, in the same script, as the tag the build gave. The build surely runs first, by the rule above, and the run
+stands at the script's top level too, or straight after the build's `&&`, not in a subshell, a `$( )` or a pipeline.
+Nothing between the two may give the variable another value
+(`SHA=x`, `read SHA`, `export SHA=…`), and the step may set no variable in a way its text doesn't show (`source`,
+`eval`, a function, `set -a`). Otherwise cigen can't see which image runs, and it refuses the step. Only plain `$NAME`
+and `${NAME}` count: `${SHA:-x}` and `$(git rev-parse HEAD)` don't.
+
 A name that `docker tag` gave an image is followed to the image it names. After
 `docker tag example/ci:1.4 app:test`, a container started from `app:test` runs `example/ci:1.4`, so the hash covers
 `example/ci:1.4`'s digest and the registry's `app:test` isn't looked up. A chain of tags is followed through, and a
@@ -930,11 +947,24 @@ run first leaves the container running either image, so both are looked up.
   runs the job every time: set `pull_policy: build` on a service whose image only the build makes.
 - Not read: an image that a script the step runs starts. Pin it by digest.
 
-- The lookup is a manifest `HEAD` request with an anonymous token, as the OCI distribution spec describes. Docker Hub,
-  GitHub's container registry and other registries that follow the spec answer it for a public image, and Docker Hub
-  doesn't count it as a pull.
-- An image pinned by digest (`rust:latest@sha256:<64 hex digits>`) is exact and isn't looked up. Any other `@` is an
+- The lookup is a manifest `HEAD` request with a token, as the OCI distribution spec describes. Docker Hub, GitHub's
+  container registry and other registries that follow the spec answer it for a public image without a login, and
+  Docker Hub doesn't count it as a pull.
+- A private image is looked up with the login the job pulls it with: the image's `credentials`
+  (CircleCI's `auth`), read from the environment the hash step runs in. `$NAME` and `${NAME}` are read there, and so
+  is GitHub's `${{ env.NAME }}`. Any other GitHub expression, such as `${{ secrets.NAME }}`, is passed to the hash
+  step's `env` (and the planner's, for `secrets`, `vars` and `github`) under a name cigen derives from the expression,
+  `CIGEN_LOGIN_<16 hex digits>`. It appears nowhere else in the workflow. A value that isn't one whole expression runs
+  the job every time. An image with no login of its own takes Docker's, as `docker pull` would: the registry's entry
+  in `config.json` (in `$DOCKER_CONFIG`, else `~/.docker`), or its credential helper. A login is never printed, and it
+  goes only over https (or plain http to the machine itself), never to a redirect. A registry that refuses the login,
+  or a login the hash step can't read, runs the job every time, and the warning says why.
+- An image pinned by digest alone (`rust@sha256:<64 hex digits>`) is exact and isn't looked up. Any other `@` is an
   error, and the job runs every time.
+- An image pinned by tag and digest (`rust:1.91@sha256:<64 hex digits>`) runs the digest, so the hash holds the
+  digest. Its tag is looked up too, since a pin written by hand goes stale when the tag moves.
+  If the tag now points to another digest, the hash step fails and names both. If cigen can't look the tag up (a
+  private image without a login, no network), it can't check the pin, so the job runs every time, with a warning.
 - `docker.io`, `index.docker.io` and `registry.hub.docker.com` are Docker Hub, as Docker reads them
   (`docker.io/rust` is `library/rust`).
 - Runner labels (`ubuntu-latest`) aren't images: a hosted runner's image isn't resolved. On CircleCI, a job that
@@ -945,8 +975,8 @@ run first leaves the container running either image, so both are looked up.
   route drops traffic would otherwise spend the whole timeout on it. If IPv4 can't connect, the lookup tries again over
   any address.
 - Only a `200` answer with a `Docker-Content-Digest` header gives a digest. If the lookup fails (no network, a
-  missing tag, a rate limit, or a private image, which needs credentials cigen doesn't send yet), the hash step warns
-  and the job runs every time, whatever digest a refusal names. Pin a private image by digest to let its job skip.
+  missing tag, a rate limit, or a private image without a login), the hash step warns and the job runs every time,
+  whatever digest a refusal names. Give a private image its login, or pin it by digest alone, to let its job skip.
 - An image from `${{ matrix.<key> }}` is filled in from the job's own matrix entry, never a dependent's. Any other
   expression (`${{ vars.IMAGE }}`, `${{ inputs.image }}`) names a value cigen can't see, so the job runs every time,
   with a warning.
@@ -961,7 +991,8 @@ run first leaves the container running either image, so both are looked up.
 - [`cigen replay`](/docs/replay/) can't know a tag's past digests: by default a job with one runs on every commit (see
   [which number to expect](/docs/replay/#image-tags-which-number-to-expect)).
 - `CIGEN_IMAGE_DIGESTS` points at a `file://` JSON object of reference to digest (`"*"` for any other reference) that
-  stands in for every registry. Tests use it.
+  stands in for every registry. Tests use it. It checks a tag-and-digest pin only against a digest it lists for the
+  tag itself.
 
 ## Actions by tag or branch
 
@@ -1023,6 +1054,24 @@ steps of local composite actions (`uses: ./tools/setup`), however deep.
   the job checks them again when it starts. A nested `./path` runs from the calling workflow's workspace, not the
   action's repository, so cigen can't tie it to the action's commit: such a job runs every time, as it does for a
   nested `uses:` with an expression, a cycle, or anything cigen can't fetch or resolve.
+- A composite action from another repository may also download what it runs when the job runs, and the action's
+  commit doesn't pin that. So cigen reads each `run:` step in `sh` or `bash` in the `action.yml` it fetched, at any
+  depth, and checks it for three kinds of download:
+  - a download piped into a shell or an interpreter (`curl -fsSL https://example.com/install.sh | sh`), or written
+    to a file the step then runs by the same name (`curl -o install.sh … && sh install.sh`, `./tool` after
+    `curl -o tool …`);
+  - a download by a program cigen doesn't model, given a URL (`helm pull https://example.com/chart.tgz`);
+  - a package runner fetching whatever version the registry has (`pnpm dlx create-vite`, `uvx ruff`).
+
+  Any of them makes the job run every time, and `cigen explain` names the action, the step and the line. This check
+  covers only those downloads. The rest of the step isn't read, and neither is a JavaScript or Docker action's code:
+  an action from another repository is trusted to do the same thing at the same commit.
+
+  An input in a step (`uvx "ruff@${{ inputs.version }}"`) takes the value the calling step gives in `with:`, or else
+  the input's `default`. It counts as pinned only when that value is written out and isn't `latest`, `*`, `stable` or
+  empty. An expression, or an input with no default, counts as a download. An action that downloads at run time in
+  any other way needs a pinned `version:` input, or `trust_inputs` on its `uses:` step.
+
 - A job that calls a reusable workflow (`jobs.<id>.uses`) always runs, so its refs don't matter. The actions cigen's
   own steps and its modules' steps use are [pinned to commits](#the-actions-cigen-writes), so
   they need no lookup.
@@ -1413,6 +1462,39 @@ job on a self-hosted runner, or on a machine, macOS or Windows executor, neither
 a producer with `parallelism`, or a job that reaches the producer through an approval job. `cigen generate` warns about
 each (`CIRCLECI_ARTIFACTS_HANDED_TO_NO_JOB`), and `build` runs whenever such a job runs.
 
+## Jobs without inputs
+
+A job without `inputs` has nothing to hash, so it runs on every commit. That suits a deploy or a notification, and
+it's easy to miss for a job added to a workflow whose other jobs skip. `cigen validate` warns about a job
+without `inputs` when other jobs in its workflow have them and don't set `always_run` (code `job_without_inputs` in
+`--format json`):
+
+```text
+warning: job `notify` has no `inputs`, so it runs on every commit, while the other 2 jobs in workflow `ci` skip when their inputs haven't changed. To let it skip, give it `inputs`: the files its steps read. If it should run every time (a deploy, a notification), set `skip: false` on it to say so.
+```
+
+`skip: false` says the job runs every time on purpose, and changes nothing that's generated. A
+template can set it too. On a job with `inputs` it's refused: use [`always_run: true`](/docs/jobs/#always_run) to run such a job on every
+push. The `cigen_install` job, a CircleCI approval job, a GitHub job that calls a reusable workflow, and a job that
+waits for others whatever their result (`after_all: finished`) never get the warning.
+
+```yaml
+# cigen.yml
+provider: github
+workflows:
+  ci:
+    jobs:
+      test:
+        inputs: ['src/**']
+        steps:
+          - run: ./scripts/test.sh
+      notify:
+        needs: [test]
+        skip: false
+        steps:
+          - run: ./scripts/notify.sh
+```
+
 ## Jobs that need a job without inputs
 
 A job without `inputs` runs on every commit, and what it builds can change each time: cigen can't tell. So a job that
@@ -1632,6 +1714,7 @@ What to know:
             - run: npm test
   ```
 
+- **A pipeline value that only labels output** can leave the job's hash: see [below](#pipeline-values-that-only-label-output).
 - **Each instance of a cigen `matrix:` job** skips on its own, as on GitHub Actions: its hash step and the setup job
   both hash it with its entry (`cigen hash --matrix`), so changing one entry's value or inputs reruns only that
   instance. A job that needs the matrix job reruns when any instance does, and keeps every instance it needs.
@@ -1641,6 +1724,40 @@ What to know:
   different: if the setup job can't download the release or its checksum doesn't match, the setup job fails, nothing
   continues, and the gate never reports, so the required check waits until you rerun the pipeline. Every job installs
   the same release to hash itself, so continuing without it would only fail later.
+
+### Pipeline values that only label output
+
+Some jobs pass a pipeline value only as a label for where their results go. A visual test job might send its
+screenshots to a review service under `<< pipeline.id >>`, so that a rerun of the failed jobs adds to the first run's
+build. The tests never read it, but the value differs in every pipeline, so the job would never skip. List such a
+variable under the job's `label_env`, with the reason:
+
+```yaml
+# cigen.yml
+provider: circleci
+workflows:
+  ci:
+    jobs:
+      visual_tests:
+        image: cimg/node:current
+        inputs: ['src/**']
+        env:
+          RESULTS_NONCE: << pipeline.id >>
+        label_env:
+          RESULTS_NONCE: the review service's build nonce; the tests never read it
+        steps:
+          - run: npm run test:visual
+```
+
+The variable's value leaves the job's hash, and the job skips on its pass again. You vouch for the reason, as with
+`trust_inputs`: if a step's result does depend on the value, a pass with one value skips a run with another. Only the
+listed variables change. A pipeline value anywhere else in the job counts as before, the same value in a step or
+another variable included. An entry with no reason, or one naming a variable the job's `env` doesn't set, is an error.
+So is `label_env` in a config that generates for GitHub Actions, which doesn't read it yet.
+The variable's name stays in the hash, so adding or renaming it reruns the job once.
+
+A job that skips sends nothing to the service. To report the skip, give the job a
+[`when_skipped`](/docs/jobs/#when_skipped) stand-in.
 
 ### An HTTP pass store on CircleCI
 

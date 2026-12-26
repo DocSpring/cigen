@@ -84,12 +84,16 @@ impl Why {
                 "Run the command substitution before the write, as in `echo \"$(git rev-parse HEAD)\" > out.log`."
             }
             Why::RunsWritten => {
-                "Commit the script and name it in the step, instead of writing it and running it there, as in \
-                 `sh tools/build.sh`."
+                "Commit the script or build file instead of writing it in the job, and name the script in the step, \
+                 as in `sh tools/build.sh`."
             }
             Why::RunsTemporary => {
                 "Run the script from the project, never a copy of it in a temporary directory: cigen hashes a \
                  committed script, as in `sh tools/build.sh`."
+            }
+            Why::RunsAfterForeign => {
+                "Run what the step needs from the project, or restore it with `actions/cache` into a path cigen can \
+                 name: cigen hashes a committed script, as in `sh tools/build.sh`."
             }
             Why::NamesRestored => {
                 "Restore the cache or artifact into the project, or run what the step needs from committed files: \
@@ -142,10 +146,14 @@ impl Why {
                 "Put the PowerShell in a script file the step runs by name, as in `pwsh ci/step.ps1`."
             }
             Why::EnvFile | Why::WorkflowCommand => GITHUB_ENV,
-            Why::PipeRuns => PIPE,
+            Why::PipeRuns | Why::DownloadRuns => PIPE,
             Why::ChecksumFiles => {
                 "Write the sums into the step for files it downloads, and pipe them in, as in \
                  `echo \"9f86d081  $RUNNER_TEMP/tool.tgz\" | sha256sum -c`; or add `trust_inputs` to the step."
+            }
+            Why::SignatureData => {
+                "Name the data file after the signature, as in \
+                 `gpg --verify vendor/tool.tgz.asc vendor/tool.tgz`; or add `trust_inputs` to the step."
             }
             Why::PipeBoth => "Write `2>&1 |`, as in `make 2>&1 | tee build.log`.",
             Why::TeeUnseen => "Name the file `tee` writes, as in `make 2>&1 | tee build.log`.",
@@ -224,6 +232,10 @@ impl Why {
             Why::ExpressionInSingleQuotes | Why::Expression => EXPRESSION,
             Why::Inline => {
                 "Move the program into a script file the step names, as in `python3 ci/step.py`."
+            }
+            Why::AwkWrite => {
+                "Print to the program's output and redirect that in the shell, where cigen reads the path, as in \
+                 `awk '{ print $1 }' tools/list.txt > out.log`."
             }
             Why::DirectoryOption => "`cd` there first, as in `cd tools && make`.",
             Why::BackgroundWrite => {

@@ -26,6 +26,7 @@ pub mod skip_actions;
 pub mod skip_flow;
 pub mod store;
 pub mod templates;
+pub mod timings;
 pub mod trace;
 pub mod tree;
 pub mod unclaimed;

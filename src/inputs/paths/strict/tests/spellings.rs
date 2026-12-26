@@ -6,6 +6,8 @@ use super::{moves, refused};
 const WROTE: &str = "a command after a copy, link, move, download or extracted archive";
 const INLINE: &str = "a command after an inline program";
 const RUNS: &str = "an inline program, which may run a script";
+/// A build tool reading the build file the step wrote (#659).
+const BUILT: &str = "a file the step wrote, run or read";
 const CONFIG: &str = "in a directory that configures a program";
 
 #[test]
@@ -25,9 +27,14 @@ fn a_write_is_read_behind_any_spelling() {
         ("bash -ec 'if true; then env cp a b; fi'\nmake", WROTE),
         ("sh -c 'echo x > gen.sh'\nmake", "a write to a file"),
         ("sh -c 'cp a .cargo/config.toml'", CONFIG),
-        ("sed -Ei s/a/b/ Makefile\nmake", INLINE),
+        ("sed -Ei s/a/b/ Makefile\nmake", BUILT),
+        ("sed -Ei s/a/b/ notes.txt\nmake", INLINE),
         ("sed -n 'w gen.sh' in.txt\nmake", RUNS),
-        ("awk 'BEGIN { print 1 > \"gen.sh\" }'\nmake", INLINE),
+        // Refused where it writes, before the command after it (#610).
+        (
+            "awk 'BEGIN { print 1 > \"gen.sh\" }'\nmake",
+            "an `awk` program that writes a file",
+        ),
         ("perl -lne 'print' in.txt\nmake", RUNS),
         ("perl -Ilib -pi -e s/a/b/ Makefile\nmake", RUNS),
         ("ruby -e 'File.write(\"gen.sh\", 1)'\nmake", RUNS),
@@ -39,7 +46,7 @@ fn a_write_is_read_behind_any_spelling() {
         ("sort -o gen.sh in.txt\nmake", "a write to a file"),
         ("sort -uo gen.sh in.txt\nmake", "a write to a file"),
         ("sort --out=gen.sh in.txt\nmake", "a write to a file"),
-        ("uniq in.txt Makefile\nmake", "a write to a file"),
+        ("uniq in.txt Makefile\nmake", BUILT),
         ("env tee gen.sh < in.txt\nmake", "a write to a file"),
         (
             "printf x > out.log\necho \"$(sh out.log)\"",
@@ -47,7 +54,8 @@ fn a_write_is_read_behind_any_spelling() {
         ),
         ("out=$(cp a b)\nmake", WROTE),
         ("X=$(env cp a b) make", "a "),
-        ("echo \"$(sed -i s/a/b/ Makefile)\"\nmake", INLINE),
+        ("echo \"$(sed -i s/a/b/ Makefile)\"\nmake", BUILT),
+        ("echo \"$(sed -i s/a/b/ notes.txt)\"\nmake", INLINE),
         ("out=`tee gen.sh < in.txt`\nmake", "a write to a file"),
         ("out=$(printf x > gen.sh)\nmake", "a write to a file"),
         ("out=$(sh -c 'cp a b')\nmake", WROTE),

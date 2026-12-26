@@ -59,6 +59,16 @@ pub(crate) fn generate_main_config(context: &CircleciContext) -> Result<Value> {
                 variant.variant_name
             );
         }
+        if variant
+            .variant_name
+            .starts_with(cigen::planning::STAND_IN_PREFIX)
+        {
+            bail!(
+                "Job `{}`: names starting with `{}` are reserved for the jobs cigen adds to report in a skipped job's place. Rename the job.",
+                variant.variant_name,
+                cigen::planning::STAND_IN_PREFIX
+            );
+        }
         if variant.variant_name.starts_with(recorder::PREFIX) {
             bail!(
                 "Job `{}`: names starting with `{}` are reserved for the jobs cigen adds to record a parallel job's pass. Rename the job.",
@@ -73,6 +83,21 @@ pub(crate) fn generate_main_config(context: &CircleciContext) -> Result<Value> {
         if let Some(job_def) = convert_job(variant, context)? {
             jobs_map.insert(Value::String(variant.variant_name.clone()), job_def);
         }
+    }
+    // Each stand-in's definition (#573), for the setup job to put in its job's place when the
+    // job skips on its pass. It has no workflow entry, so no other path runs it.
+    for variant in &all_variants {
+        let job = variant.job;
+        if !job.when_skipped {
+            continue;
+        }
+        if !crate::passes::is_planned(job, context) {
+            return Err(crate::stand_in::never_skips(job));
+        }
+        jobs_map.insert(
+            Value::String(crate::stand_in::name(&variant.variant_name)),
+            crate::stand_in::stand_in_job(job, &variant.variant_name, context)?,
+        );
     }
     // Each placed form's definition (#863), for the setup job to put in its job's place.
     for job in crate::placements::forms(context) {

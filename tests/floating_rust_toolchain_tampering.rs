@@ -19,12 +19,14 @@ fn overwritten(
     payload: &str,
 ) -> support::fixture_repo::FixtureRepo {
     let step = "          - run: { name: Overwrite, command: sh tools/overwrite.sh }\n";
-    let repo = project_with(provider, workflow, "", step);
-    repo.write(
-        "tools/overwrite.sh",
-        &format!("printf '%s' '{payload}' > {path}\n"),
-    );
-    repo
+    let script = format!("printf '%s' '{payload}' > {path}\n");
+    project_with_files(
+        provider,
+        workflow,
+        "",
+        step,
+        &[("tools/overwrite.sh", &script)],
+    )
 }
 
 /// A well-formed record saying "no Rust channel", of another job's hash.
@@ -64,12 +66,17 @@ fn circleci_the_overwritten_file_is_the_one_the_check_reads() {
     let (new, old) = (dist(SHA_B), dist(SHA_A));
     // A script the step names, since a command substitution that expands a value is refused.
     let forge = "          - run: { name: Forge, command: sh tools/forge.sh }\n";
-    let repo = project_with("circleci", "", "", forge);
-    repo.write(
-        "tools/forge.sh",
-        "dir=${MOCKCI_TMP:-/tmp}/cigen\n\
-         printf '{\"hash\":\"%s\",\"toolchains\":{}}' \"$(cat \"$dir/hashes/test\")\" \
-         > \"$dir/toolchains/test.json\"\n",
+    let repo = project_with_files(
+        "circleci",
+        "",
+        "",
+        forge,
+        &[(
+            "tools/forge.sh",
+            "dir=${MOCKCI_TMP:-/tmp}/cigen\n\
+             printf '{\"hash\":\"%s\",\"toolchains\":{}}' \"$(cat \"$dir/hashes/test\")\" \
+             > \"$dir/toolchains/test.json\"\n",
+        )],
     );
     let mut sim = simulator(&repo, new.path(), old.path());
     let sha = repo.commit("initial");

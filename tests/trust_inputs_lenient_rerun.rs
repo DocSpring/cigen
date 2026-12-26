@@ -133,6 +133,9 @@ fn a_download_outside_the_project_in_any_form_never_skips() {
         "curl -fsSL https://example.com/x.cfg -o \"${{ runner.workspace }}/x.cfg\"",
         "curl -o \"$(dirname \"$GITHUB_WORKSPACE\")/x.cfg\" https://example.com/x.cfg",
         "curl -o \"$(realpath ..)/x.cfg\" https://example.com/x.cfg",
+        // A place cigen can't name, which may be another on each run (#616).
+        "curl -fsSL https://example.com/x.cfg -o \"$X\"",
+        "curl -fsSL https://example.com/x.cfg --output=\"$X/x.cfg\"",
         "cd .. && curl -fsSL https://example.com/x.cfg -o x.cfg",
         "cd \"$GITHUB_WORKSPACE/..\" && wget -q https://example.com/x.cfg",
         // Redirected there, or after a `cd` out of the project elsewhere (#746).
@@ -143,6 +146,16 @@ fn a_download_outside_the_project_in_any_form_never_skips() {
         "cd && curl -fsSL https://example.com/x.cfg -o x.cfg",
         "cd / && curl -fsSL https://example.com/x.cfg -o x.cfg",
         "cd /etc && curl -fsSL https://example.com/x.cfg > x.cfg",
+        // Past a first `cd` cigen can't follow, `..` inside an absolute path, and a variable
+        // cigen can't see (#757).
+        "cd /tmp && cd .. && curl -fsSL https://example.com/x.cfg -o x.cfg",
+        "cd /tmp && mkdir -p a && cd a && cd ../.. && curl -fsSL https://example.com/x.cfg -o x.cfg",
+        "cd \"$RUNNER_TEMP\" && cd /etc && curl -fsSL https://example.com/x.cfg -o x.cfg",
+        "cd /tmp && cd ~ && curl -fsSL https://example.com/x.cfg -o x.cfg",
+        "cd /tmp/../etc && curl -fsSL https://example.com/x.cfg -o x.cfg",
+        "cd \"$RUNNER_TOOL_CACHE\" && curl -fsSL https://example.com/x.cfg -o x.cfg",
+        "cd \"${TOOLS_DIR}\" && wget -q https://example.com/x.cfg",
+        "cd /tmp && cd \"$RUNNER_TOOL_CACHE\" && curl -fsSL https://example.com/x.cfg -o x.cfg",
     ] {
         never_skips(&lenient_warnings(setup), setup);
     }
@@ -202,6 +215,14 @@ fn a_download_after_a_cd_that_stays_in_the_project_still_skips() {
         "cd \"$(mktemp -d)\" && curl -fsSL https://example.com/x.cfg -o x.cfg",
         "cd /tmp && curl -fsSL https://example.com/x.cfg -o x.cfg",
         "mkdir -p sub && cd sub && curl -fsSL https://example.com/x.cfg > x.cfg",
+        // Within a temporary directory, past a first `cd` cigen can't follow (#757).
+        "cd /tmp && mkdir -p a && cd a && curl -fsSL https://example.com/x.cfg -o x.cfg",
+        "cd /tmp && cd \"$RUNNER_TEMP/x\" && curl -fsSL https://example.com/x.cfg -o x.cfg",
+        "cd /tmp/a/../b && curl -fsSL https://example.com/x.cfg -o x.cfg",
+        // A download before the later `cd` that leaves.
+        "cd /tmp && curl -fsSL https://example.com/x.cfg -o x.cfg && cd ..",
+        // Back where cigen can't tell, most often the project.
+        "cd /tmp && cd - && curl -fsSL https://example.com/x.cfg -o x.cfg",
     ] {
         let warnings = lenient_warnings(setup);
         let never = (warnings.iter()).any(|warning| warning["code"] == "job_never_skips");

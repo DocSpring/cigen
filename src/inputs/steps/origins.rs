@@ -42,10 +42,13 @@ impl Writer {
             parts.push(format!("it writes a file cigen can't name{quoted}"));
         }
         if kind != EarlierStep::Hooks && self.left.env_file {
-            parts.push(
-                "it runs a file that writes `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV`"
-                    .to_string(),
-            );
+            // Which file, and how the step reaches it (#658).
+            let trail = (self.left.env_file_trail.as_ref())
+                .map(|trail| format!(" ({trail})"))
+                .unwrap_or_default();
+            parts.push(format!(
+                "it runs a file that writes `$GITHUB_PATH`, `$GITHUB_ENV` or `$BASH_ENV`{trail}"
+            ));
         }
         if kind == EarlierStep::Hooks {
             parts.push("it may install git hooks".to_string());

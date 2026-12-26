@@ -13,6 +13,9 @@
 //!   can't read as a plain name;
 //! - one running an orb's command (`node/install`), whose own steps aren't in the config, unless
 //!   the orb is listed in `circleci: { orbs_without_pipeline_values: [...] }` and pinned.
+//!
+//! The values of the variables a job's `label_env:` lists aren't read (#795): they only label
+//! what the job makes, so a `<< pipeline.id >>` there leaves the job planned.
 
 use crate::commands::build_commands_map;
 use crate::context::CircleciContext;
@@ -116,9 +119,10 @@ pub(crate) fn scan_jobs(context: &CircleciContext) -> Result<PipelineUses> {
     let mut uses = PipelineUses::default();
     for job in &context.schema.jobs {
         let steps = Value::Sequence(convert_steps_list(&job.steps)?);
+        let settings = Value::Mapping(without_labels(job_settings(job, context)?, &job.label_env));
         let mut scan = checkout.clone();
         for part in [
-            Value::Mapping(job_settings(job, context)?),
+            settings.clone(),
             Value::Mapping(workflow_entry_keys(job)?),
             steps.clone(),
         ] {
@@ -126,10 +130,7 @@ pub(crate) fn scan_jobs(context: &CircleciContext) -> Result<PipelineUses> {
             scan.add(&scan_orb_refs(&part, &orbs));
         }
         scan.add(&scan_tag_names(&steps, true));
-        scan.add(&scan_tag_names(
-            &Value::Mapping(job_settings(job, context)?),
-            false,
-        ));
+        scan.add(&scan_tag_names(&settings, false));
         for invoked in invoked(&steps) {
             if let Some(inner) = scans.get(&invoked) {
                 scan.add(inner);
@@ -164,6 +165,19 @@ pub(crate) fn scan_jobs(context: &CircleciContext) -> Result<PipelineUses> {
         }
     }
     Ok(uses)
+}
+
+/// A job's settings without the values of the `environment` variables its `label_env` lists
+/// (#795): they only label the job's output, so a pipeline value there (`<< pipeline.id >>`)
+/// neither goes into its hash nor makes it always run. The same value anywhere else in the job
+/// still counts.
+fn without_labels(mut settings: Mapping, labels: &[String]) -> Mapping {
+    if let Some(Value::Mapping(environment)) = settings.get_mut("environment") {
+        for name in labels {
+            environment.remove(name.as_str());
+        }
+    }
+    settings
 }
 
 /// Orb references in `value`: any string or key anywhere in it (a step's name, a step parameter

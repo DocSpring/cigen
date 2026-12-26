@@ -7,7 +7,7 @@ mod support;
 use cigen_mockci::{Event, Outcome};
 use support::fixture_repo::FixtureRepo;
 use support::planner::{
-    PLANNED, break_planner, change, fixture, fixture_with, fixture_with_jobs, green, ran, run,
+    PLANNED, break_planner, change, fixture, fixture_with, fixture_with_job_files, green, ran, run,
 };
 use support::skip::{push, simulator};
 
@@ -370,13 +370,13 @@ fn a_job_with_two_needs_is_planned_and_reruns_when_either_changes() {
     if support::case_folding::planned_skips_refused() {
         return;
     }
-    let repo = fixture_with_jobs(
+    let repo = fixture_with_job_files(
         "",
         "",
         "      release:\n        image: rust:latest\n        needs: [test, docs]\n        \
          inputs: ['release.sh']\n        steps:\n          - run: { name: Release, command: sh release.sh }\n",
+        &[("release.sh", "echo releasing\n")],
     );
-    repo.write("release.sh", "echo releasing\n");
     let mut sim = simulator(&repo);
     let released = |run: &cigen_mockci::RunReport| run.job("release").result == Outcome::Success;
 

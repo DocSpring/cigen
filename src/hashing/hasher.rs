@@ -275,8 +275,11 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         // A runner from an expression with a stated platform: what it resolved to in the run,
         // since no file or config text changes when its variable does (`super::runs_on`).
         // A cigen `matrix:` instance's value is its own, keyed by the name it's generated as.
-        if job.runner_platform.is_some() {
-            let key = job.matrix_instance.as_deref().unwrap_or(job_id);
+        // A runner from an expression with no stated platform: its value when the step passes
+        // one (STATUS known problem 46), and nothing otherwise, as a job never planned is
+        // hashed alike by every step that passes it.
+        let key = job.matrix_instance.as_deref().unwrap_or(job_id);
+        if job.runner_platform.is_some() || self.pipeline.runs_on(key).is_some() {
             also_hashed.push(super::runs_on::mix(&mut hasher, self.pipeline.runs_on(key)));
         }
 
@@ -294,6 +297,7 @@ impl<'a, 'f> JobHasher<'a, 'f> {
                 patterns: derived_patterns,
                 toolchains: derived.narrowing.reported(),
                 refusals: derived.refusals,
+                docker_contexts: derived.docker_contexts,
             },
             needs,
             also_hashed,

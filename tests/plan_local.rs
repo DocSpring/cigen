@@ -138,6 +138,32 @@ fn a_job_that_always_runs_runs_what_it_needs() {
     assert_eq!(plan["docs"]["verdict"], "looks_up");
 }
 
+/// A job that always runs needs `check`, which has `pack` in its `after`, and downloads what
+/// `pack` uploads: `pack` runs with it, in the local plan and in the generated decide step,
+/// which gets the edge as `--needs` (#1004).
+#[test]
+fn a_job_downloaded_from_across_an_after_runs_with_the_downloader() {
+    let repo = fixture_with_jobs(
+        "",
+        "",
+        "      pack:\n        image: rust:latest\n        inputs: ['docs/**']\n        steps:\n          \
+         - run: { name: Pack, command: 'mkdir -p out && cp docs/build.sh out/' }\n          \
+         - uses: actions/upload-artifact@v4\n            with: { name: dist, path: out }\n      \
+         check:\n        image: rust:latest\n        inputs: ['src/**']\n        after: [pack]\n        \
+         steps:\n          - run: { name: Check, command: sh src/build.sh }\n      \
+         notify:\n        image: rust:latest\n        needs: [check]\n        steps:\n          \
+         - uses: actions/download-artifact@v4\n            with: { name: dist, path: got }\n            \
+         continue-on-error: true\n          - run: { name: Notify, command: echo done }\n",
+    );
+    let path = workflow(&repo);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("--needs notify=pack"), "{text}");
+    let plan = agrees_with_the_planner(&repo, &path);
+    assert_eq!(plan["check"]["verdict"], "runs");
+    assert_eq!(plan["pack"]["verdict"], "runs", "{}", plan["pack"]);
+    assert_eq!(plan["docs"]["verdict"], "looks_up");
+}
+
 /// A job that always runs has `test` in its `after`: `test` and `build` stay lookups, in the
 /// local plan and in the generated decide step (`--after`), which agree.
 #[test]

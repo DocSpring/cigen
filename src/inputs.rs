@@ -36,6 +36,8 @@ mod dir_pins;
 pub mod families;
 mod images;
 pub mod loaded;
+mod mise_configs;
+mod mise_env;
 mod named;
 pub mod narrow;
 mod packages;
@@ -44,6 +46,7 @@ pub(crate) use paths::variable_changes_commands;
 mod real_path;
 mod shared_pins;
 use real_path::real_path;
+pub use steps::step_patterns::StepPattern;
 mod steps;
 pub mod trust;
 mod unplaced;
@@ -55,7 +58,7 @@ pub(crate) use commands::commands_used;
 pub use packages::PACKAGE_FILES;
 use packages::package_manager;
 use paths::words;
-pub(crate) use paths::{leaves_outside, project_path, refusal_hint};
+pub(crate) use paths::{download_run, leaves_outside, project_path, refusal_hint};
 use std::path::Path;
 pub use steps::{UNLISTED_RELEASE_CODE, unlisted_releases};
 pub(crate) use steps::{dockerfile_references, github_matrix_values};
@@ -65,6 +68,7 @@ pub use unplaced::{refusals, unplaced_directories, unplaced_instances};
 pub const TOOLCHAIN_PINS: &[&str] = &[
     ".go-version",
     ".java-version",
+    ".mise.local.toml",
     ".mise.toml",
     ".node-version",
     ".nvmrc",
@@ -72,6 +76,8 @@ pub const TOOLCHAIN_PINS: &[&str] = &[
     ".ruby-version",
     ".terraform-version",
     ".tool-versions",
+    "mise.local.toml",
+    "mise.lock",
     "mise.toml",
     "rust-toolchain",
     "rust-toolchain.toml",
@@ -103,8 +109,8 @@ pub struct Derived {
     /// Patterns, relative to the project root, of tracked files: those the job's modules
     /// contribute, and every `package.json`.
     pub patterns: Vec<String>,
-    /// Those of `patterns` only a step adds: the globs a `compgen -G` lists.
-    pub step_patterns: Vec<String>,
+    /// Those of `patterns` only a step adds, each with why and the step that added it (#905).
+    pub step_patterns: std::collections::BTreeMap<String, StepPattern>,
     /// The digest of the job's module expansions (see `crate::modules::for_job`).
     pub modules_digest: String,
     /// Pins whose toolchain the hash resolves (see `crate::hashing::floating`).
@@ -117,6 +123,9 @@ pub struct Derived {
     /// The project's submodules, relative to the root: those among `files` are hashed by their
     /// pins (`DerivedFile`'s `submodule pin`).
     pub submodules: Vec<String>,
+    /// How each Docker build's context was read: the `.dockerignore` that narrowed it, or why
+    /// its whole context counts (#894). Not hashed: the files are.
+    pub docker_contexts: Vec<String>,
 }
 
 /// How the providers render a top-level service's definition, hashed with it: bumped when one
@@ -230,19 +239,19 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     derived
         .floating
         .extend(named.images.into_iter().map(FloatingPin::image));
-    derived
-        .floating
-        .extend(named.remote.into_iter().map(FloatingPin::action_images));
+    derived.floating.extend(
+        (named.remote.into_iter()).map(|(uses, given)| FloatingPin::action_images(uses, given)),
+    );
     // The images the steps start containers from, as the job's own image is (#807).
     derived
         .floating
         .extend((walk.images.iter()).map(|reference| images::pin(job_id, reference)));
+    derived.docker_contexts = walk.docker_contexts.iter().cloned().collect();
     let mut files = named.files;
     files.extend(walk.files);
     let step_dirs = walk.dirs;
-    derived.step_patterns = (walk.patterns.iter())
-        .filter(|pattern| !derived.patterns.contains(pattern))
-        .cloned()
+    derived.step_patterns = (walk.pattern_reasons.into_iter())
+        .filter(|(pattern, _)| !derived.patterns.contains(pattern))
         .collect();
     derived.patterns.extend(walk.patterns);
     refusals.sort();
@@ -270,7 +279,9 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
     }
     for pin in TOOLCHAIN_PINS.iter().chain(LOCKFILES) {
         // A narrowed job leaves out other families' toolchains from a file that pins any tool (#555).
-        if derived.narrowing.narrowed && families::SHARED_PINS.contains(pin) {
+        // `mise.lock` holds no pins to leave out: it's hashed whole (#569).
+        if derived.narrowing.narrowed && families::SHARED_PINS.contains(pin) && *pin != "mise.lock"
+        {
             let part = shared_pins::part(project_root, pin, &derived.narrowing, &texts)?;
             derived.config.extend(part);
             continue;
@@ -279,13 +290,78 @@ pub fn derive(config: &CigenConfig, job_id: &str, project_root: &Path) -> Result
             files.insert((*pin).to_string());
         }
     }
-    dir_pins::add(project_root, &step_dirs, &derived.narrowing, &mut files)?;
+    // A mise monorepo task (`mise //server:install`) reads `server`'s configs from the root, as
+    // a step placed there would (#569); `//...` reaches every directory.
+    let tasks = mise_configs::task_dirs(&texts);
+    let mut pin_dirs = step_dirs.clone();
+    if let Some(tasks) = &tasks {
+        pin_dirs.extend(tasks.from_root.iter().cloned());
+        // `mise -C dir` reads `dir` from where the step runs: the root, or a step's directory.
+        for dir in &tasks.from_step {
+            pin_dirs.insert(dir.clone());
+            pin_dirs.extend(
+                (step_dirs.iter())
+                    .map(|step| step.trim_matches('/').trim_start_matches("./"))
+                    .filter(|step| !step.is_empty() && *step != ".")
+                    .map(|step| format!("{step}/{dir}")),
+            );
+        }
+    }
+    dir_pins::add(project_root, &pin_dirs, &derived.narrowing, &mut files)?;
+    // Every other config mise reads in those directories and the root (#569): `.miserc.toml`,
+    // each `MISE_ENV`'s, and those under `.config/`, `mise/` and `.mise/`. The root's shared
+    // pins stay narrowed above.
+    let mut config_dirs = dir_pins::ancestors(&pin_dirs);
+    config_dirs.insert(String::new());
+    let mut mise_configs = match tasks {
+        None => mise_configs::configs(project_root, None)?,
+        Some(_) => mise_configs::configs(project_root, Some(&config_dirs))?,
+    };
+    // What `MISE_CONFIG_FILE` and the like send mise to (#934).
+    let settings = mise_configs::settings(project_root, &job.env, &steps, &texts, &config_dirs)?;
+    mise_configs.extend(settings.files);
+    derived.patterns.extend(settings.patterns);
+    derived.floating.extend(
+        (settings.unplaced.into_iter()).map(crate::hashing::floating::FloatingPin::unhashable),
+    );
+    files.extend(
+        (mise_configs.iter())
+            .filter(|config| !families::SHARED_PINS.contains(&config.as_str()))
+            .cloned(),
+    );
+    // What each mise config's `[env]` loads (#569), the root's whether or not the job narrows.
+    let mut loaded = mise_env::Loaded::default();
+    let configs: std::collections::BTreeSet<String> =
+        (mise_env::CONFIGS.iter().map(ToString::to_string))
+            .chain(mise_configs.iter().cloned())
+            .chain(
+                files
+                    .iter()
+                    .filter(|file| {
+                        let name = file.rsplit('/').next().unwrap_or(file);
+                        mise_env::CONFIGS.contains(&name)
+                    })
+                    .cloned(),
+            )
+            .collect();
+    for config in &configs {
+        mise_env::read(project_root, config, &mut loaded)?;
+    }
+    files.extend(loaded.files);
+    derived.patterns.extend(loaded.patterns);
+    derived.floating.extend(
+        loaded
+            .unplaced
+            .into_iter()
+            .map(crate::hashing::floating::FloatingPin::unhashable),
+    );
     // A checkout that sets `submodules` brings their files in, and each submodule's pin fixes
     // them (its own submodules too): moving a pin runs the job.
     if steps
         .iter()
         .any(|step| crate::checkout_options::checks_out_submodules(step))
         || crate::checkout_options::job_checks_out_submodules(job)
+        || walk.action_submodules
     {
         files.extend(derived.submodules.iter().cloned());
         // Where each submodule is fetched from, and whether it is (`update = none`): a new url

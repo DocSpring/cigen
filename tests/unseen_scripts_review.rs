@@ -10,7 +10,6 @@ use support::working_directory::{
     always_runs_because, block_step, editing_the_script_reruns, fixture,
 };
 
-const UNNAMED: &str = "a file a program may read";
 const OUTSIDE: &str = "a write outside the project";
 
 fn always_runs(command: &str, why: &str) {
@@ -22,7 +21,7 @@ fn always_runs(command: &str, why: &str) {
 fn a_loop_that_writes_a_makefile_after_running_make() {
     always_runs(
         "for i in 1 2; do\n  make || true\n  printf 'all:\\n\\tsh tools/%s\\n' check.sh > Makefile\ndone",
-        UNNAMED,
+        "a file the step wrote, run or read",
     );
     always_runs(
         "n=0\nwhile [ \"$n\" -lt 2 ]; do\n  cargo --version\n  mkdir -p .cargo\n  \

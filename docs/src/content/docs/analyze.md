@@ -40,6 +40,7 @@ that must stay quiet. The rules today:
 | `service-health-interval` | a service container whose health check runs more than once a second, all job long      | low        |                                                                          |
 | `short-jobs`              | two jobs on one runner, each one short command billed a whole minute                   | low        | [Daniel Lockyer](https://x.com/DanielLockyer/status/2117279086875701528) |
 | `single-core-tests`       | a test or build command told to use one worker on a multi-core runner                  | low        | [Daniel Lockyer](https://x.com/DanielLockyer/status/2122715245927973261) |
+| `hosted-runner-free-disk` | `jlumbroso/free-disk-space` on a GitHub-hosted Linux runner that has 90 GB free        | low        |                                                                          |
 
 `pr-concurrency-cancel` reads `pull_request` and `pull_request_target` alike. A group with
 `cancel-in-progress` absent or `false` fires; one set by an expression stays quiet. A group written as a plain string
@@ -52,6 +53,11 @@ workflow, and a command that names no test, build, install or deploy, fires when
 fires only on a flag that forces one worker (`--runInBand`, `--maxWorkers=1`,
 `--workers=1`, `-j1`, `--test-threads=1`, pytest's `-n 0`, go test's `-p 1`), never on a default, and gives a prompt:
 some suites run one at a time on purpose, so the agent checks why before removing it.
+`hosted-runner-free-disk` fires on the action in a job that may run on `ubuntu-latest`,
+`ubuntu-24.04`, `ubuntu-24.04-arm` or another of GitHub's standard Linux labels, read through `${{ matrix.<key> }}`. In
+December 2026 those runners started with 91 GB free or more, and the action took 108 to 163 seconds to free 31 GB more
+([measured](https://github.com/cigen-dev/free-disk-probe)). Its prompt has the agent log the job's free space in a
+trial run before removing the step. It stays quiet on self-hosted and larger runners, which can have far less disk.
 
 Every finding says whether cigen does the practice out of the box (`"cigen": "generates"`, in the CI it generates) or
 can only recommend it (`"recommends"`).

@@ -34,14 +34,14 @@ use entry::{read_entry, submodule};
 pub use links::links_under;
 pub use prefetch::{prefetch, prefetch_links};
 pub use reads::{
-    exists, is_dir, is_file, is_link, left_out_attributes, link_text, need_blobs, read,
-    read_at_most, read_file, read_to_string,
+    exists, is_dir, is_executable, is_file, is_link, left_out_attributes, link_text, need_blobs,
+    read, read_at_most, read_file, read_to_string,
 };
 pub use under::files_under;
 
 pub use blobs::{MAX_LINKS, Unreadable, is_unreadable};
 pub use fetch::TOKEN_VAR;
-pub use listed::{Listing, repository_top};
+pub use listed::{Listing, files_matching, repository_top};
 
 /// What git tracks at a path, relative to the directory it was asked from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,4 +74,26 @@ pub fn entry(base: &Path, rel: &Path) -> Result<Entry> {
         return listed::entry(base, rel);
     }
     read_entry(base, rel)
+}
+
+/// `std::fs::canonicalize`, remembered inside a [`crate::pathspec::Snapshot`], while the files
+/// can't change: every path question resolves the same few directories again (#950).
+pub(crate) fn canonical(path: &Path) -> std::io::Result<std::path::PathBuf> {
+    type Memo = std::collections::HashMap<std::path::PathBuf, Option<std::path::PathBuf>>;
+    const NAME: &str = "tree::canonical";
+    let known = crate::pathspec::snapshot_memo(NAME, |memo: &mut Memo| memo.get(path).cloned());
+    if let Some(Some(known)) = known {
+        return known.ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("`{}` doesn't resolve", path.display()),
+            )
+        });
+    }
+    // tree: a path with its links resolved
+    let found = std::fs::canonicalize(path);
+    crate::pathspec::snapshot_memo(NAME, |memo: &mut Memo| {
+        memo.insert(path.to_path_buf(), found.as_ref().ok().cloned())
+    });
+    found
 }

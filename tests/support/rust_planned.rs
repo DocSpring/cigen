@@ -13,9 +13,15 @@ pub const SHA_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 pub const TESTS: &str = "Run tests";
 pub const UNCHECKED: &str = "cigen check-toolchains::Rust `stable`";
 
-/// A dist server whose `stable` checksum is `sha`.
+/// A dist server whose `stable` checksum is `sha`. A test may write its path into a step, so it
+/// lives under a neutral root (`/tmp` where there is one), not the checkout's own temporary
+/// directory, whose name may hold a word cigen reads as a command (#941).
 pub fn dist(sha: &str) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
+    let neutral = Path::new("/tmp");
+    let builder = tempfile::Builder::new()
+        .prefix("rust-dist")
+        .tempdir_in(neutral);
+    let dir = builder.unwrap_or_else(|_| tempfile::tempdir().unwrap());
     publish(dir.path(), sha);
     dir
 }
@@ -41,12 +47,26 @@ pub fn project(provider: &str, workflow: &str, extra: &str) -> FixtureRepo {
 
 /// As `project`, with `steps` (indented as a job's steps) after the tests.
 pub fn project_with(provider: &str, workflow: &str, extra: &str, steps: &str) -> FixtureRepo {
+    project_with_files(provider, workflow, extra, steps, &[])
+}
+
+/// As `project_with`, with `files` (path, contents) written before it generates.
+pub fn project_with_files(
+    provider: &str,
+    workflow: &str,
+    extra: &str,
+    steps: &str,
+    files: &[(&str, &str)],
+) -> FixtureRepo {
     let image = if provider == "circleci" {
         "cimg/base:current"
     } else {
         "ubuntu-latest"
     };
     let repo = FixtureRepo::new();
+    for (path, contents) in files {
+        repo.write(path, contents);
+    }
     repo.write(
         ".cigen/config.yml",
         &format!(

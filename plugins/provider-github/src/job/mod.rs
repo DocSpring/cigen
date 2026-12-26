@@ -108,7 +108,7 @@ pub(crate) fn render_job(
             planning,
             scripts,
             matrix: &matrix,
-            runs_on: resolved_runners,
+            runs_on: &resolved_runners.with_own(job, jobs),
             planned_matrix,
             actions,
         };
@@ -264,6 +264,9 @@ pub(crate) fn render_job(
     if background && (skip_flow.is_some() || planned) {
         steps.push(Value::Mapping(wait_for_background_steps()));
     }
+
+    // The runner values this job publishes for the jobs that need it (#1019).
+    crate::runs_on::add_runner_outputs(job, jobs, &mut job_map)?;
 
     // PHASE 5: Record completion (only if not skipped)
     if let Some(flow) = skip_flow {

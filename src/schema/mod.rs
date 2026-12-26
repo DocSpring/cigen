@@ -16,6 +16,7 @@ mod inputs;
 mod install;
 mod job;
 mod job_placements;
+mod job_skip;
 pub mod json;
 mod local_clone;
 mod module_use;
@@ -45,7 +46,7 @@ pub use flags::{FlagConfig, FlagEffect};
 pub use github_job::is_reusable_caller;
 pub use github_matrix::{matrix_entries, named_entries};
 pub use github_runner::is_container_image;
-pub use hosted_windows::{hosted_linux, hosted_macos, hosted_windows};
+pub use hosted_windows::{hosted, hosted_linux, hosted_macos, hosted_windows};
 pub use image_output::ImageOutput;
 pub use inputs::{CommandInput, Excluding, GroupGlob, InputList};
 pub use install::CigenInstall;
@@ -60,9 +61,11 @@ pub use planner::{DEFAULT_PLANNER_RUNNER, PlannerCheckout, PlannerConfig, Runner
 pub use platform::{
     Arch, Platform, STATED_PLATFORMS, build_platform, can_run_build, parse_stated, with_stated,
 };
-pub use runner_os::{RunnerOs, labels as runner_labels, runner_oses, runner_platforms};
+pub use runner_os::{
+    RunnerOs, labels as runner_labels, runner_arch_fixed, runner_oses, runner_platforms,
+};
 pub use runner_speedups::{ResolvedSpeedups, RunnerSpeedups, RunnerSpeedupsSetting, is_tmpfs_size};
-pub use runs_on_value::{runner_reads_vars, runs_on_value};
+pub use runs_on_value::{runner_reads_vars, runs_on_value, runs_on_value_in_job};
 pub use step::{
     Artifact, RestoreCacheDefinition, RunCommand, RunStep, RunStepOptions, SaveCacheDefinition,
     Step, UsesStep,

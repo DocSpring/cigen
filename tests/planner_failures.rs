@@ -7,7 +7,8 @@ mod support;
 use cigen_mockci::{Check, Outcome, RunReport};
 use support::fixture_repo::FixtureRepo;
 use support::planner::{
-    PLANNED, break_planner, fixture, fixture_with, fixture_with_jobs, green, ran, run,
+    PLANNED, break_planner, fixture, fixture_with, fixture_with_job_files, fixture_with_jobs,
+    green, ran, run,
 };
 use support::skip::{WORKFLOW, push, simulator};
 
@@ -233,8 +234,7 @@ fn a_job_whose_if_uses_success_runs_when_its_inputs_change() {
                  inputs: ['integ/**']\n        github:\n          \
                  if: ${{ success() && github.event_name == 'push' }}\n        \
                  steps:\n          - run: { name: Integrate, command: sh integ/run.sh }\n";
-    let repo = fixture_with_jobs("", "", integ);
-    repo.write("integ/run.sh", "echo integrating\n");
+    let repo = fixture_with_job_files("", "", integ, &[("integ/run.sh", "echo integrating\n")]);
     let mut sim = simulator(&repo);
     let first = run(&mut sim, &push(&repo.commit("initial")));
     green(&first);

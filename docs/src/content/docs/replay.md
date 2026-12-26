@@ -4,7 +4,7 @@ description: cigen replay estimates how many job runs cigen would have skipped o
 ---
 
 `cigen replay` walks a project's git history and works out, commit by commit, which jobs cigen would have run and which
-it would have skipped. It needs no CI and changes nothing: each commit is checked out in a temporary worktree, which is
+it would have skipped. It needs no CI and changes nothing: each commit is checked out in a temporary worktree, and the worktrees are
 removed afterwards.
 
 The result is an **estimate from a model**, not a measurement of real CI. It says so in its output, and the
@@ -46,6 +46,9 @@ cigen replay --last 100 --format json   # the same, as data
    while `build` ran: they restore its `artifacts:` from its pass" (`ran_for`, `skipped_while` and `restored_while` in
    JSON). Under `skip: in_job` each job checks its own
    pass, so a job skips even when a job that needs it runs.
+
+Steps 1 to 5 run in parallel, one worktree per worker: a commit's hashes depend only on that
+commit. Steps 6 and 7 then run in commit order, since a pass one commit records is what a later one finds.
 
 For this config, over five commits:
 
@@ -232,7 +235,7 @@ at its pace so far. `--records <file>` writes each commit's result to the file a
 soon as it's replayed, the same record as in the JSON report's `commits`, so a replay stopped by a timeout keeps what it
 finished.
 
-Ctrl-C or SIGTERM stops a replay between commits and removes its worktree. It still prints its report, over the commits
+Ctrl-C or SIGTERM stops a replay between commits and removes its worktrees. It still prints its report, over the commits
 it finished, with `interrupted` (`after` commits of the `of` asked for) in JSON and the count in the text, and exits
 with status 130, never as if the replay were complete. A worktree left by a replay that was killed
 outright is removed at the start of the next one. Replay turns off the repository's git hooks and Git LFS downloads

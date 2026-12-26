@@ -11,7 +11,6 @@ use support::working_directory::{always_runs_because, block_step, fixture, step}
 
 const PATH: &str = "a change to `PATH`";
 const PROGRAM: &str = "a variable naming a program another one runs";
-const UNNAMED: &str = "a file a program may read";
 
 /// `$HOME/work/<repo>/<repo>` is where GitHub's hosted runners check out: on `PATH`, it runs
 /// the project's scripts by name.
@@ -149,7 +148,7 @@ fn a_makefile_the_step_writes() {
             "",
             &block_step("printf 'all:\\n\\tsh tools/%s\\n' check.sh > Makefile\nmake"),
         ),
-        UNNAMED,
+        "a file the step wrote, run or read",
     );
 }
 

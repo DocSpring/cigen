@@ -76,6 +76,8 @@ fn definition(job: &Job) -> Option<serde_json::Value> {
         step_sources: _,
         // Set by `generate` after loading, as a digest of the definition compared here.
         definition_digest: _,
+        // Only silences a warning about a job without `inputs`: nothing it runs changes.
+        skip_false: _,
         after_all,
         after_finished,
         gates,
@@ -100,6 +102,7 @@ fn definition(job: &Job) -> Option<serde_json::Value> {
         runner_speedups,
         local_clone,
         trust_inputs,
+        label_env,
         skip,
         when_skipped,
         extends,
@@ -153,6 +156,7 @@ fn definition(job: &Job) -> Option<serde_json::Value> {
         runner_speedups,
         local_clone,
         trust_inputs,
+        label_env,
         skip,
         when_skipped,
         extends,

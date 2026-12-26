@@ -17,7 +17,15 @@ pub const ARTIFACT: &str = "cigen-outputs-build";
 pub const BUILD: &str = "          - run: { name: Build, command: 'mkdir -p dist out/sub && cp src/app.txt dist/ && touch out/sub/made' }\n";
 
 pub fn fixture(build_steps: &str) -> FixtureRepo {
+    fixture_with(build_steps, &[])
+}
+
+/// [`fixture`], with `files` (path, contents) written before it generates.
+pub fn fixture_with(build_steps: &str, files: &[(&str, &str)]) -> FixtureRepo {
     let repo = FixtureRepo::new();
+    for (path, contents) in files {
+        repo.write(path, contents);
+    }
     repo.write(
         ".cigen/config.yml",
         &format!(

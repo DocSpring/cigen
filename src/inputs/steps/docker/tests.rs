@@ -39,6 +39,7 @@ fn context(context: &str, file: Option<&str>) -> Build {
         file: file.map(str::to_string),
         tags: Vec::new(),
         build_args: Default::default(),
+        buildkit: false,
     }
 }
 
@@ -69,6 +70,9 @@ fn each_way_to_build_gives_its_context() {
             && script.contains("--build-arg")
         {
             build_args.add_arg("A=1");
+        }
+        if let Build::Context { buildkit, .. } = &mut expected {
+            *buildkit = script.starts_with("docker buildx");
         }
         assert_eq!(read(script), [expected], "{script}");
     }
@@ -142,4 +146,19 @@ fn an_option_cigen_reads_as_taking_a_value_never_hides_the_context() {
     assert!(unreadable("docker buildx build --provenance ."));
     // A flag cigen counts as taking no value, given one, leaves two words.
     assert!(unreadable("docker build --pull always ."));
+}
+
+#[test]
+fn the_command_says_when_it_is_buildkit() {
+    let buildkit = |script: &str| match read(script).as_slice() {
+        [Build::Context { buildkit, .. }] => *buildkit,
+        other => panic!("{script}: {other:?}"),
+    };
+    assert!(buildkit("docker buildx build ."));
+    assert!(buildkit("DOCKER_BUILDKIT=1 docker build ."));
+    assert!(buildkit("env DOCKER_BUILDKIT=true docker build ."));
+    assert!(!buildkit("docker build ."));
+    assert!(!buildkit("DOCKER_BUILDKIT=0 docker build ."));
+    assert!(!buildkit("podman buildx build ."));
+    assert!(!buildkit("DOCKER_BUILDKIT=1 podman build ."));
 }

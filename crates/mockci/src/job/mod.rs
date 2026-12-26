@@ -25,6 +25,9 @@ use std::path::PathBuf;
 
 pub struct JobContext<'a> {
     pub sim: &'a Simulator,
+    /// The job's id in the workflow, for what the simulator places on one job's runner alone
+    /// (`Simulator::provide_file_in`).
+    pub job_id: String,
     pub event: &'a Event,
     /// The workflow file's path, as `job_workflow_ref` names it.
     pub workflow_path: &'a str,
@@ -127,7 +130,7 @@ pub fn run(ctx: &JobContext, workflow: &Workflow, job: &Job, needs: &Value) -> R
         container: job.container.clone(),
         services: job.services.clone(),
         runner_os: job.runner_os(),
-        runner_arch: job.runner_arch(),
+        runner_arch: job.runner_arch_in(ctx.sim.pool_arch),
         pending: Vec::new(),
         groups: Default::default(),
         environment: None,

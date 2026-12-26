@@ -99,6 +99,13 @@
       "description": "What the job's result depends on: globs, or `@group` references to `input_groups`, or\n`{ include: [...], exclude: [...] }`",
       "$ref": "#/$defs/InputList"
     },
+    "label_env": {
+      "description": "The job's `env` variables whose values only label its output (a results service's build\nnonce), each with the reason: the variable's name, then why the job's work never reads the\nvalue. Their values leave the job's hash, so a `<< pipeline.id >>` there doesn't stop the\njob skipping. Everything else in the job still counts as before. CircleCI only, so far",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
     "local_clone": {
       "description": "On a self-hosted runner, the folder of mirrors the checkout borrows objects from:\nchanges the workflow's and the project's `local_clone` key by key (`false` turns it off)",
       "anyOf": [
@@ -172,10 +179,10 @@
       }
     },
     "skip": {
-      "description": "`in_job` takes the job out of its workflow's planner (`skip: planner`), so it checks its\nown pass after it starts, as without a planner",
+      "description": "`in_job` takes the job out of its workflow's planner (`skip: planner`), so it checks its\nown pass after it starts, as without a planner. `false` says a job without `inputs` runs\non every commit on purpose: `cigen validate` then doesn't warn about it",
       "anyOf": [
         {
-          "$ref": "#/$defs/SkipMode"
+          "$ref": "#/$defs/JobSkip"
         },
         {
           "type": "null"
@@ -603,6 +610,17 @@
               "$ref": "#/$defs/MatrixScalar"
             }
           }
+        }
+      ]
+    },
+    "JobSkip": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SkipMode"
+        },
+        {
+          "description": "`false`: the job has no `inputs` and runs on every commit on purpose",
+          "const": false
         }
       ]
     },

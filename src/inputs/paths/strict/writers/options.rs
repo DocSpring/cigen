@@ -3,6 +3,7 @@
 //! (`-e`), and ssh's and scp's (`-o ProxyCommand=`, `-F`, `-S`). Programs accept a long option
 //! abbreviated (`--to-c`), so a long option must be one of the list in full.
 
+mod extractors;
 mod members;
 
 use super::Refusal;

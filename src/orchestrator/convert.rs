@@ -271,6 +271,7 @@ fn job_to_proto(
         after_finished: job.after_finished,
         placement: job.placed.clone().unwrap_or_default(),
         when_placed: job.when_placed.clone(),
+        label_env: job.label_env.keys().cloned().collect(),
         artifacts: job
             .artifacts
             .iter()
@@ -418,8 +419,17 @@ fn skip_flow(
     id: &str,
     provider: &str,
 ) -> bool {
+    // `validate` lists the job itself, with the same reason, unless it runs every time by design
+    // (`always_run` included, whose refused step only this warning names).
+    let always_run = config.jobs.get(id).is_some_and(|job| job.always_run);
+    let listed = |reason: &crate::skip_flow::AlwaysRuns| {
+        crate::report::never_skips_listed()
+            && !always_run
+            && !crate::hashing::never_skips::by_design(reason)
+    };
     match skip_flows.of(id, provider) {
         Ok(()) => true,
+        Err(reason) if listed(&reason) => false,
         Err(crate::skip_flow::AlwaysRuns::UnplacedDirectory) => {
             crate::report::once(format!(
                 "warning: job `{id}` always runs: {}",

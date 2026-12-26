@@ -51,11 +51,15 @@ impl Walk<'_> {
         if self.reading.contains(&key) {
             return Ok(());
         }
+        // A JavaScript or Docker action, or one cigen can't read, may write anywhere outside
+        // the project (STATUS 58).
         let Some((file, metadata)) = metadata(root, relative)? else {
+            self.note_foreign();
             return Ok(());
         };
         let runs = &metadata["runs"];
         if runs["using"].as_str() != Some("composite") {
+            self.note_foreign();
             return Ok(());
         }
         let steps = runs["steps"].as_array().cloned().unwrap_or_default();
@@ -77,6 +81,12 @@ impl Walk<'_> {
                 && map.get("working-directory").and_then(Value::as_str) == Some("")
             {
                 map.remove("working-directory");
+            }
+            // A checkout with `submodules`, or a `git submodule` command, counts the pins (#721).
+            // A step that isn't one cigen's schema reads isn't either of them.
+            let parsed = serde_json::from_value::<crate::schema::Step>(step.clone());
+            if parsed.is_ok_and(|step| crate::checkout_options::checks_out_submodules(&step)) {
+                self.action_submodules = true;
             }
             let before = self.unplaced.clone();
             read = self.value(&step, &starts);

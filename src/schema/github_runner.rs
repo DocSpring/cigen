@@ -52,6 +52,39 @@ impl Job {
         )
     }
 
+    /// Whether every run of the job on GitHub is on a GitHub-hosted runner (`schema::hosted`), as
+    /// `github_runs` reads its runner: a new machine for each job.
+    pub fn github_hosted(&self, default: Option<&RunnerLabels>) -> bool {
+        let block = self.github.as_ref();
+        let get = |key: &str| block.and_then(|keys| keys.get(Value::from(key)));
+        let default = default.map(RunnerLabels::to_yaml);
+        super::hosted(
+            get("runs-on").or(default.as_ref()),
+            &self.image,
+            get("container").is_some() || (default.is_some() && is_container_image(&self.image)),
+            get("strategy"),
+        )
+    }
+
+    /// Whether every run of the job on GitHub is on a GitHub-hosted Linux runner
+    /// (`schema::hosted_linux`), or in a container on one: a machine whose workspace is
+    /// case-sensitive. A self-hosted runner's labels and a `runner_platform` say the OS, never the
+    /// file system (ext4's casefold, a workspace mounted from a Mac), so neither counts.
+    pub fn github_hosted_linux(&self, default: Option<&RunnerLabels>) -> bool {
+        let block = self.github.as_ref();
+        let get = |key: &str| block.and_then(|keys| keys.get(Value::from(key)));
+        let default = default.map(RunnerLabels::to_yaml);
+        let runs_on = get("runs-on").or(default.as_ref());
+        let strategy = get("strategy");
+        let container = get("container").is_some()
+            || (get("runs-on").is_none() && is_container_image(&self.image));
+        match (container, runs_on) {
+            (true, None) => true,
+            (true, Some(runs_on)) => super::hosted_linux(Some(runs_on), "", false, strategy),
+            (false, runs_on) => super::hosted_linux(runs_on, &self.image, false, strategy),
+        }
+    }
+
     /// `github_runs`, with the job's `runner_platform` standing in for a run cigen can't resolve.
     pub fn github_platforms(&self, default: Option<&RunnerLabels>) -> Vec<Option<Platform>> {
         let stated = self.runner_platform.as_deref().and_then(parse_stated);

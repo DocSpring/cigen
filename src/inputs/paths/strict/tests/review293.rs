@@ -38,11 +38,11 @@ fn writes_cigen_cant_follow_are_refused() {
         ),
         (
             "echo x > CMakeLists.txt\ncmake .",
-            "a write to a file a program may read",
+            "a file the step wrote, run or read",
         ),
         (
             "for i in 1 2; do make; printf x > Makefile; done",
-            "a file a program may read",
+            "a file the step wrote, run or read",
         ),
         (
             // Its second time round, the loop runs the file it wrote.

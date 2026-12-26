@@ -13,6 +13,12 @@ pub use crate::hashing::HOSTED_WINDOWS_CHECKOUT;
 /// own pass.
 pub const WINDOWS_REASON: &str = "it runs on a Windows runner that isn't one of GitHub's hosted images (`windows-latest`, `windows-2025`, `windows-11-arm`); that runner's git config decides its checkout's line endings, which the planner can't see, so it checks its own pass";
 
+/// The reason given for a job whose runner doesn't fix an architecture (STATUS known problem
+/// 49). A planned job's pass key names no architecture, since the plan looks it up before a
+/// runner picks the job up, so a pass from an x64 machine would be found for an Arm one. Left
+/// out, the job checks its own pass, under a key that names `runner.arch`.
+pub const ARCH_REASON: &str = "its runner doesn't fix an architecture (a self-hosted label set without `X64` or `ARM64`, a runner group, a label cigen doesn't know, `runner_platform` without one, or `macos-latest`), and a planned pass names none, so a pass from one architecture would skip the job on the other; it checks its own pass, whose key names the architecture (add `X64` or `ARM64` to its labels or the architecture to `runner_platform`, such as `linux-x64`, or pin the macOS version, such as `macos-15`, to plan it)";
+
 /// The reason given for a job on hosted Windows that changes git's line-ending settings itself.
 pub const WINDOWS_EOL_REASON: &str = "it runs on Windows and changes git's line-ending settings itself (`core.autocrlf`, `core.eol` or `GIT_CONFIG_*`), so the planner can't hash its checkout, and it checks its own pass";
 
@@ -29,6 +35,11 @@ pub(super) fn os_reason(job: &JobDefinition) -> Option<&'static str> {
             .is_err()
             .then_some(UNEVALUATED_REASON)
     })
+}
+
+/// [`ARCH_REASON`] for a job whose runs could land on either architecture.
+pub(super) fn arch_reason(job: &JobDefinition) -> Option<&'static str> {
+    (!super::install::runner_arch_fixed(job)).then_some(ARCH_REASON)
 }
 
 /// The reason given for a job that states `runner_platform` but whose runner reads what the
@@ -231,5 +242,46 @@ mod tests {
         };
         assert_eq!(os_reason(&job), Some(CONTAINER_EXPRESSION_REASON));
         assert!(!CONTAINER_EXPRESSION_REASON.contains("CRLF"));
+    }
+
+    /// A job is planned only when its runner fixes an architecture: by its labels, or by
+    /// `runner_platform` (STATUS known problem 49).
+    #[test]
+    fn a_runner_that_fixes_no_architecture_is_left_out() {
+        let job = |runs_on: &str, platform: &str| JobDefinition {
+            image: "ubuntu-latest".into(),
+            runner_platform: platform.into(),
+            extra: [("runs-on".to_string(), runs_on.to_string())]
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        };
+        for (runs_on, platform) in [
+            ("ubuntu-latest", ""),
+            ("macos-15", ""),
+            ("[self-hosted, linux, X64]", ""),
+            ("[self-hosted, linux]", "linux-arm64"),
+            ("${{ vars.RUNNER }}", "linux-x64"),
+        ] {
+            assert_eq!(arch_reason(&job(runs_on, platform)), None, "{runs_on}");
+        }
+        for (runs_on, platform) in [
+            ("macos-latest", ""),
+            ("[self-hosted, linux]", ""),
+            ("[self-hosted, linux]", "linux"),
+            ("${{ vars.RUNNER }}", "linux"),
+            ("{ group: big }", "macos"),
+        ] {
+            assert_eq!(
+                arch_reason(&job(runs_on, platform)),
+                Some(ARCH_REASON),
+                "{runs_on} {platform}"
+            );
+        }
+        let container = JobDefinition {
+            image: "rust:latest".into(),
+            ..Default::default()
+        };
+        assert_eq!(arch_reason(&container), None);
     }
 }

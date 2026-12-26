@@ -18,6 +18,8 @@ pub struct Listing {
     untracked: BTreeSet<String>,
     /// Tracked gitlinks (mode 160000): submodules, whose own index answers inside them.
     gitlinks: BTreeSet<String>,
+    /// Tracked files git records as executable (mode 100755).
+    executable: BTreeSet<String>,
 }
 
 pub(super) fn entry(dir: &Path, rel: &Path) -> Result<Entry> {
@@ -29,6 +31,49 @@ pub(super) fn entry(dir: &Path, rel: &Path) -> Result<Entry> {
     };
     let listing = crate::pathspec::snapshot_listing(&top, || read(&top))?;
     Ok(listing.entry(&path))
+}
+
+/// Whether git records the tracked file `rel` (from `dir`) as executable, as CI's checkout
+/// makes it. `None` when git doesn't track it as a file there: no repository, outside its work
+/// tree, untracked, or not a plain file.
+pub(super) fn executable(dir: &Path, rel: &Path) -> Result<Option<bool>> {
+    let Some(top) = repository_top(dir)? else {
+        return Ok(None);
+    };
+    let Some(path) = top_path(&top, dir, rel) else {
+        return Ok(None);
+    };
+    let listing = crate::pathspec::snapshot_listing(&top, || read(&top))?;
+    Ok((listing.tracked.contains_key(&path)).then(|| listing.executable.contains(&path)))
+}
+
+/// The files in the listing of the repository `dir` is in, under `dir`, whose path from `dir`
+/// `keep` accepts, as paths from `dir`: tracked, or untracked and not ignored. None outside a
+/// git repository. No git command runs inside a snapshot, and no directory is listed, so a
+/// file name git can't print as UTF-8 elsewhere in the tree doesn't matter.
+pub fn files_matching(dir: &Path, keep: impl Fn(&str) -> bool) -> Result<Option<Vec<String>>> {
+    let Some(top) = repository_top(dir)? else {
+        return Ok(None);
+    };
+    let Some(base) = crate::tree::canonical(dir)
+        .ok()
+        .and_then(|dir| normalised(dir.strip_prefix(&top).ok()?))
+    else {
+        return Ok(None);
+    };
+    let listing = crate::pathspec::snapshot_listing(&top, || read(&top))?;
+    let prefix = if base.is_empty() {
+        String::new()
+    } else {
+        format!("{base}/")
+    };
+    let found = (listing.tracked.keys())
+        .chain(listing.untracked.iter().filter(|path| !path.ends_with('/')))
+        .filter_map(|path| path.strip_prefix(&prefix))
+        .filter(|path| keep(path))
+        .map(str::to_string)
+        .collect::<BTreeSet<_>>();
+    Ok(Some(found.into_iter().collect()))
 }
 
 impl Listing {
@@ -78,7 +123,7 @@ fn top_path(top: &Path, dir: &Path, rel: &Path) -> Option<String> {
     let resolved = match (full.parent(), full.file_name()) {
         (Some(parent), Some(name)) if Path::new(name) != Path::new("..") => {
             // tree: the directory a path is in, to name it from the top level
-            std::fs::canonicalize(parent)
+            crate::tree::canonical(parent)
                 .ok()
                 .map(|parent| parent.join(name))
         }
@@ -87,7 +132,7 @@ fn top_path(top: &Path, dir: &Path, rel: &Path) -> Option<String> {
     let full = match resolved {
         Some(full) => full,
         // tree: the directory git is asked from, when the path's own isn't on disk
-        None => std::fs::canonicalize(dir).ok()?.join(rel),
+        None => crate::tree::canonical(dir).ok()?.join(rel),
     };
     normalised(full.strip_prefix(top).ok()?)
 }
@@ -145,7 +190,8 @@ fn top_level(dir: &Path) -> Result<Option<PathBuf>> {
     }
     let top = String::from_utf8(output.stdout).context("git printed a non-UTF-8 top level")?;
     // tree: the repository's own top level
-    let top = std::fs::canonicalize(top.trim()).context("resolving the repository's top level")?;
+    let top = crate::tree::canonical(Path::new(top.trim()))
+        .context("resolving the repository's top level")?;
     Ok(Some(top))
 }
 
@@ -163,8 +209,14 @@ fn read(top: &Path) -> Result<Listing> {
         } else {
             tag
         };
-        if meta.split(' ').nth(1) == Some("160000") {
-            listing.gitlinks.insert(name.to_string());
+        match meta.split(' ').nth(1) {
+            Some("160000") => {
+                listing.gitlinks.insert(name.to_string());
+            }
+            Some("100755") => {
+                listing.executable.insert(name.to_string());
+            }
+            _ => {}
         }
         listing.tracked.insert(name.to_string(), tag);
     }

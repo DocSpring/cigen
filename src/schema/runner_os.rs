@@ -118,6 +118,48 @@ pub fn runner_platforms(
         .collect()
 }
 
+/// Whether each run of a job on GitHub lands on one architecture whatever runner picks it up
+/// ([`super::platform::labels_fix_arch`]), read as [`runner_platforms`] reads the runs. A job in
+/// a container image with no `runs-on` runs on `ubuntu-latest`, so it does. A run whose labels
+/// are still an expression, or a group without labels, doesn't: only a stated
+/// `runner_platform` with an architecture can fix it.
+pub fn runner_arch_fixed(
+    runs_on: Option<&Value>,
+    image: &str,
+    container: bool,
+    strategy: Option<&Value>,
+) -> Vec<bool> {
+    let entries = strategy
+        .and_then(|strategy| strategy.get("matrix"))
+        .and_then(matrix_entries)
+        .unwrap_or_else(|| vec![Mapping::new()]);
+    let in_group = runs_on.is_some_and(|runs_on| runs_on.get("group").is_some());
+    let runner = runs_on.map_or_else(|| vec![image.to_string()], labels);
+    entries
+        .iter()
+        .map(|entry| {
+            let Some(labels) = fill_matrix(&runner, entry)
+                .iter()
+                .map(|label| super::vendor_labels::github_label(label))
+                .collect::<Option<Vec<String>>>()
+            else {
+                return false;
+            };
+            if runs_on.is_none()
+                && (container
+                    || labels
+                        .iter()
+                        .all(|image| image.trim().is_empty() || is_container_image(image)))
+            {
+                return true;
+            }
+            !labels.is_empty()
+                && !labels.iter().any(|label| label.contains("${{"))
+                && super::platform::labels_fix_arch(&labels, in_group)
+        })
+        .collect()
+}
+
 /// The OS some runner labels name, or `None` while one is still an expression.
 fn labels_os(labels: &[String]) -> Option<RunnerOs> {
     if labels.iter().any(|label| label.contains("${{")) {

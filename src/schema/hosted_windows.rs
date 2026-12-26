@@ -46,6 +46,21 @@ pub fn hosted_linux(
     hosted_only(runs_on, image, container, strategy, hosted_linux_label)
 }
 
+/// Whether every run of a job is on a GitHub-hosted runner, Linux, Windows or macOS: one such
+/// label, filled in from each entry of its `strategy.matrix`, and no container. Each job gets a
+/// new machine, so nothing an earlier job left in `/tmp` is there; a self-hosted or larger
+/// runner, a group or an expression may be a machine that ran other jobs (#605).
+pub fn hosted(
+    runs_on: Option<&Value>,
+    image: &str,
+    container: bool,
+    strategy: Option<&Value>,
+) -> bool {
+    hosted_only(runs_on, image, container, strategy, |label| {
+        hosted_linux_label(label) || hosted_macos_label(label) || hosted_windows_label(label)
+    })
+}
+
 /// Whether every run of a job is on one label `hosted` accepts, and not in a container.
 fn hosted_only(
     runs_on: Option<&Value>,
@@ -70,7 +85,7 @@ fn hosted_only(
 
 /// Whether `label` names a GitHub-hosted Linux image: `ubuntu-latest` or `ubuntu-<yy.mm>`, with
 /// `-arm` for GitHub's Arm64 images.
-fn hosted_linux_label(label: &str) -> bool {
+pub(super) fn hosted_linux_label(label: &str) -> bool {
     let lower = label.trim().to_ascii_lowercase();
     let Some(rest) = lower.strip_prefix("ubuntu-") else {
         return false;
@@ -86,7 +101,7 @@ fn hosted_linux_label(label: &str) -> bool {
 
 /// Whether `label` names a GitHub-hosted macOS image: `macos-latest` or `macos-<version>`, with
 /// the `-large`, `-xlarge` or `-intel` of GitHub's larger and Intel images, which are its own.
-fn hosted_macos_label(label: &str) -> bool {
+pub(super) fn hosted_macos_label(label: &str) -> bool {
     let lower = label.trim().to_ascii_lowercase();
     let Some(rest) = lower.strip_prefix("macos-") else {
         return false;
@@ -99,7 +114,7 @@ fn hosted_macos_label(label: &str) -> bool {
 }
 
 /// Whether `label` names a GitHub-hosted Windows image.
-fn hosted_windows_label(label: &str) -> bool {
+pub(super) fn hosted_windows_label(label: &str) -> bool {
     let lower = label.trim().to_ascii_lowercase();
     let Some(version) = lower.strip_prefix("windows-") else {
         return false;

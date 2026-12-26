@@ -87,19 +87,25 @@ fn git_options_after_the_subcommand_are_checked() {
 #[test]
 fn every_spelling_of_a_writer_counts() {
     for text in [
-        "shuf a -o Makefile\nmake",
-        "link a Makefile\nmake",
-        "iconv -f a -t b -o Makefile a\nmake",
-        "find . -fprintf Makefile x\nmake",
         "gzip -dk a.gz\nmake",
         "xz -d a.xz\nmake",
         "bsdtar xf a.tar\nmake",
         "split -l 1 a\nmake",
-        "openssl enc -in a -out Makefile\nmake",
-        "cpio -i < a.cpio\nmake",
         "python3 -m zipfile -e a.zip .\nmake",
     ] {
         refused_because(text, WROTE);
+    }
+    // `cpio -i` may write its members anywhere, so it's refused for that first (STATUS 59).
+    refused_because("cpio -i < a.cpio\nmake", "a write outside the project");
+    // A write to the build file `make` reads runs it (#659).
+    for text in [
+        "shuf a -o Makefile\nmake",
+        "link a Makefile\nmake",
+        "iconv -f a -t b -o Makefile a\nmake",
+        "find . -fprintf Makefile x\nmake",
+        "openssl enc -in a -out Makefile\nmake",
+    ] {
+        refused_because(text, "a file the step wrote, run or read");
     }
     read("gzip -dc a.gz > a.txt\ncargo build");
     read("xz -l a.xz\nmake");

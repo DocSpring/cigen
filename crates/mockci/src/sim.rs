@@ -33,8 +33,14 @@ pub struct Simulator {
     /// Seconds since the simulation started.
     pub(crate) now: i64,
     pub(crate) default_branch: String,
+    /// The architecture of the machine a self-hosted label set without `X64` or `ARM64` lands
+    /// on, as a pool of both picks one ([`Simulator::pool_arch`]).
+    pub(crate) pool_arch: &'static str,
     /// Files placed in the workspace after checkout, like tools baked into a runner image.
     pub(crate) files: Vec<(String, PathBuf)>,
+    /// Files placed after each checkout in one job alone, by job id: what a dirty self-hosted
+    /// runner's workspace holds that another runner's doesn't.
+    pub(crate) job_files: Vec<(String, String, PathBuf)>,
     pub(crate) stubs: BTreeMap<String, BTreeMap<String, String>>,
     /// Actions that fail after exporting these variables.
     pub(crate) failing_stubs: BTreeMap<String, BTreeMap<String, String>>,
@@ -119,7 +125,9 @@ impl Simulator {
             runs_dir: state.path().join("runs"),
             now: 0,
             default_branch: "main".into(),
+            pool_arch: "X64",
             files: Vec::new(),
+            job_files: Vec::new(),
             stubs: BTreeMap::new(),
             failing_stubs: BTreeMap::new(),
             secrets: BTreeMap::new(),

@@ -15,6 +15,8 @@ impl FloatingPin {
             channel: version,
             output: Some(rust_msrv_output(path)),
             host: None,
+            given: None,
+            login: None,
         }
     }
 }

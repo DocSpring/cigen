@@ -17,11 +17,16 @@ impl Walk<'_> {
         };
         let uses = crate::inputs::checkout_path::in_checkout(uses, self.checkout.as_deref());
         let Some(relative) = uses.strip_prefix("./").and_then(project_path) else {
+            if uses.starts_with("./") {
+                self.note_foreign();
+            }
             return Ok(());
         };
-        // An action in a submodule counts by its pin, checked out or not.
+        // An action in a submodule counts by its pin, checked out or not. Its steps aren't read,
+        // so it may write anywhere outside the project (STATUS 58).
         if let Some(submodule) = self.submodule_holding(&relative) {
             self.files.insert(submodule);
+            self.note_foreign();
             return Ok(());
         }
         if !crate::tree::is_dir(root, Path::new(&relative))? {

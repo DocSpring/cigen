@@ -44,7 +44,7 @@ pub use channel::from_text as rust_channel_from_text;
 pub use context::{ImageContext, image_context, with_image_context};
 pub(super) use fetch::fetch;
 pub use go::{GO, check as check_go_version, parse as go_spec};
-pub use image::{ImageRef, docker_hub_last_pushed};
+pub use image::{ImageRef, docker_hub_last_pushed, login_variable, take_stale_pins};
 pub use index::{ManifestIndex, utc_date};
 pub use java::TEMURIN;
 pub use msrv::{RUST_MSRV, rust_msrv_output};
@@ -86,7 +86,30 @@ pub struct FloatingPin {
     /// installs, for `cigen check-toolchains`. Not hashed: the name it's in already is.
     #[serde(skip)]
     pub host: Option<String>,
+    /// For an action from another repository, the inputs its `uses:` step gives in `with:`, by
+    /// lower-cased name: the literal value, or `None` for one cigen can't see (an expression).
+    /// The check of its steps for downloads reads them (#937 review). Not hashed: the step's
+    /// text already is.
+    #[serde(skip)]
+    pub given: Option<ActionInputs>,
+    /// For an image, the login the job pulls it with, as the config writes it, which the
+    /// digest lookup reads from the environment (#952). Not hashed: a login doesn't change
+    /// what the job runs.
+    #[serde(skip)]
+    pub login: Option<WrittenLogin>,
 }
+
+/// A registry login as the config writes it: a username, and a password that names a secret
+/// (`$REGISTRY_PASSWORD`, `${{ env.REGISTRY_PASSWORD }}`) and never holds one. Either may be
+/// an environment variable's name, which only `cigen hash` reads, from the step it runs in.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct WrittenLogin {
+    pub username: String,
+    pub password: String,
+}
+
+/// The inputs a step gives an action in `with:` ([`FloatingPin::given`]).
+pub type ActionInputs = std::collections::BTreeMap<String, Option<String>>;
 
 /// The `toolchain` of a pin that stands for something the job depends on that cigen can't hash.
 const UNHASHABLE: &str = "unhashable";
@@ -104,6 +127,8 @@ impl FloatingPin {
             host: channel::host(spec),
             channel,
             output: None,
+            given: None,
+            login: None,
         })
     }
 
@@ -124,6 +149,8 @@ impl FloatingPin {
             channel: reason,
             output: None,
             host: None,
+            given: None,
+            login: None,
         }
     }
 
@@ -135,7 +162,17 @@ impl FloatingPin {
             channel: reference,
             output: None,
             host: None,
+            given: None,
+            login: None,
         }
+    }
+
+    /// The image pin with the login the job pulls it with.
+    pub fn with_login(mut self, login: Option<WrittenLogin>) -> Self {
+        if self.toolchain == IMAGE {
+            self.login = login;
+        }
+        self
     }
 
     /// An action from another repository by tag or branch, as `owner/repo@ref` (`action_key`),
@@ -146,17 +183,21 @@ impl FloatingPin {
             channel: key,
             output: None,
             host: None,
+            given: None,
+            login: None,
         }
     }
 
     /// The images a Docker action from another repository runs (`owner/repo[/path]@ref`, as
     /// written), looked up by digest at the commit its ref points to (#851).
-    pub fn action_images(uses: String) -> Self {
+    pub fn action_images(uses: String, given: ActionInputs) -> Self {
         Self {
             toolchain: ACTION_IMAGES.to_string(),
             channel: uses,
             output: None,
             host: None,
+            given: Some(given),
+            login: None,
         }
     }
 
@@ -167,6 +208,8 @@ impl FloatingPin {
             channel: spec,
             output: Some(node_release_output(path)),
             host: None,
+            given: None,
+            login: None,
         }
     }
 
@@ -177,6 +220,8 @@ impl FloatingPin {
             channel: spec,
             output: Some(release_output("go_release", path)),
             host: None,
+            given: None,
+            login: None,
         }
     }
 
@@ -187,6 +232,8 @@ impl FloatingPin {
             channel: spec,
             output: Some(release_output("java_release", path)),
             host: None,
+            given: None,
+            login: None,
         }
     }
 
@@ -198,6 +245,8 @@ impl FloatingPin {
             channel: spec,
             output: Some(release_output(&format!("{toolchain}_release"), path)),
             host: None,
+            given: None,
+            login: None,
         }
     }
 }
@@ -292,7 +341,7 @@ pub fn prefetch_steps(steps: &[serde_json::Value]) {
             let ref_pin = action_key(&uses).map(FloatingPin::action);
             ref_pin
                 .into_iter()
-                .chain([FloatingPin::action_images(uses)])
+                .chain([FloatingPin::action_images(uses, ActionInputs::new())])
         })
         .collect();
     prefetch(&pins);
@@ -353,13 +402,13 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
         return cargo_tool::resolve(channel, &source);
     }
     if toolchain == IMAGE {
-        return image::resolve(channel, &source);
+        return image::resolve(channel, pin.login.as_ref(), &source);
     }
     if toolchain == ACTION {
         return action::resolve(channel, &source);
     }
     if toolchain == ACTION_IMAGES {
-        return action_images::resolve(channel, &source);
+        return action_images::resolve(channel, pin.given.as_ref(), &source);
     }
     match source {
         Source::Live => planned::live_rust(channel),

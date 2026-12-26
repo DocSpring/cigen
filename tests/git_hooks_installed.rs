@@ -108,6 +108,55 @@ fn an_installer_then_a_git_command_makes_the_job_unhashable() {
     }
 }
 
+/// #574: a package manager command that runs a script the project names, or only looks a package
+/// up, isn't npm's `version`, whatever words follow: after an installer it leaves the hash stable.
+/// Where cigen can't tell which word is the command, any `vers` or `veri` word still counts.
+#[test]
+fn a_script_or_a_lookup_after_an_installer_keeps_a_stable_hash() {
+    for command in [
+        "npm run verify",
+        "npm run-script verify",
+        "npm rum verify",
+        "npm urn version",
+        "npm --prefix . run verify",
+        "npm -s run verify -- --version",
+        "npm --loglevel=silent run verify",
+        "pnpm run verify",
+        "bun run verify",
+        "yarn verify",
+        "yarn run verify",
+        "yarn versions",
+        "npm v react version",
+        "npm view react version",
+        "npm info react versions",
+        "npm show react version",
+        "corepack yarn verify",
+    ] {
+        assert!(
+            !unhashable("", &runs(&["npm ci", command]), &[]),
+            "npm ci, then {command}"
+        );
+    }
+    for command in [
+        "npm version patch",
+        "npm --prefix . version",
+        "corepack yarn version",
+        "yarn run version",
+        "yarn workspace app version --patch",
+        "npm --loglevel silent run version",
+        "npm --unknown run verify",
+        // `run` is the value of `--loglevel` there, and `version` the command.
+        "npm --loglevel run version",
+        "pnpm version patch",
+        "bun pm version patch",
+    ] {
+        assert!(
+            unhashable("", &runs(&["npm ci", command]), &[]),
+            "npm ci, then {command}"
+        );
+    }
+}
+
 #[test]
 fn installs_outside_run_steps_count() {
     let commit = runs(&["git commit -m release"]);

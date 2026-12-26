@@ -20,6 +20,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
     summary: "Installs Ruby, runs a frozen `bundle install` and caches the installed gems.",
     family: "ruby",
     providers: &["circleci", "github"],
+    reads_hashed: false,
     requires: &[],
     parameters: &[
         Parameter {

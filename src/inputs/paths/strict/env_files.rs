@@ -80,7 +80,9 @@ pub(super) fn check(
         Some(("PATH", value)) => path_var::safe(value, false, rooted),
         // A program another one runs must be outside the project too.
         Some((name, value)) => {
-            wrappers::exported_safe(name, value, rooted) && safe_assignment(assignment, sourced)
+            wrappers::exported_safe(name, value, rooted)
+                && (safe_assignment(assignment, sourced)
+                    || (!sourced && url_assignment(assignment)))
         }
         None => false,
     };
@@ -128,6 +130,53 @@ fn safe_assignment(text: &str, quotes: bool) -> bool {
         _ => value,
     };
     plain_value(value)
+}
+
+/// `NAME=VALUE` in a `$GITHUB_ENV` line, where VALUE starts with a literal `http://` or
+/// `https://` and each expansion in it is a runner directory or a trim to a safe set of
+/// characters (`${port%%[!0-9]*}`, `lex::trimmed_class`, #586). GitHub reads the file line by
+/// line, so a plain `$port` could hold a line break and set any variable; the trim can't. A URL
+/// names no file in the checkout.
+fn url_assignment(text: &str) -> bool {
+    let Some((name, value)) = text.split_once('=') else {
+        return false;
+    };
+    if !plain_name(name)
+        || STARTUP_VARIABLES.contains(&name)
+        || DIRECTORY_VARIABLES.contains(&name)
+        || name == super::UNSECURE_COMMANDS
+    {
+        return false;
+    }
+    let Some(rest) = value
+        .strip_prefix("https://")
+        .or_else(|| value.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    // Each trim stands in for plain text, and the rest must be a plain value.
+    let mut plain = String::new();
+    let mut rest = rest;
+    while let Some(at) = rest.find("${") {
+        plain.push_str(&rest[..at]);
+        let after = &rest[at + 2..];
+        let length = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(after.len());
+        let Some(class) = super::lex::trimmed_class(&after[length..]) else {
+            // A runner directory (`${HOME}`) is checked by `plain_value` as written.
+            plain.push_str("${");
+            rest = after;
+            continue;
+        };
+        if !plain_name(&after[..length]) {
+            return false;
+        }
+        plain.push_str("trimmed");
+        rest = &after[length + "%%[!".len() + class.len() + "]*}".len()..];
+    }
+    plain.push_str(rest);
+    plain_value(&plain)
 }
 
 /// Letters, digits, `_-./:@+,%`, a number (`$#`), and `$NAME` or `${NAME}` for a runner

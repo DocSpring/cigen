@@ -27,6 +27,7 @@ const FIXTURES: &[(&str, &[&str])] = &[
     ("circleci_flag_parameters", &[".circleci"]),
     ("circleci_outputs", &[".circleci"]),
     ("circleci_placements_local_clone", &[".circleci"]),
+    ("circleci_placements_forced", &[".circleci"]),
     ("command_inputs", &[".circleci", ".github"]),
     ("github_planner", &[".github"]),
     ("github_outputs", &[".github"]),
@@ -60,15 +61,18 @@ fn fixture_dir(name: &str) -> PathBuf {
     support::repo_root().join("integration_tests").join(name)
 }
 
-/// Generates a fixture in a copy of it, without its committed output, and returns the files,
-/// keyed by path relative to the project.
-fn generate(name: &str) -> BTreeMap<PathBuf, String> {
-    let fixture = fixture_dir(name);
-    let config = if fixture.join("cigen.yml").is_file() {
+/// The config a fixture keeps: `cigen.yml`, or the split `.cigen/` directory.
+fn config_of(name: &str) -> &'static str {
+    if fixture_dir(name).join("cigen.yml").is_file() {
         "cigen.yml"
     } else {
         ".cigen"
-    };
+    }
+}
+
+/// A copy of a fixture in a temporary directory, without its committed output.
+fn copy_fixture(name: &str) -> tempfile::TempDir {
+    let fixture = fixture_dir(name);
     let out = tempdir().expect("failed to create tempdir");
     let outputs = output_dirs(name);
     for entry in WalkDir::new(&fixture).into_iter().filter_entry(|entry| {
@@ -85,13 +89,38 @@ fn generate(name: &str) -> BTreeMap<PathBuf, String> {
             fs::copy(entry.path(), &target).unwrap();
         }
     }
+    out
+}
+
+/// Generates a fixture in a copy of it, without its committed output, and returns the files,
+/// keyed by path relative to the project.
+fn generate(name: &str) -> BTreeMap<PathBuf, String> {
+    let out = copy_fixture(name);
+    generate_in(out.path(), name)
+}
+
+/// Generates the fixture `name` copied into `dir` and returns the files it wrote.
+fn generate_in(dir: &Path, name: &str) -> BTreeMap<PathBuf, String> {
     support::cigen()
-        .current_dir(out.path())
+        .current_dir(dir)
         .env("CIGEN_SKIP_CIRCLECI_CLI", "1")
-        .args(["generate", "--config", config])
+        .args(["generate", "--config", config_of(name)])
         .assert()
         .success();
-    read_outputs(out.path(), name)
+    read_outputs(dir, name)
+}
+
+/// Whether `generate --check` (with `extra`) passes in `dir`.
+fn check_passes(dir: &Path, name: &str, extra: &[&str]) -> bool {
+    support::cigen()
+        .current_dir(dir)
+        .env("CIGEN_SKIP_CIRCLECI_CLI", "1")
+        .args(["generate", "--check", "--config", config_of(name)])
+        .args(extra)
+        .output()
+        .expect("cigen runs")
+        .status
+        .success()
 }
 
 /// The committed output of a fixture, keyed like `generate`'s.
@@ -189,4 +218,39 @@ fn split_and_inline_configs_generate_the_same_output() {
         generate("circleci_node_simple_inline"),
         "the split and inline forms of the same config should generate identical files"
     );
+}
+
+/// `generate --check --fast` leaves out only what never changes the generated files (#950), so
+/// on every fixture it passes and fails where `--check` does: with the output just generated,
+/// with a generated file changed, and with one missing. It checks against output it generates
+/// itself, never the committed files: `CIGEN_UPDATE_GOLDEN=1` rewrites those while it runs.
+#[test]
+fn a_fast_check_agrees_with_the_full_check() {
+    for (name, _) in FIXTURES {
+        let dir = copy_fixture(name);
+        let generated = generate_in(dir.path(), name);
+        let both = |dir: &Path| {
+            (
+                check_passes(dir, name, &[]),
+                check_passes(dir, name, &["--fast"]),
+            )
+        };
+        assert_eq!(both(dir.path()), (true, true), "{name}: generated output");
+        let (first, content) = generated.iter().next().expect("a generated file");
+        let path = dir.path().join(first);
+        fs::write(&path, format!("{content}# stale\n")).unwrap();
+        assert_eq!(
+            both(dir.path()),
+            (false, false),
+            "{name}: {} changed",
+            first.display()
+        );
+        fs::remove_file(&path).unwrap();
+        assert_eq!(
+            both(dir.path()),
+            (false, false),
+            "{name}: {} missing",
+            first.display()
+        );
+    }
 }

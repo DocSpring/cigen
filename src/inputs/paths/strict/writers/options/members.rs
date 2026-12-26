@@ -2,7 +2,8 @@
 //! the archive says, whatever directory the command names: tar's `-P` (`--absolute-names`),
 //! bsdtar's `-P` (`--absolute-paths`, `--insecure`), unzip's `-:` and 7-Zip's `-spf`. As root (a
 //! GitHub `container:` job, a root image on CircleCI) a member `/etc/apt/apt.conf.d/x` sets what
-//! the next `apt-get` runs, so an extraction "into /tmp" with one of these is refused.
+//! the next `apt-get` runs, so an extraction "into /tmp" with one of these is refused, and so is
+//! one by any other extractor whose manual doesn't say it strips both (`super::extractors`).
 
 use super::super::super::carried::targets::{BSD_TAR_VALUES, GNU_TAR_VALUES, TAR_VALUES};
 
@@ -43,7 +44,7 @@ pub(super) fn leave(program: &str, args: &[&str]) -> bool {
                 .is_some_and(|letters| !letters.starts_with('-') && letters.contains(':'))
         }),
         "7z" | "7za" | "7zr" | "7zz" => args.iter().any(|text| text.starts_with("-spf")),
-        _ => false,
+        program => super::extractors::writes_anywhere(program, args),
     }
 }
 

@@ -77,7 +77,7 @@ fn without_a_stated_platform_the_job_is_left_out() {
 /// `e2e`, a job on the runner itself (no container) whose runner is the expression and which
 /// states Linux.
 const E2E: &str = "      e2e:\n        image: ubuntu-latest\n        inputs: ['tests/**']\n\
-                   \x20       runner_platform: linux\n\
+                   \x20       runner_platform: linux-x64\n\
                    \x20       github:\n          runs-on: ${{ fromJSON(vars.RUNNER || '\"ubuntu-latest\"') }}\n\
                    \x20       steps:\n          - run: { name: End to end, command: sh tests/test.sh }\n";
 
@@ -136,7 +136,7 @@ fn each_matrix_instance_hashes_its_own_runner() {
     repo.write(
         ".cigen/config.yml",
         "provider: github\nworkflows:\n  ci:\n    skip: planner\n    jobs:\n      test:\n        \
-         matrix:\n          lane: [a, b]\n        inputs: ['src/**']\n        runner_platform: linux\n        \
+         matrix:\n          lane: [a, b]\n        inputs: ['src/**']\n        runner_platform: linux-x64\n        \
          github:\n          runs-on: \"${{ matrix.lane == 'a' && vars.RUNNER_A || vars.RUNNER_B }}\"\n        \
          steps:\n          - run: { name: Run tests, command: sh src/t.sh }\n",
     )
