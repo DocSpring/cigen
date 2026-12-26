@@ -494,6 +494,12 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   `src/orchestrator/after_checks.rs`). `generate` and `validate` warn about an `after_all` job that added nothing
   (`after_all_waits_for_nothing`) and `gates: false` in a workflow with no `after_all` job (`gates_false_unseen`).
   `gates: false` leaves out only the job that sets it, not the jobs that need it. Tests: `tests/after_all.rs`.
+- **Default `working_directory`** (CircleCI, unreleased, on main): the project's `circleci: { working_directory }`, else a
+  workflow's, fills each job's (and each placed form's) `circleci.working_directory` during lowering
+  (`src/config/working_directory.rs`), before input placement reads it, so the two can't drift. The project's and
+  workflows' blocks lose the key. Before, the project's value moved placement only (a false skip) and a workflow's was
+  dropped. GitHub's `defaults.run.working-directory` had no such drift: the provider writes the project's into each
+  workflow. `tests/circleci_default_working_directory.rs`.
 - **Placements** (`placements:`, `when_placed:`, #863, unreleased, on main, CircleCI only): a job's other forms, by
   placement name (`schema/job_placements.rs`). `config/placements.rs` `place` swaps the job for its form: the form's
   `needs`, `after`, `steps` and `circleci` replace the job's, `needs` takes the job's own in as well for the hash

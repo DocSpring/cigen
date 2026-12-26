@@ -126,7 +126,30 @@ check out the project's way. A job's `fetch-depth` is one of its settings, so ch
 isn't an input, so a job that reads history usually has no `inputs` and runs on every push.
 
 A job's `circleci:` block goes into the generated job: `working_directory`, `shell`, `resource_class`, `parallelism` and
-any other CircleCI job key, unchanged. Its `environment` merges with the job's `env:`, and a variable set in both is an
+any other CircleCI job key, unchanged.
+
+A `working_directory` in the project's top-level `circleci:` block is the default for every job, and one in a
+workflow's `circleci:` block is the default for that workflow's jobs (unreleased, on main). A job's own value wins, then
+its workflow's, then the project's, as with `strict_inputs`. cigen writes the default into each job, and places the
+job's inputs by it, so a step that names `~/repo/x` reads the project's `x`:
+
+```yaml
+# cigen.yml
+provider: circleci
+circleci:
+  working_directory: ~/repo
+workflows:
+  ci:
+    jobs:
+      test:
+        image: cimg/base:current
+        inputs: ['src/**']
+        steps:
+          - run: cd ~/repo/src && make test
+```
+
+Before this, the project's value moved where cigen placed `~/` paths but never reached the jobs, which ran in
+`~/project`. A workflow's value was dropped. Its `environment` merges with the job's `env:`, and a variable set in both is an
 error. `context` and `serial-group` go on the job's entry in the workflow, where CircleCI reads them. A job that leaves
 `image` unset can choose its own executor with `machine`, `macos`, `docker` or `executor`; with an `image` or
 `services`, cigen writes `docker` itself, and setting one of those too is an error. `steps`, `requires`, `name`,
