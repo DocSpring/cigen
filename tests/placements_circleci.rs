@@ -277,3 +277,45 @@ fn a_placed_job_that_skips_reports_through_its_stand_in() {
         "{report}"
     );
 }
+
+/// A placements command the shell couldn't run at all is a config error: 127 when it or its
+/// interpreter isn't found (`/usr/bin/env: 'ruby'` on an image without Ruby), 126 when it isn't
+/// executable. The setup job fails, naming the setup image, where a command that ran and failed
+/// only warns (`bad_choices_fall_back_to_the_default_forms`).
+#[test]
+fn a_placements_command_that_couldnt_run_fails_the_setup_job() {
+    for (case, script, executable, code) in [
+        (
+            "missing interpreter",
+            "#!/usr/bin/env cigen-no-such-interpreter\nprint('test=home')\n",
+            true,
+            127,
+        ),
+        ("not executable", PLACE_JOBS, false, 126),
+    ] {
+        let (repo, _) = fixture("test=home\n");
+        repo.write("place-jobs", script);
+        if executable {
+            make_executable(&repo.path().join("place-jobs"));
+        } else {
+            use std::os::unix::fs::PermissionsExt;
+            let path = repo.path().join("place-jobs");
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        let sha = repo.commit(case);
+        let report = simulator(&repo)
+            .run_circleci_with(&push(&sha), serde_json::Map::new())
+            .expect("run the pipeline");
+        let setup = report.job("setup");
+        assert_eq!(setup.result, Outcome::Failure, "{case}: {report}");
+        let text = log(&report, "setup");
+        assert!(
+            text.contains(&format!("couldn't run (exit {code})")),
+            "{case}: {text}"
+        );
+        assert!(
+            text.contains("the placements command couldn't run on the setup image, cimg/base"),
+            "{case}: {text}"
+        );
+    }
+}

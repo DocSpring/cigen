@@ -209,6 +209,10 @@ fn run(
             "maintenance.auto=false",
             "-c",
             "gc.auto=0",
+            // A blob by its ID needs no negotiation, and the local branch a checkout leaves
+            // (`checkout -B`) mustn't be offered as a "have" the server then walks from.
+            "-c",
+            "fetch.negotiationAlgorithm=noop",
             "fetch",
             "--quiet",
             "--no-tags",

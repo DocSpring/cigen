@@ -96,7 +96,7 @@ covers your own workflows as well). Drop the ignore once you run an actionlint r
 - `.circleci/ungated.yml`, with any job waiting for a commit flag: `main.yml` without those jobs, which the setup job
   continues with when it can't tell which flags the commit set ([commit flags](/docs/configuration/#commit-flags)).
 - `.circleci/graph.yml`, with any job in another's `after`, any job that restores a need's outputs, or any placed
-  job: the job graph the setup job's plan reads. It used to be flags on each plan command.
+  job: the job graph the setup job's plan reads.
   CircleCI passes a step's command to bash as one argument, and Linux caps one argument at 128 KiB, so a project of
   about 150 jobs failed with "argument list too long". The plan checks the file's SHA-256 against the one generated
   with the config, so a `graph.yml` that doesn't match runs every job.
@@ -108,7 +108,9 @@ Jobs check out with CircleCI's `checkout` step, or with the shallow-checkout com
 block sets `checkout: { shallow: true }`. The shallow checkout fetches the pipeline's commit (`$CIRCLE_SHA1`) and fails
 if it can't check it out, as when the commit was force-pushed away or is deeper than `fetch_options` reach: the branch's
 tip would be another commit, and a job that tested or hashed it would report on the wrong code. A tag pipeline fails
-the same way when the tag has moved to another commit since the pipeline started.
+the same way when the tag has moved to another commit since the pipeline started. On a branch build, the commit is
+checked out on a local branch of the branch's name, as CircleCI's own checkout does (`git checkout --force -B
+"$CIRCLE_BRANCH" "$CIRCLE_SHA1"`), so a secret scanner can diff against it and a job can push back to it. A tag build stays detached.
 
 Like CircleCI's own checkout, the shallow checkout writes the SSH host keys of github.com, bitbucket.org and gitlab.com
 and, when CircleCI provides one, the project's checkout key (`$CHECKOUT_KEY`), which the repository is set to use. The
@@ -123,7 +125,30 @@ check out the project's way. A job's `fetch-depth` is one of its settings, so ch
 isn't an input, so a job that reads history usually has no `inputs` and runs on every push.
 
 A job's `circleci:` block goes into the generated job: `working_directory`, `shell`, `resource_class`, `parallelism` and
-any other CircleCI job key, unchanged. Its `environment` merges with the job's `env:`, and a variable set in both is an
+any other CircleCI job key, unchanged.
+
+A `working_directory` in the project's top-level `circleci:` block is the default for every job, and one in a
+workflow's `circleci:` block is the default for that workflow's jobs. A job's own value wins, then
+its workflow's, then the project's, as with `strict_inputs`. cigen writes the default into each job, and places the
+job's inputs by it, so a step that names `~/repo/x` reads the project's `x`:
+
+```yaml
+# cigen.yml
+provider: circleci
+circleci:
+  working_directory: ~/repo
+workflows:
+  ci:
+    jobs:
+      test:
+        image: cimg/base:current
+        inputs: ['src/**']
+        steps:
+          - run: cd ~/repo/src && make test
+```
+
+Before this, the project's value moved where cigen placed `~/` paths but never reached the jobs, which ran in
+`~/project`. A workflow's value was dropped. Its `environment` merges with the job's `env:`, and a variable set in both is an
 error. `context` and `serial-group` go on the job's entry in the workflow, where CircleCI reads them. A job that leaves
 `image` unset can choose its own executor with `machine`, `macos`, `docker` or `executor`; with an `image` or
 `services`, cigen writes `docker` itself, and setting one of those too is an error. `steps`, `requires`, `name`,
@@ -150,7 +175,9 @@ the job and step, and says to write `\<<`, which CircleCI turns back into `<<`. 
 
 When the `circleci` CLI is on your `PATH`, the provider runs `circleci config validate` on what it generates and fails
 if CircleCI rejects it. Without the CLI it skips that check, so a config can generate on one machine and fail on
-another.
+another. A CLI that can't validate never fails the generate: no network, no token, or the `circleci` agent helper
+inside a CircleCI job, which exits without reading the config. It gives a warning
+(`CIRCLECI_CLI_COULDNT_VALIDATE`) naming the CLI and what it said, and the configs are written.
 
 ## The plugin protocol
 

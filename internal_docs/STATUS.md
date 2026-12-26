@@ -494,6 +494,12 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   `src/orchestrator/after_checks.rs`). `generate` and `validate` warn about an `after_all` job that added nothing
   (`after_all_waits_for_nothing`) and `gates: false` in a workflow with no `after_all` job (`gates_false_unseen`).
   `gates: false` leaves out only the job that sets it, not the jobs that need it. Tests: `tests/after_all.rs`.
+- **Default `working_directory`** (CircleCI, unreleased, on main): the project's `circleci: { working_directory }`, else a
+  workflow's, fills each job's (and each placed form's) `circleci.working_directory` during lowering
+  (`src/config/working_directory.rs`), before input placement reads it, so the two can't drift. The project's and
+  workflows' blocks lose the key. Before, the project's value moved placement only (a false skip) and a workflow's was
+  dropped. GitHub's `defaults.run.working-directory` had no such drift: the provider writes the project's into each
+  workflow. `tests/circleci_default_working_directory.rs`.
 - **Constant matrix conditions fold** (#1068, unreleased, on main): after a cigen `matrix:` instance's values are filled
   in, a step `if:` that a small grammar reads as constant (string literals, `true`, `false`, `==` case-insensitively,
   `!=`, `!`, `&&`, `||`, parentheses; `orchestrator/matrix_fold.rs`) is folded in `matrix::substitute`: always true
@@ -520,7 +526,8 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   choices file in place of an empty one, so the hash step and the continuation put the form in the job's place, and
   `when_placed` keeps a job that is itself placed. `check` allows `forced` only as a `when_placed` job's one form, with
   `force_default` set and no GitHub provider. Tests: `tests/placements.rs`, `tests/placements_circleci.rs`,
-  `tests/placements_forced.rs`, the module's unit tests.
+  `tests/placements_forced.rs`, the module's unit tests. A placements command the shell couldn't run (126 or 127) fails
+  the setup job (`placements::COULDNT_RUN_EXIT`, `tests/placements_circleci.rs`); every other failure warns.
 - **Waiting whatever the result** (`after_all: finished`, `after: { jobs, when: finished }`, #846, unreleased, on
   main): `src/config/finished.rs` reads both forms before the job is parsed, writes back the plain `after_all: true` and
   `after` list, and sets `Job.after_finished` and `gates: false`. Its `check` refuses `inputs`, `skip`,
@@ -1994,7 +2001,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     Strings YAML 1.1 would read as something else (`yes`, `1_000`, `1:20`) are single-quoted in both files
     (`cigen::yaml11::quote_for_yaml11`), and `tests/circleci_yaml11.rs` checks every generated CircleCI fixture.
     The shallow checkout (`shallow_checkout.yml`, with `checkout: { shallow: true }`) checks out `$CIRCLE_SHA1` or
-    fails; it never falls back to the branch's tip, and a tag that moved since the pipeline started fails too. A fork
+    fails; it never falls back to the branch's tip, and a tag that moved since the pipeline started fails too. A branch
+    build checks the commit out on a local branch of that name (`checkout --force -B`), as CircleCI's checkout does, so
+    secret scanners and jobs that push back find the branch; a tag build stays detached. `circleci config validate`
+    fails the generate only on CircleCI's `ERROR IN CONFIG FILE` verdict; a CLI that can't validate (the in-job agent
+    helper, no network) warns `CIRCLECI_CLI_COULDNT_VALIDATE` (`context.rs`, `tests/circleci_cli_validation.rs`). A fork
     pull request fetches `refs/pull/<number>/head` (`tests/circleci_shallow_checkout.rs`). Before its first fetch it
     runs the provider's SSH preparation (`ssh.rs`, which a local clone's Prepare runs too): the published host keys
     of github.com, bitbucket.org and gitlab.com (`known_hosts`), pinned rather than scanned, `$CHECKOUT_KEY` at 0600

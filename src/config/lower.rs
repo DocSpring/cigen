@@ -229,6 +229,15 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
         }
     }
 
+    // Before anything reads a job's `working_directory`, so input placement and the generated
+    // job see the same directory.
+    if config
+        .providers
+        .iter()
+        .any(|provider| provider == "circleci")
+    {
+        errors.extend(super::working_directory::resolve(&mut config));
+    }
     // Before commands are inlined: a call to one can't hold a `trust_inputs`.
     errors.extend(super::trust_inputs::check(&config));
     // Before commands are inlined, so the steps are as written and every command is still there.

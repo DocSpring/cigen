@@ -2,6 +2,33 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.30
+
+### Skipping
+
+- An image pinned by tag and digest (`golang:1.27-alpine@sha256:…`) is hashed by the reference as written, and no
+  registry is asked. Docker pulls the digest whatever the tag says. cigen used to look the tag up and fail the hash step
+  when the registry had republished it, so a routine base-image rebuild upstream broke every pipeline until someone
+  edited the pin. A tag it couldn't look up ran the job every time; that job now skips.
+
+### CircleCI
+
+- The shallow checkout puts a branch build on a local branch of the branch's name, as CircleCI's own checkout does.
+  It used to leave HEAD detached, so secret scanners that diff against the branch failed, and so did a job that pushes
+  back to it. A tag build stays detached. cigen's fetch of a blob a sparse checkout left out no longer offers the local
+  branch to the server (`fetch.negotiationAlgorithm=noop`), which made the fetch of a file older than the checkout's
+  depth fail. GitHub planners with `checkout: sparse` share that fetch and get the same fix.
+- `cigen generate` no longer fails when the `circleci` CLI on `PATH` can't validate, as inside a CircleCI job, where
+  `circleci` is the agent's helper and exits without reading the config ("Broken pipe"). It warns
+  (`CIRCLECI_CLI_COULDNT_VALIDATE`) and writes the configs. The CLI's verdict that a config is invalid still fails.
+- A placements command that couldn't run at all (exit 126 or 127, such as a script whose interpreter isn't on the setup
+  image) fails the setup job, naming the image. It used to warn and run every job as written, so the pipeline looked
+  green while placing nothing. Any other failure of the command still only warns.
+- A `working_directory` in the project's top-level `circleci:` block is now the default for every job, and one in a
+  workflow's `circleci:` block for that workflow's jobs. A job's own value wins. Before, the project's value moved where
+  cigen placed a step's `~/` paths but was never written into the jobs, which ran in `~/project`, so editing the file a
+  job read could leave it skipping. A workflow's value was dropped.
+
 ## 0.13.29
 
 ### Skipping

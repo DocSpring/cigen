@@ -197,7 +197,15 @@ commands:
               # that tested or hashed it would report on the wrong code.
               git fetch $FETCH_OPTIONS origin "$CIRCLE_SHA1" || \
               git fetch $FETCH_OPTIONS origin "$FETCH_REF" || true
-              if ! git checkout "$CIRCLE_SHA1"; then
+              # On a branch build, check the commit out on a local branch of that name, as
+              # CircleCI's own checkout does: secret scanners diff against it, and a job that
+              # pushes back names it. A tag build, or one with no branch, stays detached.
+              if [ -n "$CIRCLE_BRANCH" ]; then
+                  checked_out() { git checkout --force -B "$CIRCLE_BRANCH" "$CIRCLE_SHA1"; }
+              else
+                  checked_out() { git checkout "$CIRCLE_SHA1"; }
+              fi
+              if ! checked_out; then
                   if [ -n "$CIRCLE_BRANCH" ]; then
                       instead="$CIRCLE_BRANCH's tip"
                   else
@@ -234,10 +242,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.13.29
+        name: Install cigen 0.13.30
         command: |
           set -eu
-          version=0.13.29
+          version=0.13.30
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
@@ -383,10 +391,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.13.29
+        name: Install cigen 0.13.30
         command: |
           set -eu
-          version=0.13.29
+          version=0.13.30
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
@@ -534,10 +542,10 @@ jobs:
     steps:
     - checkout
     - run:
-        name: Install cigen 0.13.29
+        name: Install cigen 0.13.30
         command: |
           set -eu
-          version=0.13.29
+          version=0.13.30
           base="${CIGEN_RELEASE_URL:-https://github.com/DocSpring/cigen/releases/download}"
           system=$(uname -s)
           case "$system" in
