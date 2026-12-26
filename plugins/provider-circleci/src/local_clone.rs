@@ -54,6 +54,7 @@ pub(crate) fn commands() -> Result<Mapping> {
           CIGEN_LOCAL_CLONE: << parameters.mirrors >>
           CIGEN_LOCAL_CLONE_TIMEOUT: << parameters.timeout >>
           CIGEN_LOCAL_CLONE_KEYSCAN: << parameters.keyscan >>
+          CIGEN_LOCAL_CLONE_SSH: ''
           CIGEN_LOCAL_CLONE_PREPARE: ''
         command: |
           export CIGEN_LOCAL_CLONE_SHA=\"$CIRCLE_SHA1\"
@@ -97,6 +98,17 @@ pub(crate) fn commands() -> Result<Mapping> {
             .context("the local clone's commands lost their environment")?;
         environment.insert(variable.into(), script.into());
     }
+    // The SSH preparation every checkout path shares (`crate::ssh`), which Prepare runs before it
+    // fetches.
+    let environment = commands
+        .get_mut(PREPARE_COMMAND)
+        .and_then(|command| command.get_mut("steps"))
+        .and_then(|steps| steps.get_mut(0))
+        .and_then(|step| step.get_mut("run"))
+        .and_then(|run| run.get_mut("environment"))
+        .and_then(Value::as_mapping_mut)
+        .context("the local clone's commands lost their environment")?;
+    environment.insert("CIGEN_LOCAL_CLONE_SSH".into(), crate::ssh::setup().into());
     Ok(commands)
 }
 
@@ -132,4 +144,26 @@ pub(crate) fn prepare_step(job: &JobDefinition, checkout: &CheckoutConfig) -> Op
 pub(crate) fn verify_step(job: &JobDefinition) -> Option<Value> {
     job.local_clone.as_ref()?;
     Some(Value::String(VERIFY_COMMAND.into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Prepare fetches the mirror before any checkout, so it runs the same SSH preparation: on a
+    /// runner with no known hosts its fetch would otherwise wait at ssh's prompt until `timeout`,
+    /// then leave the checkout to fetch everything.
+    #[test]
+    fn prepare_runs_the_shared_ssh_preparation() {
+        let commands = commands().unwrap();
+        let environment = &commands[PREPARE_COMMAND]["steps"][0]["run"]["environment"];
+        let ssh = environment["CIGEN_LOCAL_CLONE_SSH"].as_str().unwrap();
+        crate::ssh::assert_prepared(ssh);
+        assert_eq!(ssh, crate::ssh::setup());
+        let prepare = environment["CIGEN_LOCAL_CLONE_PREPARE"].as_str().unwrap();
+        assert!(
+            prepare.contains(r#"eval "${CIGEN_LOCAL_CLONE_SSH-}""#),
+            "{prepare}"
+        );
+    }
 }

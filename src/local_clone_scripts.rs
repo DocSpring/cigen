@@ -83,14 +83,19 @@ pub const GITHUB_VERIFY: &str = concat!(
 /// tests).
 const CIRCLECI_PREPARE_SWAPS: [(&str, &str); 5] = [
     // GitHub's token goes to each fetch in a header. CircleCI fetches over SSH with the job's
-    // checkout key, as its checkout does: the hosts the checkout scans first are scanned here
-    // too. A pull request from a fork runs code that isn't trusted, as the user that owns the
-    // mirror, so it never touches the mirror (on GitHub, the step's `if:` decides that).
+    // checkout key, as its checkout does: the provider's SSH preparation, which every checkout
+    // it generates runs (`CIGEN_LOCAL_CLONE_SSH`: the published host keys, the checkout key, and
+    // `CIGEN_SSH` in batch mode), runs here first, and the hosts the checkout scans are scanned.
+    // An unknown host or a missing key then fails the fetch at once rather than waiting at a
+    // prompt until `timeout`. A pull request from a fork runs code
+    // that isn't trusted, as the user that owns the mirror, so it never touches the mirror (on
+    // GitHub, the step's `if:` decides that).
     (
         r#"k="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$CIGEN_LOCAL_CLONE_TOKEN" | base64 | tr -d '\n')"; unset CIGEN_LOCAL_CLONE_TOKEN; "#,
         concat!(
             r#"[ -z "${CIRCLE_PR_REPONAME-}" ] || s "it's a pull request from a fork"; "#,
-            r#"for h in ${CIGEN_LOCAL_CLONE_KEYSCAN-}; do mkdir -p ~/.ssh && ssh-keyscan -H "$h" >> ~/.ssh/known_hosts 2>/dev/null; done; "#,
+            r#"CIGEN_SSH="ssh -o BatchMode=yes"; eval "${CIGEN_LOCAL_CLONE_SSH-}"; "#,
+            r#"for h in ${CIGEN_LOCAL_CLONE_KEYSCAN-}; do ssh-keyscan -H "$h" >> ~/.ssh/known_hosts 2>/dev/null; done; "#,
         ),
     ),
     (
@@ -104,7 +109,7 @@ const CIRCLECI_PREPARE_SWAPS: [(&str, &str); 5] = [
     ),
     (
         r#"f() { GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$u.extraheader" GIT_CONFIG_VALUE_0="$k" "#,
-        "f() { ",
+        r#"f() { GIT_SSH_COMMAND="$CIGEN_SSH" "#,
     ),
 ];
 
@@ -159,6 +164,14 @@ mod tests {
             prepare.contains(r#"u="$CIRCLE_REPOSITORY_URL""#),
             "{prepare}"
         );
+        // The provider's SSH preparation, then batch mode for every fetch, even with none.
+        let prepared = (prepare
+            .find(r#"CIGEN_SSH="ssh -o BatchMode=yes"; eval "${CIGEN_LOCAL_CLONE_SSH-}"; "#))
+        .unwrap();
+        let fetch = prepare
+            .find(r#"f() { GIT_SSH_COMMAND="$CIGEN_SSH" timeout"#)
+            .unwrap();
+        assert!(prepared < fetch, "{prepare}");
         assert!(
             verify.contains(
                 r#"[ "$h" = "$w" ] || { echo "ERROR: local clone: the checkout is at $h, not $w""#
