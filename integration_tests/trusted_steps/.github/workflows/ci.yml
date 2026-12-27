@@ -25,16 +25,16 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        69bbf7c49eb7d2f1fae82afb7512d80ce99784f7bc6e68b3c72dd9b1e0773137  .github/cigen/skip-start/action.yml
+        8b741847fdbd2658bee99054a383de97ba00a458064d86481ccb0877fc6c5e27  .github/cigen/skip-start/action.yml
         E
       shell: bash
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: test
-        digest: d54007c6767f7562db606992f385a32b8f0be0c5aa49528636f6a4f4510d4fa0
+        digest: 4ad5a3c8a4b9fa2d631ef105edbf2459ce2e5f3d0b585124613f0235bdd3fae6
         hash-args: --job test --base-dir . --definition-digest 5bb0809712cb202f
-        cigen-version: 0.13.35
+        cigen-version: 0.13.36
     - name: Link plugin gems
       run: |
         for dir in /opt/app/plugins/*/gems; do
