@@ -2930,6 +2930,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `Why::AfterScriptEnv`, #523, `steps/env_files.rs`, `tests/script_env_files.rs`: a text search of the files a step
    names for the three names (leaving out one the step's script names only as an argument of a read-only command,
    `strict/read_only.rs`, #775: `cat`, `cp`, `grep`, `head`, `tail`, `wc`, `diff`, `cmp` in a pipeline of those alone,
+   and the value of a `cargo` or `cross` `--manifest-path` before any `--` (#1088, `tests/cargo_manifest_path.rs`),
    every raw occurrence counted and decided by the paths a word resolves to from each directory, links followed, so `cat
 a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `tests/read_only_file_scan.rs`), a file
    that isn't text counting as a match, followed through every name each holds (the
