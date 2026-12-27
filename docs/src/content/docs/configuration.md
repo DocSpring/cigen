@@ -152,7 +152,7 @@ steps:
 | Key               | What it is                                                                                                                                                                                                                                                       |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `provider`        | Required. `github`, `circleci`, or a list of both.                                                                                                                                                                                                               |
-| `default_branch`  | The repository's default branch, `main` unless set (unreleased, on main). See [the default branch](#the-default-branch).                                                                                                                                         |
+| `default_branch`  | The repository's default branch, `main` unless set. See [the default branch](#the-default-branch).                                                                                                                                                               |
 | `input_groups`    | Named lists of globs that jobs reference as `@name`. See [inputs](/docs/inputs/).                                                                                                                                                                                |
 | `unclaimed`       | Globs of files no job needs, on purpose. See [unclaimed files](/docs/inputs/#unclaimed-files).                                                                                                                                                                   |
 | `strict_inputs`   | `false` sets aside the steps cigen can't read all of, with a warning, rather than failing `generate`. Default `true`; a workflow or job may set its own. See [trusting a step](/docs/inputs/#strict_inputs).                                                     |
@@ -174,7 +174,7 @@ steps:
 
 ### The default branch
 
-`default_branch` (unreleased, on main) names the repository's default branch, for a repository whose default branch
+`default_branch` names the repository's default branch, for a repository whose default branch
 isn't `main`:
 
 ```yaml

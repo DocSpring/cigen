@@ -296,7 +296,7 @@ package's `package.json`, and Yarn's `exec:` scripts. A path through a symbolic 
 leads, and the link counts too, with everything it reaches; a link that leaves the project makes the job run every time.
 One of those that git doesn't track makes the job run every time, except a local package in an untracked folder
 inside a workspace member, such as another member's build output (`"@x/api": "../../packages/api/dist"`). There every
-tracked file of that member is hashed in its place (unreleased, on main). On GitHub a loose version
+tracked file of that member is hashed in its place. On GitHub a loose version
 (`22`, `lts/*`, an `engines.node` range) is hashed as the newest Node release it takes in, so a new release reruns the
 job (see [floating toolchains](/docs/skipping/#floating-toolchains)). Its full reference is
 [`src/modules/node/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/node/README.md).
