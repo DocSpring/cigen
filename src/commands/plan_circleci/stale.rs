@@ -12,7 +12,8 @@ use std::path::Path;
 
 /// Refuses `main` (its text) when `gated` names a job it doesn't run, or, with `ungated` (the
 /// text of `ungated.yml` beside it), when the jobs `main` runs and `ungated` doesn't aren't
-/// exactly `gated`.
+/// exactly `gated`, less the approval jobs `ungated` holds: it holds every gated approval a job
+/// it runs waits for (#1072).
 pub(super) fn check(
     main: &Path,
     text: &str,
@@ -33,8 +34,10 @@ pub(super) fn check(
         return Ok(());
     };
     let kept = jobs(ungated).context("reading ungated.yml")?;
+    let held = approvals(ungated).context("reading ungated.yml")?;
     let left_out: BTreeSet<String> = runs.difference(&kept).cloned().collect();
-    if &left_out != gated {
+    let expected: BTreeSet<String> = gated.difference(&held).cloned().collect();
+    if left_out != expected {
         let show = |names: &BTreeSet<String>| match names.is_empty() {
             true => "none".to_string(),
             false => names.iter().cloned().collect::<Vec<_>>().join(", "),
@@ -47,6 +50,18 @@ pub(super) fn check(
         );
     }
     Ok(())
+}
+
+/// The approval jobs `text`'s workflows hold.
+fn approvals(text: &str) -> Result<BTreeSet<String>> {
+    let mut root: Value = serde_yaml::from_str(text).context("parsing the config")?;
+    root.apply_merge().context("applying `<<` merge keys")?;
+    Ok(workflows(&root)?
+        .iter()
+        .flat_map(|(_, entries)| entries.iter())
+        .filter(|entry| entry.is_approval())
+        .map(|entry| entry.name.clone())
+        .collect())
 }
 
 /// The jobs `text`'s workflows run, other than gates and recorders.
