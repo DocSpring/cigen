@@ -1915,7 +1915,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     pipeline (`--branch`, `--tag`, `--schedule`, `--manual`, `flag_steps::pipeline_args`), and `cigen flags` adds every
     job its `triggers:` leave out to both `off` lists (`src/commit_flags/pipeline.rs`). Without `--branch` or `--tag`
     the pipeline is unknown and every limited job is off. Limited jobs count as gated (`JobDefinition.limited`), so
-    `ungated.yml` leaves them out and a failed plan where one should run is lost. `src/config/job_triggers.rs` checks
+    `ungated.yml` leaves them out and a failed plan where one should run is lost. An approval job is the exception
+    (#1072, unreleased, on main): `flag_gates::without_gated` holds every gated approval a job left in waits for,
+    ungated, with its edges, and `plan_circleci/stale.rs` allows those approvals in `ungated.yml`. Before, the job behind
+    a branch-only approval ran unheld when a branch's plan failed. `tests/circleci_ungated_approvals.rs`; GitHub has no
+    such fallback, and `tests/github_held_jobs_planner_crash.rs` shows a held job still holds when the planner crashes. `src/config/job_triggers.rs` checks
     that they only narrow the workflow's `triggers:` and that a job's `needs` and `built_by` are within them. On GitHub
     Actions (#833, unreleased, on main) `src/config/github_job_condition.rs` turns them into an expression over the
     run's event, ref, base branch and schedule cron (`JobDefinition.left_out_unless`), which starts the job's `if:`

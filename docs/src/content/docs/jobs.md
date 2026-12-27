@@ -985,7 +985,7 @@ string such as `'true'` stays a string. A number with a fraction is an error, si
 So is any other plain value YAML reads as something else (`0x10` and `+5` as numbers, `True` as `true`, `~` or an
 empty value as nothing), and a value with `${{` or `}}` in it.
 
-A condition that's constant once the value is in is folded, as GitHub would read it (unreleased, on main). A step
+A condition that's constant once the value is in is folded, as GitHub would read it. A step
 whose condition is always true loses its `if:`, and a step whose condition is always false isn't in that instance at
 all, so actionlint, which rejects a constant condition, passes on the generated workflow. Each instance then hashes
 only the steps it runs. Only string literals, `true`, `false`, `==`, `!=`, `!`, `&&`, `||` and parentheses fold, and
