@@ -36,6 +36,12 @@ pub struct ConfigDocument {
     #[serde(default)]
     pub unclaimed: Vec<String>,
 
+    /// The repository's default branch, whose passes other branches reuse (default `main`). It's
+    /// what the GitHub workflow runs on pushes to when no `triggers:` say otherwise, and where
+    /// CircleCI looks up a pass after the branch's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_branch: Option<String>,
+
     /// Service containers jobs can name, passed to the provider as written
     #[serde(default)]
     #[schemars(with = "BTreeMap<String, serde_json::Value>")]

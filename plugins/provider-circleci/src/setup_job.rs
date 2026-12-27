@@ -53,7 +53,11 @@ pub(crate) fn build_setup_job(
         // With a pass store, `cigen plan` looks them all up itself.
         if context.store.is_none() {
             for job in &planned {
-                steps.extend(lookup_step(job, context.trust_branch_passes));
+                steps.extend(lookup_step(
+                    job,
+                    context.trust_branch_passes,
+                    context.default_branch(),
+                ));
             }
         }
     }

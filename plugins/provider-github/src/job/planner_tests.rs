@@ -37,6 +37,7 @@ fn a_self_hosted_windows_job_is_planned_like_an_in_job_one() {
     ];
     let commands = Default::default();
     let context = Context {
+        default_branch: "main".to_string(),
         commands: &commands,
         services: Mapping::new(),
         workflow_defaults: Mapping::new(),
@@ -154,6 +155,7 @@ fn the_planner_leaves_out_a_job_whose_runner_it_cant_resolve() {
     ];
     let commands = Default::default();
     let context = Context {
+        default_branch: "main".to_string(),
         commands: &commands,
         services: Mapping::new(),
         workflow_defaults: Mapping::new(),
@@ -214,6 +216,7 @@ fn the_planner_and_the_gate_share_the_workflows_planner_runner() {
     ];
     for (labels, runs_on) in cases {
         let context = Context {
+            default_branch: "main".to_string(),
             commands: &commands,
             services: Mapping::new(),
             workflow_defaults: Mapping::new(),

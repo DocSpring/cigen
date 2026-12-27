@@ -11,6 +11,7 @@ mod code;
 mod command_calls;
 pub mod command_inputs;
 mod command_sections;
+pub mod default_branch;
 pub mod docker_restart;
 mod error;
 pub mod finished;

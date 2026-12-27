@@ -241,6 +241,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                     }),
                 )
                 .chain(
+                    cigen::config::default_branch::warnings(config, root)
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::config::default_branch::CODE.to_string(),
+                            message,
+                        }),
+                )
+                .chain(
                     cigen::config::command_inputs::env::warnings(config)
                         .into_iter()
                         .map(|message| cigen::report::Warning {

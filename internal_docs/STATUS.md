@@ -507,6 +507,13 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   `!=`, `!`, `&&`, `||`, parentheses; `orchestrator/matrix_fold.rs`) is folded in `matrix::substitute`: always true
   drops the `if:`, always false drops the step, so the instance hashes only what it runs. The job's `github: { if: }`
   folds only when true, so a job that never runs stays there for its dependents and the gate. `tests/matrix_conditions.rs`.
+- **`default_branch`** (#1087, unreleased, on main): the top-level `default_branch:` (default `main`, checked as a
+  branch name git accepts, `config/lower/default_branch.rs`) goes to the providers as `CigenSchema.default_branch`.
+  The GitHub default trigger pushes to it (`default_on_value`); CircleCI's pass lookup, `trust_branch_passes`' gate and
+  the outputs restore fall back to it (`CircleciContext::default_branch`); `cigen replay`'s default trigger reads it.
+  `cigen validate` warns `default_branch_unset` when `origin/HEAD` names another branch and it's unset
+  (`config/default_branch.rs`). A module's unset `save_branch` on CircleCI is still `main` (#1090), and `changed_from_main`
+  compares with `main` by name. `tests/default_branch.rs`.
 - **`trust_branch_passes`** (#1075, unreleased, on main, CircleCI only): `circleci: { trust_branch_passes: "<why>" }`
   adds a lookup to the setup job, in a `when` on `main`, that restores a pass under any branch's key for the same hash
   (`passes::lookup_step`). Its value must be the reason, as `trust_inputs`'s is. `config/lower/checks.rs` refuses it in
@@ -3783,7 +3790,7 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     by every branch, and a branch whose config saves a cache under `main`'s key isn't stopped. An HTTP pass store
     (`pass_store: { url }`) closes this: only a pipeline whose checkout and config both come from the default branch
     writes trusted passes (DIRECTION.md, "Pass stores on CircleCI"); S3 on CircleCI isn't built. The default branch
-    is always `main`. The same holds for the kache module's remote on CircleCI: a branch that edits its own config can
+    is `main` unless `default_branch:` names another (#1087). The same holds for the kache module's remote on CircleCI: a branch that edits its own config can
     drop the read-only setting, so with write keys the bucket's policy is the only boundary. Restricting them to
     `save_branch` with a context doesn't work: cigen attaches a job's contexts to every run, and a context restricted
     to one branch fails every other branch's workflow as unauthorized.

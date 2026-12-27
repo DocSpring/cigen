@@ -132,6 +132,17 @@ pub(crate) fn build_circleci_fragments(
 
 /// The context for generating `schema`'s CircleCI configs. `core_version` is the version of the
 /// cigen that is generating.
+impl CircleciContext<'_> {
+    /// The repository's default branch (`default_branch:`, else `main`): the branch whose passes
+    /// and outputs a pipeline looks up after its own branch's.
+    pub(crate) fn default_branch(&self) -> &str {
+        match self.schema.default_branch.as_str() {
+            "" => "main",
+            branch => branch,
+        }
+    }
+}
+
 fn build_context<'a>(schema: &'a CigenSchema, core_version: &str) -> Result<CircleciContext<'a>> {
     if !schema.cigen_install_job.is_empty() {
         bail!(

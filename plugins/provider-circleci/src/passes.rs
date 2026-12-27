@@ -86,10 +86,6 @@ pub(crate) fn parallelism(job: &JobDefinition) -> Result<u64> {
     }
 }
 
-/// The branch whose passes every branch may reuse, as on GitHub, where a branch's cache can
-/// read the default branch's.
-pub(crate) const DEFAULT_BRANCH: &str = "main";
-
 /// The key a pass of `job` on `branch` is saved under (`branch` is a template such as
 /// `{{ .Branch }}`, or a name). Git branch names can't contain `:`, so `branch:<name>:` ends the
 /// key exactly: no other branch's key starts with it.
@@ -281,14 +277,21 @@ pub(crate) fn record_steps(
 /// With `trust_branch_passes` (#1075), a pipeline on the default branch also restores a pass
 /// recorded on any branch for the same hash: every key that starts `branch:`. The project has
 /// said every branch's code is trusted with the default branch's skips.
-pub(crate) fn lookup_step(job: &JobDefinition, trust_branch_passes: bool) -> Vec<Value> {
+///
+/// `default_branch` is the branch whose passes every branch may reuse, as on GitHub, where a
+/// branch's cache can read the default branch's.
+pub(crate) fn lookup_step(
+    job: &JobDefinition,
+    trust_branch_passes: bool,
+    default_branch: &str,
+) -> Vec<Value> {
     let mut restore = Mapping::new();
     restore.insert("name".into(), format!("Look up pass: {}", job.id).into());
     restore.insert(
         "keys".into(),
         Value::Sequence(vec![
             pass_key(&job.id, "{{ .Branch }}").into(),
-            pass_key(&job.id, DEFAULT_BRANCH).into(),
+            pass_key(&job.id, default_branch).into(),
         ]),
     );
     let mut steps = vec![single("restore_cache", Value::Mapping(restore))];
@@ -306,7 +309,7 @@ pub(crate) fn lookup_step(job: &JobDefinition, trust_branch_passes: bool) -> Vec
         equal.insert(
             "equal".into(),
             Value::Sequence(vec![
-                DEFAULT_BRANCH.into(),
+                default_branch.into(),
                 "<< pipeline.git.branch >>".into(),
             ]),
         );
