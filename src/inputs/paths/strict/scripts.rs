@@ -29,6 +29,10 @@ impl Parser<'_> {
         if let Some(placed) = placed {
             self.climbs.get_mut().push((here, placed));
         }
+        // A program file jq reads, for the step walk to read (#1096).
+        let programs = super::jq_modules::program_files(name, rest).into_iter();
+        (self.climbs.get_mut())
+            .extend(programs.map(|file| (here, Placed::JqProgram(self.rules.rooted(&file)))));
         // A function runs its scripts where it's called (the last definition of the name).
         let called = (self.function_scripts.iter().rev())
             .find(|(function, _)| function == name || function == program);

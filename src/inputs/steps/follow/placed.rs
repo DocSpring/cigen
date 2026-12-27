@@ -21,6 +21,7 @@ impl Walk<'_> {
             // `follow` and `script` check.
             Placed::Download(_) => None,
             Placed::Ran(path) | Placed::Script(path) => self.script_out(dir, path),
+            Placed::JqProgram(path) => self.jq_program_out(dir, path),
             Placed::Text(path) => {
                 // A walk without the checkout (the config's own, `unplaced`) can't tell which
                 // files the hash reads; the one with it decides.

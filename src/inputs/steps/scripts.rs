@@ -47,6 +47,46 @@ impl Walk<'_> {
         None
     }
 
+    /// Why the `jq` program file `path`, read by a command run in `dir`, makes the job always run
+    /// (#1096): it's outside the project, a file the job's hash doesn't read, or text that may
+    /// load a module (`import`, `include`, `modulemeta`), which cigen doesn't follow.
+    pub(super) fn jq_program_out(&mut self, dir: &str, path: &str) -> Option<String> {
+        let readings = match path.starts_with('~') {
+            true => Vec::new(),
+            false => crate::inputs::paths::resolve_each(dir, path),
+        };
+        if readings.is_empty() || crate::inputs::paths::resolve(dir, path).is_none() {
+            return Some(format!(
+                "`{path}`, a jq program the step reads, is outside the project"
+            ));
+        }
+        // A walk without the checkout can't tell; the one with it decides.
+        let root = self.root?;
+        for relative in readings {
+            let relative = match &self.checkout {
+                Some(checkout) => (relative.strip_prefix(&format!("{checkout}/")))
+                    .map_or(relative.clone(), str::to_string),
+                None => relative,
+            };
+            if !hashed(root, &relative) {
+                return Some(format!(
+                    "`{path}`, a jq program the step reads, isn't a file the job's hash reads"
+                ));
+            }
+            // An unreadable or non-UTF-8 file refuses, like one that loads a module.
+            let text = crate::tree::read_to_string(root, std::path::Path::new(&relative))
+                .ok()
+                .flatten();
+            if text.is_none_or(|text| crate::inputs::paths::loads_module(&text)) {
+                return Some(format!(
+                    "`{path}`, a jq program the step reads, may load a module (`import`, \
+                     `include` or `modulemeta`), which cigen doesn't follow"
+                ));
+            }
+        }
+        None
+    }
+
     /// Whether `relative` is a script the job's hash reads, or one an earlier step put there from
     /// what it does (a needed job's artifact, an install).
     fn script_placed(&mut self, root: &Path, relative: &str) -> bool {
