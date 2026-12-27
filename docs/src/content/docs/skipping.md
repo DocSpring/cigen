@@ -1531,6 +1531,12 @@ for them, and the planner may skip them while it runs. A gate that reads every n
 a planned job names the jobs that make it run on every commit. A job that runs only when something failed (`failure()`)
 makes nothing run on a green run, and gets no warning.
 
+CircleCI's plan works the same way (unreleased, on main): it keeps every job a staying job requires. A job that always
+runs there, such as a status job with `skip: false`, and lists a job with `inputs` in `needs` keeps that job running on
+every pipeline, even when it found a pass. `cigen validate` gives the same warning when the job takes nothing from the
+need, and suggests `after`. A need counts as used when the job attaches a workspace the need persists to, or restores
+the need's `artifacts`. An approval job gets no warning.
+
 ## Jobs that can never skip
 
 Some jobs have `inputs` but never skip. cigen gives no skip flow to a job that needs a job that always runs, or to one
