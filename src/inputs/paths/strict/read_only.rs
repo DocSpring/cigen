@@ -13,6 +13,10 @@ const READ_ONLY: &[&str] = &[
     "cat", "cmp", "cp", "diff", "egrep", "fgrep", "grep", "head", "tail", "wc",
 ];
 
+/// Cargo's runners, whose `--manifest-path` value is a manifest they read as TOML (#1088). Only
+/// that value counts: every other word of the command is followed as before.
+const MANIFEST_READERS: &[&str] = &["cargo", "cross"];
+
 /// Operators between commands this reads; any other (a subshell, a group, `!`) leaves every
 /// word followed.
 const SEPARATORS: &[&str] = &[";", "&&", "||", "&", "|"];
@@ -110,6 +114,9 @@ fn read_only_arguments<'t>(command: &[&'t Token]) -> Option<Vec<&'t Word>> {
         }
     }
     let (name, arguments) = words.split_first()?;
+    if name.literal && MANIFEST_READERS.contains(&name.text.as_str()) {
+        return Some(manifest_paths(arguments));
+    }
     if !name.literal || !READ_ONLY.contains(&name.text.as_str()) {
         return None;
     }
@@ -117,6 +124,22 @@ fn read_only_arguments<'t>(command: &[&'t Token]) -> Option<Vec<&'t Word>> {
         return copied_from(arguments);
     }
     Some(arguments.to_vec())
+}
+
+/// The values of `--manifest-path X` and `--manifest-path=X`. Arguments after `--` go to the
+/// program cargo runs, so none of them counts.
+fn manifest_paths<'t>(arguments: &[&'t Word]) -> Vec<&'t Word> {
+    let mut paths = Vec::new();
+    let mut words = arguments.iter();
+    while let Some(word) = words.next() {
+        match word.text.as_str() {
+            "--" => break,
+            "--manifest-path" => paths.extend(words.next().copied()),
+            text if text.starts_with("--manifest-path=") => paths.push(*word),
+            _ => {}
+        }
+    }
+    paths
 }
 
 /// `cp`'s sources: every word but the last, its destination. A copy that a later command runs
@@ -174,6 +197,29 @@ mod tests {
             "cat tools/../.env.test; source .env.test",
         ] {
             assert!(!paths(text).contains(".env.test"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_manifest_given_to_cargo_is_read() {
+        let manifest = "crates/a/Cargo.toml".to_string();
+        for text in [
+            "cargo test --manifest-path crates/a/Cargo.toml",
+            "cargo test --manifest-path=crates/a/Cargo.toml",
+            "cargo +stable clippy --manifest-path crates/a/Cargo.toml --all-targets",
+            "cross build --target x --manifest-path ./crates/a/Cargo.toml > /dev/null",
+        ] {
+            assert!(read(text).contains(&manifest), "{text}");
+        }
+        for text in [
+            "cargo test --manifest-path crates/a/Cargo.toml && sh crates/a/Cargo.toml",
+            "cargo run -- crates/a/Cargo.toml",
+            "cargo run -- --manifest-path crates/a/Cargo.toml",
+            "cargo test crates/a/Cargo.toml",
+            "cargo test --manifest-path \"$M\" crates/a/Cargo.toml",
+            "cargo test --manifest-path crates/a/Cargo.toml | sh",
+        ] {
+            assert!(!read(text).contains(&manifest), "{text}");
         }
     }
 }

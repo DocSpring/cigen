@@ -1192,6 +1192,41 @@ A project connected through GitLab has no value that works: CircleCI's docs list
 `scheduled_pipeline_signal: none` there, so the config compiles; its scheduled pipelines still skip jobs that passed,
 like a push.
 
+### When a scheduled pipeline's setup job fails
+
+Nobody watches a scheduled pipeline as it runs, so a nightly whose setup job fails (the cigen download, a stale
+generated file, the continuation call) stays quiet. `circleci: { setup_options: { on_fail } }` (unreleased, on main)
+adds `run` steps to the end of the setup job, which CircleCI runs only when one of its steps failed (`when: on_fail`).
+With `scheduled_only: true`, each step first checks the pipeline's `scheduled_pipeline_signal` and stops on any other
+pipeline:
+
+```yaml
+# cigen.yml
+provider: circleci
+circleci:
+  setup_options:
+    on_fail:
+      scheduled_only: true
+      steps:
+        - run:
+            name: Report the failed nightly
+            command: scripts/notify_failure "Scheduled CI setup failed"
+workflows:
+  ci:
+    jobs:
+      test:
+        image: cimg/base:current
+        inputs: ['src/**']
+        steps:
+          - run: make test
+```
+
+It takes only `run` steps, since CircleCI runs only those after a failure, and cigen sets their `when`. A step may set
+`name`, `command`, `shell`, `environment`, `working_directory`, `no_output_timeout` and `background`. `scheduled_only`
+needs a signal, so `scheduled_pipeline_signal: none` refuses it. A project that doesn't generate for CircleCI refuses
+`on_fail`: GitHub's planner job has no equivalent, and a job with `if: failure()` that `needs` the jobs you watch
+reports a failed run there.
+
 ## Merge queues
 
 A [merge

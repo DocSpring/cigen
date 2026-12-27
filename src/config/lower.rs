@@ -14,8 +14,8 @@ mod default_branch;
 mod needs;
 
 use checks::{
-    check_cigen_install, check_input_groups, check_pass_store, check_trust_branch_passes,
-    check_unclaimed,
+    check_cigen_install, check_input_groups, check_pass_store, check_setup_on_fail,
+    check_trust_branch_passes, check_unclaimed,
 };
 use needs::{merge_after, resolve_sibling_needs};
 
@@ -262,6 +262,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     errors.extend(check_unclaimed(&config));
     errors.extend(check_trust_branch_passes(&config));
     errors.extend(default_branch::check_default_branch(&config));
+    errors.extend(check_setup_on_fail(&config));
     errors.extend(super::skip_mode::check(&config));
     errors.extend(super::skip_false::check(&config));
     errors.extend(super::always_run::check(&config));

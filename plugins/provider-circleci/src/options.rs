@@ -10,6 +10,99 @@ pub(crate) struct SetupOptions {
     pub(crate) image: Option<String>,
     pub(crate) resource_class: Option<String>,
     pub(crate) self_check: Option<SelfCheckOptions>,
+    pub(crate) on_fail: Option<OnFailOptions>,
+}
+
+/// `setup_options: { on_fail: { steps, scheduled_only } }` (#1073): `run` steps the setup job
+/// runs when one of its steps failed (`when: on_fail`), on every pipeline or only on scheduled
+/// ones, which nobody watches as they run.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct OnFailOptions {
+    pub(crate) scheduled_only: bool,
+    /// Each step's `run` mapping, with `command` and whatever else it set.
+    pub(crate) steps: Vec<serde_yaml::Mapping>,
+}
+
+/// The keys of a `run` step `on_fail` takes. cigen sets `when` itself.
+const ON_FAIL_RUN_KEYS: &[&str] = &[
+    "name",
+    "command",
+    "shell",
+    "environment",
+    "working_directory",
+    "no_output_timeout",
+    "background",
+];
+
+fn extract_on_fail(value: &Value) -> Result<OnFailOptions> {
+    let Value::Mapping(map) = value else {
+        bail!(
+            "`setup_options.on_fail` must be a mapping: `on_fail: {{ steps: [...], scheduled_only: true }}`"
+        )
+    };
+    for key in map.keys() {
+        match key.as_str() {
+            Some("steps" | "scheduled_only") => {}
+            _ => bail!(
+                "`setup_options.on_fail` takes `steps` and `scheduled_only`, not `{}`",
+                serde_yaml::to_string(key).unwrap_or_default().trim()
+            ),
+        }
+    }
+    let scheduled_only = match map.get("scheduled_only") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => bail!("`setup_options.on_fail.scheduled_only` must be `true` or `false`"),
+    };
+    let Some(Value::Sequence(listed)) = map.get("steps") else {
+        bail!(
+            "`setup_options.on_fail` needs `steps`: a list of `run` steps to run when the setup job fails"
+        )
+    };
+    if listed.is_empty() {
+        bail!(
+            "`setup_options.on_fail.steps` is empty: list the `run` steps to run when the setup job fails"
+        )
+    }
+    let mut steps = Vec::new();
+    for step in listed {
+        let run = step
+            .as_mapping()
+            .filter(|step| step.len() == 1)
+            .and_then(|step| step.get("run"));
+        let mut run = match run {
+            Some(Value::String(command)) => {
+                let mut run = serde_yaml::Mapping::new();
+                run.insert("command".into(), command.clone().into());
+                run
+            }
+            Some(Value::Mapping(run)) => run.clone(),
+            _ => bail!(
+                "`setup_options.on_fail.steps` takes only `run` steps, since CircleCI runs only those when a step failed (`when: on_fail`), found {}",
+                serde_yaml::to_string(step).unwrap_or_default().trim()
+            ),
+        };
+        for key in run.keys() {
+            let name = key.as_str().unwrap_or_default();
+            if name == "when" {
+                bail!(
+                    "a step in `setup_options.on_fail.steps` sets `when`: cigen runs each one `when: on_fail`, so leave it out"
+                );
+            }
+            if !ON_FAIL_RUN_KEYS.contains(&name) {
+                bail!("a `run` step in `setup_options.on_fail.steps` doesn't take `{name}`");
+            }
+        }
+        if !run.get("command").is_some_and(Value::is_string) {
+            bail!("a `run` step in `setup_options.on_fail.steps` needs a `command`");
+        }
+        run.insert("when".into(), "on_fail".into());
+        steps.push(run);
+    }
+    Ok(OnFailOptions {
+        scheduled_only,
+        steps,
+    })
 }
 
 /// The pipeline value the setup job reads to tell a scheduled pipeline apart
@@ -120,6 +213,10 @@ pub(crate) fn extract_setup_options(raw_config: &Value) -> Result<SetupOptions> 
                 "setup_options.{key} is no longer supported: the setup job downloads the cigen release that generated the config, so every job hashes with the same binary. Remove it."
             );
         }
+    }
+
+    if let Some(on_fail) = map.get("on_fail") {
+        options.on_fail = Some(extract_on_fail(on_fail)?);
     }
 
     if let Some(Value::Mapping(self_map)) = map.get(&Value::String("self_check".into())) {

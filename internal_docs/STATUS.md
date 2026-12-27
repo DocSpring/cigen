@@ -1910,7 +1910,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `pipeline.trigger.type`, the default, or `pipeline.schedule.name` for Server, read from a quoted heredoc since
     CircleCI pastes a schedule's name in raw; neither checked against real
     CircleCI yet; `none` reads neither, for GitLab, whose scheduled pipelines still skip), passing on only the
-    parameter the setup job sets (`cigen_flags_unhonoured`, with commit flags; `build_continuation_steps`). CircleCI
+    parameter the setup job sets (`cigen_flags_unhonoured`, with commit flags; `build_continuation_steps`). `setup_options: { on_fail: { steps, scheduled_only } }` (#1073, unreleased, on main; `options::extract_on_fail`, `setup_job::on_fail_steps`) appends `run` steps, each `when: on_fail`, last in the setup job; `scheduled_only` puts the signal's test before each command and exits 0 on any other pipeline, and is refused with `scheduled_pipeline_signal: none`; only `run` steps, no `when`; `config/lower/checks.rs` refuses `on_fail` in a project without CircleCI (`tests/circleci_setup_on_fail.rs`). CircleCI
     passes the trigger's parameters on to the continued pipeline itself, and its continue API refuses one passed again
     when the trigger set it to a value other than its default ("Conflicting pipeline parameters."): passing them all
     failed every pipeline triggered with such a value, seen on real CircleCI. Commit flags (`flags:`,
@@ -2704,7 +2704,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `file:` directory or npm's bare path, a `link:` or `portal:` package's `package.json`, a tarball a linked package
   names, a workspace member's tarball, a patched `file:` tarball (Yarn's percent-encoded source), or an `exec:`
   script; not when a linked package's source changes outside `inputs`; and every time when a referenced file is
-  gitignored.
+  gitignored. `tests/module_node_link_build_folder.rs` (#1089): a bare path or `link:` into a workspace member's
+  gitignored build folder skips and reruns when the member's sources change, since every tracked file of the member
+  is hashed in its place (`manifest/refs.rs`, `enclosing_member`); a build folder in no listed member runs every time.
 - `tests/module_kache.rs`: a job using the `kache` module sets kache up only when it runs, reruns in mockci when a
   `.kache.toml` or the version changes, and compiles without kache when the action fails after exporting
   `RUSTC_WRAPPER` (mockci's `stub_failing_action`); its CircleCI config uses no pipeline values and the job is still
@@ -2937,6 +2939,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `Why::AfterScriptEnv`, #523, `steps/env_files.rs`, `tests/script_env_files.rs`: a text search of the files a step
    names for the three names (leaving out one the step's script names only as an argument of a read-only command,
    `strict/read_only.rs`, #775: `cat`, `cp`, `grep`, `head`, `tail`, `wc`, `diff`, `cmp` in a pipeline of those alone,
+   and the value of a `cargo` or `cross` `--manifest-path` before any `--` (#1088, `tests/cargo_manifest_path.rs`),
    every raw occurrence counted and decided by the paths a word resolves to from each directory, links followed, so `cat
 a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `tests/read_only_file_scan.rs`), a file
    that isn't text counting as a match, followed through every name each holds (the
