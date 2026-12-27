@@ -1195,7 +1195,7 @@ like a push.
 ### When a scheduled pipeline's setup job fails
 
 Nobody watches a scheduled pipeline as it runs, so a nightly whose setup job fails (the cigen download, a stale
-generated file, the continuation call) stays quiet. `circleci: { setup_options: { on_fail } }` (unreleased, on main)
+generated file, the continuation call) stays quiet. `circleci: { setup_options: { on_fail } }`
 adds `run` steps to the end of the setup job, which CircleCI runs only when one of its steps failed (`when: on_fail`).
 With `scheduled_only: true`, each step first checks the pipeline's `scheduled_pipeline_signal` and stops on any other
 pipeline:
@@ -1718,8 +1718,7 @@ What to know:
 - **Which passes count:** a pipeline reuses passes recorded on its own branch and on `main`, as GitHub's cache scopes
   allow, and never another branch's. A job can behave differently on another branch (`$CIRCLE_BRANCH`,
   `<< pipeline.git.branch >>`, a context only `main` may use), so a pass there says nothing about this one. The default
-  branch is `main` unless the top-level [`default_branch`](/docs/configuration/#the-default-branch) names another
-  (unreleased, on main).
+  branch is `main` unless the top-level [`default_branch`](/docs/configuration/#the-default-branch) names another.
 - **Letting `main` reuse a branch's pass**: with
   `circleci: { trust_branch_passes: "<why every branch is trusted>" }`, a pipeline on `main` also reuses a pass recorded
   on any branch for the same hash, such as the merge commit of a pull request whose head already passed. A changed

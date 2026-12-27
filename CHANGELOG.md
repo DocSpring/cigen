@@ -2,6 +2,32 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.34
+
+### Skipping
+
+- A manifest given to `cargo` or `cross` as `--manifest-path` is read as data (#1088). cigen used to follow the
+  files its text mentions as scripts. One mention could lead to a Markdown guide with a shell snippet, and then every
+  later step was refused. The manifest is still an input, so editing it reruns the job.
+- The `node` module no longer makes every job in a pnpm workspace run every time when a package depends on another
+  member's build output by path (`"@x/api": "../../packages/api/dist"`, a `link:` to a gitignored folder). It hashes
+  every tracked file of the workspace member that holds the folder, so a change to that member's sources reruns the
+  job. A folder in no listed member still runs every time (#1089).
+
+### Config
+
+- A top-level `default_branch:` names the repository's default branch when it isn't `main` (#1087). The GitHub
+  default trigger runs on pushes to it, CircleCI pipelines look a pass up under it after their own branch (and
+  `trust_branch_passes` and the outputs restore use it), and `cigen replay` reads it. `cigen validate` warns
+  (`default_branch_unset`) when the checkout's `origin/HEAD` names another branch and the setting is missing. A name
+  git wouldn't accept is an error.
+
+### CircleCI
+
+- `circleci: { setup_options: { on_fail: { steps, scheduled_only } } }` runs `run` steps at the end of the setup job
+  when one of its steps failed, so a scheduled pipeline nobody watches can report a failed setup job. With
+  `scheduled_only: true`, the steps run only in scheduled pipelines.
+
 ## 0.13.33
 
 ### Commands

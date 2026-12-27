@@ -749,8 +749,7 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   named `echo`, turns off a builtin, holds a heredoc, continues such a line onto the next, uses an indirect expansion (`${!v}`), or names `RUNNER_TEMP` or `_runner_file_commands` is searched as before. So
   is any file the script leads to. A file the step only reads isn't searched: one
   named only as an argument of `cat`, `cp`, `grep`, `head`, `tail`, `wc`, `diff` or `cmp`, in a pipeline of those
-  alone (`cp .env.test .env.development`). So is a manifest given to `cargo` or `cross` as `--manifest-path`
-  (unreleased, on main): cargo reads it as TOML, so its text isn't followed, though it's still hashed. Any other use,
+  alone (`cp .env.test .env.development`). So is a manifest given to `cargo` or `cross` as `--manifest-path`: cargo reads it as TOML, so its text isn't followed, though it's still hashed. Any other use,
   a comment included, searches it. The search follows every
   name a file holds, however deep, including a
   script by its own directory in these spellings only: `$(dirname "$0")`, `$(dirname $0)`,
