@@ -49,7 +49,7 @@ impl Walk<'_> {
 
     /// Why the `jq` program file `path`, read by a command run in `dir`, makes the job always run
     /// (#1096): it's outside the project, a file the job's hash doesn't read, or text that may
-    /// load a module (`import`, `include`), which cigen doesn't follow.
+    /// load a module (`import`, `include`, `modulemeta`), which cigen doesn't follow.
     pub(super) fn jq_program_out(&mut self, dir: &str, path: &str) -> Option<String> {
         let readings = match path.starts_with('~') {
             true => Vec::new(),
@@ -79,8 +79,8 @@ impl Walk<'_> {
                 .flatten();
             if text.is_none_or(|text| crate::inputs::paths::loads_module(&text)) {
                 return Some(format!(
-                    "`{path}`, a jq program the step reads, may load a module (`import` or \
-                     `include`), which cigen doesn't follow"
+                    "`{path}`, a jq program the step reads, may load a module (`import`, \
+                     `include` or `modulemeta`), which cigen doesn't follow"
                 ));
             }
         }

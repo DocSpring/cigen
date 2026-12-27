@@ -2875,8 +2875,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    substitution's commands are read as the step's own by `record_substituted`, on every path a simple command takes, so
    a value in one counts where it stands there, #431), a command after a `|` other than one that runs nothing, a filter
    that runs nothing it reads (`cat`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `cut`, `tr`, `jq`; a `jq` with a
-   library path or the word `import` or `include` in its arguments is refused, and a `-f` program file is read by the
-   step walk, which runs the job every time for one holding either word or not hashed: `strict/jq_modules.rs`,
+   library path, a short option cluster with `f` or `L`, an unseen program (`jq "$PROG"`; the program is the first
+   positional argument past the options' values, as in jq 1.6 to 1.8's `main.c`) or the word `import`, `include` or
+   `modulemeta` in its arguments is refused, `gojq` and `jaq` with any `-f` or unseen argument too, and a `-f` program
+   file is read by the step walk, which runs the job every time for one holding such a word or not hashed:
+   `strict/jq_modules.rs`,
    `Placed::JqProgram`, #1096, `tests/jq_module_load.rs`), an inline
    program `strict/inline.rs` proves only filters or prints, all of it quoted (`inline::proven_filter`, whose `$` and
    glob characters don't count as unseen either, #431), `xargs [-0] [-r] [-n N] rustfmt`, `xargs -0 [-r] rm` with only
