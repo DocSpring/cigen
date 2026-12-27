@@ -41,7 +41,9 @@ BuildKit remains, with remote cache flags such as `--remote-cache`.
 
 - It's a build tool. Each target runs in a container from a definition you can run locally, which cigen doesn't attempt:
   cigen generates CI config and decides whether jobs run.
-- BuildKit's layer cache reuses the unchanged steps of a target that does run. cigen stores no build outputs.
+- BuildKit's layer cache reuses the unchanged steps of a target that does run. cigen caches nothing inside a job that
+  runs: it saves only the files a job lists in [`artifacts:`](/docs/skipping/#handing-outputs-on-with-artifacts), so
+  the jobs after it can run while it skips.
 - It works with any CI that can run a container, Buildkite and GitLab included. cigen generates GitHub Actions and
   CircleCI config only.
 
