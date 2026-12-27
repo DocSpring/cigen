@@ -1324,7 +1324,7 @@ __dir__)`). cigen follows the script either one names. A
   makes cigen refuse the step, a `curl … | sh` installer included: a remote script is an input cigen can't hash.
   Download a pinned file, check its checksum and run it, or run a script from the repository, to let the job skip.
 - A `jq` program can load a module file (`import "m" as m;`, `include "m";`, `modulemeta`) from a library path, and
-  cigen doesn't follow the load (unreleased, on main). So cigen refuses a `jq` command with a library path (`-L lib`,
+  cigen doesn't follow the load. So cigen refuses a `jq` command with a library path (`-L lib`,
   `--library-path`), or with one of those words anywhere in its arguments. It also refuses a program held in a variable
   (`jq "$PROGRAM"`), and a cluster of short options with `f` or `L` in it (`-rf`, `-nL`): write `-r -f`. A program file
   given with `-f` or `--from-file` is read too: it's the first argument that isn't an option or an option's value. If
