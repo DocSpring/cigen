@@ -16,6 +16,7 @@ pub fn substitute(job: &Job, entry: &Entry) -> Result<Job> {
     definition.matrix = None;
     let mut value = serde_yaml::to_value(&definition)?;
     substitute_value(&mut value, entry)?;
+    fold_conditions(&mut value);
     let mut instance: Job = serde_yaml::from_value(value)?;
     // Set by the loader, and never serialized.
     instance.workflow = job.workflow.clone();
@@ -65,6 +66,54 @@ pub fn describe(entry: &BTreeMap<String, String>) -> String {
         .map(|(key, value)| format!("{key}: {value}"))
         .collect();
     format!("{{ {} }}", pairs.join(", "))
+}
+
+/// Each step condition that's constant once the entry is filled in (`matrix_fold`), folded: a
+/// step that always runs loses its `if:`, and one that never runs leaves the instance. The job's
+/// own `github: { if: }` loses its `if:` when always true; when always false it stays as written,
+/// so the job is still there for the jobs that need it and for the gate, which GitHub then sees
+/// skipped.
+fn fold_conditions(job: &mut Value) {
+    let key = Value::from("if");
+    if let Some(Value::Sequence(steps)) = job.get_mut("steps") {
+        steps.retain_mut(|step| {
+            let Value::Mapping(step) = step else {
+                return true;
+            };
+            // `if:` on the step, or in its `run:` options.
+            let holder = match step.get("if") {
+                Some(_) => Some(&mut *step),
+                None => match step.get_mut("run") {
+                    Some(Value::Mapping(run)) if run.contains_key("if") => Some(run),
+                    _ => None,
+                },
+            };
+            let Some(holder) = holder else {
+                return true;
+            };
+            match holder
+                .get(&key)
+                .and_then(Value::as_str)
+                .and_then(super::matrix_fold::constant)
+            {
+                Some(true) => {
+                    holder.remove(&key);
+                    true
+                }
+                Some(false) => false,
+                None => true,
+            }
+        });
+    }
+    if let Some(Value::Mapping(github)) = job.get_mut("github")
+        && github
+            .get(&key)
+            .and_then(Value::as_str)
+            .and_then(super::matrix_fold::constant)
+            == Some(true)
+    {
+        github.remove(&key);
+    }
 }
 
 fn substitute_value(value: &mut Value, entry: &Entry) -> Result<()> {
@@ -219,21 +268,68 @@ mod tests {
         let job = job(concat!(
             "matrix: { os: [linux] }\n",
             "steps:\n",
-            "  - run: make\n    if: matrix.os == 'linux'\n",
-            "  - run: make check\n    if: ${{ matrix.os != 'linux' }}\n",
+            "  - run: make deploy\n    if: ${{ matrix.os == 'linux' && github.ref == 'refs/heads/main' }}\n",
         ));
         let instance = substitute(&job, &entry(&[("os", "linux")])).unwrap();
         let steps = serde_json::to_string(&instance.steps).unwrap();
-        assert!(steps.contains(r#""if":"'linux' == 'linux'""#), "{steps}");
-        assert!(steps.contains("${{ 'linux' != 'linux' }}"), "{steps}");
+        assert!(
+            steps.contains("${{ 'linux' == 'linux' && github.ref == 'refs/heads/main' }}"),
+            "{steps}"
+        );
         assert!(!steps.contains("matrix."), "{steps}");
+    }
+
+    /// #1068: a condition that's constant in an instance is folded, as GitHub reads it (string
+    /// `==` ignores case). Always true drops the `if:`; always false drops the step.
+    #[test]
+    fn constant_conditions_fold_in_each_instance() {
+        let job = job(concat!(
+            "matrix: { tls: [aws-lc, Ring] }\n",
+            "steps:\n",
+            "  - run: make all\n",
+            "  - run: make aws\n    if: ${{ matrix.tls == 'aws-lc' }}\n",
+            "  - run: make ring\n    if: matrix.tls == 'ring'\n",
+            "  - run: { command: make other, if: \"${{ matrix.tls != 'aws-lc' }}\" }\n",
+        ));
+        let commands = |tls: &str| {
+            let instance = substitute(&job, &entry(&[("tls", tls)])).unwrap();
+            let steps = serde_json::to_string(&instance.steps).unwrap();
+            assert!(!steps.contains("\"if\""), "{tls}: {steps}");
+            ["make all", "make aws", "make ring", "make other"]
+                .into_iter()
+                .filter(|command| steps.contains(command))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(commands("aws-lc"), ["make all", "make aws"]);
+        assert_eq!(commands("Ring"), ["make all", "make ring", "make other"]);
+    }
+
+    /// The job's own `if:` loses its condition when always true. When always false it stays as
+    /// written: the job remains for the jobs that need it and for the gate.
+    #[test]
+    fn a_jobs_constant_condition_folds_only_when_true() {
+        let job = job(concat!(
+            "matrix: { os: [linux, macos] }\n",
+            "github: { if: matrix.os == 'linux' }\n",
+            "steps:\n  - run: make\n",
+        ));
+        let linux = substitute(&job, &entry(&[("os", "linux")])).unwrap();
+        assert!(
+            linux
+                .github
+                .as_ref()
+                .is_none_or(|github| github.get("if").is_none())
+        );
+        let macos = substitute(&job, &entry(&[("os", "macos")])).unwrap();
+        let github = serde_json::to_string(&macos.github).unwrap();
+        assert!(github.contains("'macos' == 'linux'"), "{github}");
     }
 
     #[test]
     fn only_a_step_or_jobs_if_is_a_condition() {
         let job = job(concat!(
             "matrix: { os: [linux] }\n",
-            "github: { if: matrix.os == 'linux' }\n",
+            "github: { if: matrix.os == 'linux' && github.event_name == 'push' }\n",
             "steps:\n",
             "  - uses: some/action@v1\n    with: { if: '${{ matrix.os }}', when: matrix.os }\n",
         ));
@@ -243,7 +339,10 @@ mod tests {
         assert!(steps.contains(r#""if":"linux""#), "{steps}");
         assert!(steps.contains(r#""when":"matrix.os""#), "{steps}");
         let github = serde_json::to_string(&instance.github).unwrap();
-        assert!(github.contains("'linux' == 'linux'"), "{github}");
+        assert!(
+            github.contains("'linux' == 'linux' && github.event_name"),
+            "{github}"
+        );
     }
 
     /// An entry with typed values, as a `matrix:` row of booleans, numbers and text.

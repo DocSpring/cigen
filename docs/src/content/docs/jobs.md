@@ -985,6 +985,15 @@ string such as `'true'` stays a string. A number with a fraction is an error, si
 So is any other plain value YAML reads as something else (`0x10` and `+5` as numbers, `True` as `true`, `~` or an
 empty value as nothing), and a value with `${{` or `}}` in it.
 
+A condition that's constant once the value is in is folded, as GitHub would read it (unreleased, on main). A step
+whose condition is always true loses its `if:`, and a step whose condition is always false isn't in that instance at
+all, so actionlint, which rejects a constant condition, passes on the generated workflow. Each instance then hashes
+only the steps it runs. Only string literals, `true`, `false`, `==`, `!=`, `!`, `&&`, `||` and parentheses fold, and
+`==` ignores case, as GitHub's does (`'Ring' == 'ring'` is true). A condition that still reads a context (`github`,
+`env`, `steps`), calls a function or compares numbers stays as written. The job's own `github: { if: }` loses its
+`if:` when always true. When always false it stays, so the job is still there for the jobs that need it and for the
+gate.
+
 Where GitHub's workflow schema reads a boolean or a number, a whole `${{ matrix.<key> }}` goes in with its YAML type:
 the `github:` block's `continue-on-error`, `timeout-minutes`, `strategy: { fail-fast, max-parallel }`,
 `concurrency: { cancel-in-progress }` and `environment: { deployment }`, and a step's `continue-on-error`,
