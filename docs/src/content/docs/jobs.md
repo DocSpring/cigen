@@ -910,7 +910,7 @@ value becomes `_`: `toolchain: ["1.90"]` gives `test-1_90`. Two combinations tha
 and so is a name that doesn't start with a letter.
 
 GitHub refuses a workflow with a job ID of 100 characters or more, which a row with several long values can reach. cigen
-shortens such a name to at most 85 characters (unreleased, on main): its first 74 characters, then `-` and a hash of the
+shortens such a name to at most 85 characters: its first 74 characters, then `-` and a hash of the
 whole name. `test---no-default-features_--features_native-tls-vendored-aarch64-linux-android-build_--lib_--bins_--tests-cross-ubuntu-latest` (126 characters) becomes `test---no-default-features_--features_native-tls-vendored-aarch64-linux-an-05f3020044`. The same
 values always give the same name, and `needs:` entries that name an instance get it too. To choose a readable name
 instead, give an entry `job_name_suffix`, which replaces the values in its name:
