@@ -116,6 +116,7 @@ reasons! {
     SetLongOption => "a `set -o` option cigen doesn't read",
     SetOption => "a `set` option cigen doesn't read",
     SortRuns => "a `sort` option that runs a program",
+    JqModule => "a `jq` library path or a program that may load a module (`import`, `include`), which cigen doesn't follow",
     GoModfile => "`go` with `-modfile`, which reads another `go.mod` and the `go.sum` beside it",
     TeeUnseen => "a `tee` target cigen can't see",
     Trap => "a `trap`",

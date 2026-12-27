@@ -44,6 +44,7 @@ fn refused_line(why: Why) -> (bool, &'static str) {
         Why::Case => (false, "case x in a) echo"),
         Why::CasePattern => (false, "case x in ) echo;; esac"),
         Why::SortRuns => (false, "sort --compress-program=gzip a"),
+        Why::JqModule => (false, "jq -L lib .x f.json"),
         Why::GoModfile => (false, "go test -modfile=ci/go.mod ./..."),
         Why::TeeUnseen => (false, "make | tee $LOG"),
         Why::Group => (false, "echo a }"),

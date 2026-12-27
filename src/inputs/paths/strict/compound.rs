@@ -86,7 +86,7 @@ impl Parser<'_> {
         // be placed. A script it runs is placed at each call instead (#622).
         let (scripts, others): (Vec<_>, Vec<_>) = (self.climbs.get_mut().drain(climbs..))
             .map(|(_, placed)| placed)
-            .partition(Placed::is_script);
+            .partition(Placed::placed_at_call);
         if !others.is_empty() {
             let others: Vec<_> = others.into_iter().map(|placed| (start, placed)).collect();
             return Err((super::carried::climbs_why(&others), at));

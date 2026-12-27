@@ -1322,6 +1322,11 @@ __dir__)`). cigen follows the script either one names. A
   (`sed e`, `system()`, a pipe in its program) or reads its program from a file isn't. Anything else after a pipe
   makes cigen refuse the step, a `curl … | sh` installer included: a remote script is an input cigen can't hash.
   Download a pinned file, check its checksum and run it, or run a script from the repository, to let the job skip.
+- A `jq` program can load a module file (`import "m" as m;`, `include "m";`) from a library path, and cigen doesn't
+  follow the load (unreleased, on main). So a `jq` command with a library path (`-L lib`, `--library-path`), or with the
+  word `import` or `include` anywhere in its arguments, is refused. A program file given with `-f` or `--from-file` is
+  read too: if it holds either word, or isn't a file the job's hash reads, the job always runs. Write the module's
+  definitions into the program file to let the job skip.
 - A value cigen knows is put in before the step is read. A `${{ matrix.<key> }}` whose values are all plain words in the
   job's `strategy.matrix` (its lists, and `include` entries that set a listed key) is read once with each. A cigen
   command's `<< parameters.x >>` is read with its default and with each call's value, whatever the value is: one word,

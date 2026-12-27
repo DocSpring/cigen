@@ -103,6 +103,8 @@ pub(super) fn check(
     match name {
         // GNU takes any unambiguous abbreviation of `--compress-program`.
         "sort" if texts().any(|text| text.starts_with("--co")) => Err((Why::SortRuns, at)),
+        // A module jq loads isn't followed, so it isn't hashed (#1096).
+        _ if super::jq_modules::refused(name, args) => Err((Why::JqModule, at)),
         // The file it names is seen, but not the `.sum` beside it, which the go command reads
         // too (`-modfile=ci/go.mod` reads `ci/go.sum`). Go reads `--x` as `-x`.
         "go" if texts().any(|text| {

@@ -25,6 +25,7 @@ mod hooks;
 pub(in crate::inputs) use hooks::{after_hooks, text_installs_hooks, text_runs_git};
 mod alone;
 mod inline;
+mod jq_modules;
 mod lex;
 mod literals;
 mod logs;
@@ -70,6 +71,7 @@ use lex::{Kind, Token};
 
 pub(in crate::inputs) use carried::{Carried, Left, Placed};
 pub(in crate::inputs) use env_files::mentions as mentions_env_file;
+pub(in crate::inputs) use jq_modules::loads_module;
 pub(in crate::inputs) use lex::numbers_replaced;
 pub(in crate::inputs) use literals::literal_words;
 pub(in crate::inputs) use refusals::{EarlierStep, after_earlier_step};
