@@ -505,6 +505,11 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   `!=`, `!`, `&&`, `||`, parentheses; `orchestrator/matrix_fold.rs`) is folded in `matrix::substitute`: always true
   drops the `if:`, always false drops the step, so the instance hashes only what it runs. The job's `github: { if: }`
   folds only when true, so a job that never runs stays there for its dependents and the gate. `tests/matrix_conditions.rs`.
+- **`trust_branch_passes`** (#1075, unreleased, on main, CircleCI only): `circleci: { trust_branch_passes: "<why>" }`
+  adds a lookup to the setup job, in a `when` on `main`, that restores a pass under any branch's key for the same hash
+  (`passes::lookup_step`). Its value must be the reason, as `trust_inputs`'s is. `config/lower/checks.rs` refuses it in
+  the `github:` block, and the plugin refuses it beside a `pass_store`. mockci's `when`/`unless` model `equal`.
+  `tests/circleci_trust_branch_passes.rs`.
 - **Placements** (`placements:`, `when_placed:`, #863, unreleased, on main, CircleCI only): a job's other forms, by
   placement name (`schema/job_placements.rs`). `config/placements.rs` `place` swaps the job for its form: the form's
   `needs`, `after`, `steps` and `circleci` replace the job's, `needs` takes the job's own in as well for the hash
@@ -520,7 +525,9 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   `--placements` and `--form <job>=<placement>@<digest>:<requires>`. The hash step hashes a placed job as its form.
   The continuation copies the form's definition under the job's name, sets its entry's requires, drops the job's
   recorder, sets the gate to one marker and drops the job's order-only edges. Unplaced `when_placed` jobs join the
-  plan's `off`; placed ones get `CIGEN_PLACED_JOBS`. A config it can't place continues in the default forms. A
+  plan's `off`; placed ones get `CIGEN_PLACED_JOBS`, which names only the placed jobs the plan keeps (#1074,
+  unreleased, on main): `continuation::continue_config` places again without the skipped ones and plans once more, so
+  a `when_placed` job with none left joins `off`. A config it can't place continues in the default forms. A
   `when_placed` job's `forced` form (`placements::FORCED`, #964) is generated like any form, but the place step never
   offers it to the command: with `force_default` set, the step writes `<job>=forced` for each such job into the
   choices file in place of an empty one, so the hash step and the continuation put the form in the job's place, and

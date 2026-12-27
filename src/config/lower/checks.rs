@@ -290,6 +290,27 @@ pub(super) fn check_unclaimed(config: &CigenConfig) -> Vec<ConfigError> {
     errors
 }
 
+/// `trust_branch_passes` (#1075) is CircleCI's alone: GitHub Actions scopes a cache to its
+/// branch, so a run on the default branch can't read a pass a branch saved, and a pass store
+/// decides for itself which passes a run may reuse. Written in the `github:` block, it's refused
+/// rather than ignored.
+pub(super) fn check_trust_branch_passes(config: &CigenConfig) -> Vec<ConfigError> {
+    let written = |block: &Option<serde_yaml::Mapping>| {
+        block
+            .as_ref()
+            .is_some_and(|block| block.contains_key("trust_branch_passes"))
+    };
+    if !written(&config.github) {
+        return Vec::new();
+    }
+    vec![ConfigError::new(
+        ErrorCode::InvalidInput,
+        "`trust_branch_passes` can't work on GitHub Actions: a run on the default branch can't read the cache a branch saved its pass in",
+    )
+    .suggest("Remove it from the `github:` block. It works on CircleCI, whose cache every branch shares: `circleci: { trust_branch_passes: \"<why>\" }`.")
+    .at(&["github", "trust_branch_passes"])]
+}
+
 /// `circleci: { setup_options: { on_fail } }` (#1073) runs steps when CircleCI's setup job fails.
 /// A project that doesn't generate for CircleCI has no setup job, and GitHub's planner job has no
 /// equivalent cigen could map it to, so it's refused rather than ignored.

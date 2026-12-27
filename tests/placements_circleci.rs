@@ -157,6 +157,31 @@ fn the_watchdog_hears_every_placed_job() {
     );
 }
 
+/// A placed job the plan skips runs nowhere, so `CIGEN_PLACED_JOBS` never names it (#1074): the
+/// watchdog hears only the placed jobs that run, and with none left it's left out.
+#[test]
+fn the_watchdog_never_hears_a_placed_job_that_skips() {
+    let (repo, sha) = fixture("test=home\n");
+    let mut sim = simulator(&repo);
+    let report = run(&mut sim, &sha, false);
+    assert!(log(&report, "test").contains("test at home"), "{report}");
+    // `test` skips on its pass at home, and `lint` runs at home for the first time.
+    repo.write("placements.txt", "test=home\nlint=home\n");
+    let sha = repo.commit("place lint too");
+    let report = run(&mut sim, &sha, false);
+    assert!(!ran(&report).contains(&"test".to_string()), "{report}");
+    assert!(log(&report, "lint").contains("lint at home"), "{report}");
+    assert!(
+        log(&report, "watchdog").contains("watching [lint]"),
+        "{report}"
+    );
+    // Both skip: no placed job runs, so neither does the watchdog.
+    let report = run(&mut sim, &sha, false);
+    for job in ["test", "lint", "watchdog"] {
+        assert!(!ran(&report).contains(&job.to_string()), "{job}: {report}");
+    }
+}
+
 /// The force parameter, a failing command and lines naming no form each leave every job as
 /// written, and the watchdog out, with the gate green.
 #[test]

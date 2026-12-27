@@ -14,7 +14,7 @@ use super::entries::{after_edges, restored_edges};
 use super::{channels, plan_with_off};
 use anyhow::{Context, Result, bail};
 use cigen::commit_flags::lists;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// The continued config without the flag-gated jobs, beside `main.yml`.
@@ -74,8 +74,9 @@ pub fn continue_config(
     }
     // Each placed job's form in its place, before planning, so a plan that fails still continues
     // with the forms the jobs hashed as.
-    let (original, placed, left_out) = place(original, placing);
-    let off: BTreeSet<String> = off.union(&left_out).cloned().collect();
+    let written = original;
+    let (original, placed, left_out) = place(written.clone(), placing, &BTreeSet::new());
+    let all_off: BTreeSet<String> = off.union(&left_out).cloned().collect();
     let passed = passed_jobs(passed_dir, hash_dir);
     let channels = hash_dir.map(channels::read).unwrap_or_default();
     // A restored edge plans as an `after` one: the job takes nothing else from the need, so
@@ -94,7 +95,19 @@ pub fn continue_config(
         })
         .and_then(|edges| {
             let hashes = hash_dir.map(hash_files).unwrap_or_default();
-            plan_with_off(&original, &passed, &off, &channels, &edges, &hashes)
+            let planned = plan_with_off(&original, &passed, &all_off, &channels, &edges, &hashes)?;
+            // A placed job the plan skips runs nowhere, so `CIGEN_PLACED_JOBS` doesn't name it
+            // (#1074): a job watching every placed one would wait for it forever. Placed again
+            // without the skipped ones, a `when_placed` job with nothing left placed is left out,
+            // and the plan runs once more with it off.
+            let skipped: BTreeSet<String> =
+                placed.intersection(&planned.skipped).cloned().collect();
+            if skipped.is_empty() {
+                return Ok(planned);
+            }
+            let (again, _, left_out) = place(written.clone(), placing, &skipped);
+            let all_off: BTreeSet<String> = off.union(&left_out).cloned().collect();
+            plan_with_off(&again, &passed, &all_off, &channels, &edges, &hashes)
         });
     let planned = match planned {
         Ok(planned) => {
@@ -120,10 +133,12 @@ pub fn continue_config(
 
 /// `original` with each placed job's form in its place, the jobs placed, and the `when_placed`
 /// jobs left out. A config it can't place in continues with every job in its default form, and
-/// every `when_placed` job left out.
+/// every `when_placed` job left out. A job in `skipped` is placed, but no `when_placed` job counts
+/// it: the plan skips it.
 fn place(
     original: String,
     placing: &super::Placing,
+    skipped: &BTreeSet<String>,
 ) -> (String, BTreeSet<String>, BTreeSet<String>) {
     let waiting: BTreeSet<String> = placing.when_placed.keys().cloned().collect();
     if placing.forms.is_empty() && waiting.is_empty() {
@@ -137,7 +152,11 @@ fn place(
             serde_yaml::from_str(&original).context("parsing the config")?;
         root.apply_merge().context("applying `<<` merge keys")?;
         super::placements::apply(&mut root, &chosen, &placing.forms)?;
-        let left_out = super::placements::when_placed(&mut root, &placing.when_placed, &chosen);
+        let running: BTreeMap<String, String> = (chosen.iter())
+            .filter(|(job, _)| !skipped.contains(*job))
+            .map(|(job, placement)| (job.clone(), placement.clone()))
+            .collect();
+        let left_out = super::placements::when_placed(&mut root, &placing.when_placed, &running);
         // serde_yaml writes YAML 1.2, which leaves `no` or `on` unquoted: quote each string that
         // CircleCI's YAML 1.1 would read as something else, as `generate` wrote it.
         let text = cigen::yaml11::quote_for_yaml11(&serde_yaml::to_string(&root)?)?;
