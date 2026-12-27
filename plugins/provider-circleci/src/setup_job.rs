@@ -124,6 +124,9 @@ pub(crate) fn build_setup_job(
     if context.schema.commit_flags {
         steps.push(flag_steps::check_step());
     }
+    if let Some(on_fail) = &context.setup_options.on_fail {
+        steps.extend(on_fail_steps(on_fail, context.scheduled_signal)?);
+    }
     job.insert("steps".into(), Value::Sequence(steps));
     Ok(Value::Mapping(job))
 }
@@ -294,4 +297,36 @@ pub(crate) fn build_self_check_step(options: &SelfCheckOptions) -> Value {
     let mut wrapper = Mapping::new();
     wrapper.insert(Value::String("run".into()), Value::Mapping(run_map));
     Value::Mapping(wrapper)
+}
+
+/// The project's `on_fail` steps, last, each `when: on_fail`. With `scheduled_only`, each first
+/// checks the pipeline's scheduled signal and stops, passing, on any other pipeline.
+fn on_fail_steps(
+    on_fail: &crate::options::OnFailOptions,
+    signal: crate::options::ScheduledSignal,
+) -> Result<Vec<Value>> {
+    let guard = if on_fail.scheduled_only {
+        let Some((prelude, test)) = signal.test() else {
+            anyhow::bail!(
+                "`setup_options.on_fail.scheduled_only` needs a way to tell a scheduled pipeline apart, and `scheduled_pipeline_signal: none` gives none: remove `scheduled_only`, or name the signal your CircleCI defines"
+            );
+        };
+        format!(
+            "{prelude}if ! {test}; then\n  echo 'Not a scheduled pipeline: this step runs only when a scheduled pipeline fails.'\n  exit 0\nfi\n"
+        )
+    } else {
+        String::new()
+    };
+    Ok((on_fail.steps.iter())
+        .map(|run| {
+            let mut run = run.clone();
+            if let Some(Value::String(command)) = run.get("command") {
+                let command = format!("{guard}{command}");
+                run.insert("command".into(), command.into());
+            }
+            let mut step = Mapping::new();
+            step.insert("run".into(), Value::Mapping(run));
+            Value::Mapping(step)
+        })
+        .collect())
 }

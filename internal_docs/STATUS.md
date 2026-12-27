@@ -1903,7 +1903,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `pipeline.trigger.type`, the default, or `pipeline.schedule.name` for Server, read from a quoted heredoc since
     CircleCI pastes a schedule's name in raw; neither checked against real
     CircleCI yet; `none` reads neither, for GitLab, whose scheduled pipelines still skip), passing on only the
-    parameter the setup job sets (`cigen_flags_unhonoured`, with commit flags; `build_continuation_steps`). CircleCI
+    parameter the setup job sets (`cigen_flags_unhonoured`, with commit flags; `build_continuation_steps`). `setup_options: { on_fail: { steps, scheduled_only } }` (#1073, unreleased, on main; `options::extract_on_fail`, `setup_job::on_fail_steps`) appends `run` steps, each `when: on_fail`, last in the setup job; `scheduled_only` puts the signal's test before each command and exits 0 on any other pipeline, and is refused with `scheduled_pipeline_signal: none`; only `run` steps, no `when`; `config/lower/checks.rs` refuses `on_fail` in a project without CircleCI (`tests/circleci_setup_on_fail.rs`). CircleCI
     passes the trigger's parameters on to the continued pipeline itself, and its continue API refuses one passed again
     when the trigger set it to a value other than its default ("Conflicting pipeline parameters."): passing them all
     failed every pipeline triggered with such a value, seen on real CircleCI. Commit flags (`flags:`,
