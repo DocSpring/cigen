@@ -2891,7 +2891,10 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `strict/jq_modules.rs`,
    `Placed::JqProgram`, #1096, `tests/jq_module_load.rs`), an inline
    program `strict/inline.rs` proves only filters or prints, all of it quoted (`inline::proven_filter`, whose `$` and
-   glob characters don't count as unseen either, #431), `xargs [-0] [-r] [-n N] rustfmt`, `xargs -0 [-r] rm` with only
+   glob characters don't count as unseen either, #431), the single-quoted program or pattern of `grep`, `jq` or `tr`
+   (`strict/program_text.rs`, #1095: a `-e` value or the first operand, never with `-f`; jq's program found by `jq_modules::program_at`, and a jq command that may load a module refused whole
+   by `jq_modules::refused`, #1096; a `Word::single_quoted` word only;
+   its files still named and hashed, `tests/quoted_filter_args.rs`), `xargs [-0] [-r] [-n N] rustfmt`, `xargs -0 [-r] rm` with only
    delete options straight after one simple, confined `find … -print0` that isn't a function (below), or
    `docker login --password-stdin`, since a pipe may
    carry a script's name or text (`echo $S | xargs sh`, so `curl … | sh` always runs: a remote script is an input cigen
@@ -3460,7 +3463,8 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
    (`strict/why.rs`), and the refusal's error gives its hint, a spelling the grammar reads (`strict/hints.rs`):
    `strict/tests/hints.rs` checks a
    refused line and the hint's example for every reason, and `tests/strict_hints_hashed.rs` that each file a hint names
-   is hashed. The raw-text check (move words even split by quotes, `$'…'`, `/dev/stdin`, the directory options of `env`,
+   is hashed. The raw-text check (move words even split by quotes, `$'…'` outside quotes (`guard/ansi.rs`, #1095: any
+   `$'` counts in text with a `#`, `<<`, backslash, backtick or `$(`), `/dev/stdin`, the directory options of `env`,
    `make`, `git`, `pnpm`, `docker` and `podman`) is an extra refusal only: it never places a step. PowerShell and cmd
    scripts are placed only as one plain literal command; a `shell:` cigen
    doesn't read, and `BASH_ENV`, `ENV` or a directory variable in a job's, block's or step's `env:`, are unplaced. The

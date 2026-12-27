@@ -37,6 +37,7 @@ impl Lexer<'_> {
     }
 
     pub(super) fn word(&mut self, at: usize) -> Result<Token, (Why, usize)> {
+        let word_start = self.index;
         let mut text = String::new();
         let mut literal = true;
         // Something but quotes keeps it from being literal: an expansion, a glob, braces.
@@ -198,6 +199,15 @@ impl Lexer<'_> {
             }
         }
         let plain = plain.unwrap_or(text.len());
+        let written = &self.text[self
+            .chars
+            .get(word_start)
+            .map_or(self.text.len(), |(at, _)| *at)..self.at()];
+        let single_quoted = !self.windows
+            && self.index - word_start >= 2
+            && written.starts_with('\'')
+            && written.ends_with('\'')
+            && written.matches('\'').count() == 2;
         let assignment = text[..plain].split_once('=').is_some_and(|(name, _)| {
             !name.is_empty()
                 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -216,6 +226,7 @@ impl Lexer<'_> {
                     expansions,
                     quoted,
                     only_quoted: !literal && !not_only_quotes,
+                    single_quoted,
                 }),
                 at,
             });
@@ -237,6 +248,7 @@ impl Lexer<'_> {
                 expansions: Vec::new(),
                 quoted: Vec::new(),
                 only_quoted: false,
+                single_quoted: false,
             }),
             at,
         });

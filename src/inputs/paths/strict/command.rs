@@ -289,7 +289,9 @@ impl Parser<'_> {
         };
         // A value cigen doesn't see may name a script wherever it stands, except in a command
         // that runs nothing (`expansions`); a proven filter's own arguments are its program text.
-        let unknown = super::proven::unknown(&words, rest, &self.known());
+        // A filter's single-quoted program or pattern is its own text (#1095).
+        let program = super::program_text::positions(&name, rest);
+        let unknown = super::proven::unknown(&words, rest, &self.known(), &program);
         if !allowed
             && expansions::names_unseen(&name, &words[first], &unknown, &redirects, filter, &rooted)
         {

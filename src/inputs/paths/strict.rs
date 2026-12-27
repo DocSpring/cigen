@@ -33,6 +33,7 @@ mod nested;
 mod path_var;
 mod patterns;
 mod piped;
+mod program_text;
 mod programs;
 mod project_text;
 mod proven;
