@@ -113,6 +113,9 @@ message CigenSchema {
   // `placements: { force_default }`: the boolean pipeline parameter that runs every job in its
   // default form. Empty for none
   string placement_force_default = 24;
+  // The repository's default branch (`default_branch:`, else `main`): the GitHub default
+  // trigger's push branch, and the branch whose passes a CircleCI pipeline looks up after its own.
+  string default_branch = 25;
 }
 
 // An S3-compatible bucket of passes (`pass_store: { s3 }`)

@@ -177,7 +177,11 @@ pub(crate) fn receive_steps(job: &JobDefinition, context: &CircleciContext) -> R
     let mut attach = Mapping::new();
     attach.insert("at".into(), WORKSPACE_DIR.into());
     steps.push(single("attach_workspace", Value::Mapping(attach)));
-    steps.extend(producers.iter().map(|producer| restore_step(&producer.id)));
+    steps.extend(
+        producers
+            .iter()
+            .map(|producer| restore_step(&producer.id, context.default_branch())),
+    );
     for producer in &producers {
         let env = [
             ("CIGEN_JOB", job.id.clone()),
@@ -197,7 +201,7 @@ pub(crate) fn receive_steps(job: &JobDefinition, context: &CircleciContext) -> R
 /// The restore of `producer`'s outputs entry, this branch's first and then the default
 /// branch's, as the setup job looks up its pass. The keys hold a placeholder for the checksum
 /// until the plan skips the producer and writes it in; until then they match nothing.
-fn restore_step(producer: &str) -> Value {
+fn restore_step(producer: &str, default_branch: &str) -> Value {
     let unplanned = |branch: &str| {
         entry_prefix(producer, branch).replacen(
             &format!("{{{{ checksum \"/tmp/cigen/hashes/{producer}\" }}}}"),
@@ -214,7 +218,7 @@ fn restore_step(producer: &str) -> Value {
         "keys".into(),
         Value::Sequence(vec![
             unplanned("{{ .Branch }}").into(),
-            unplanned(crate::passes::DEFAULT_BRANCH).into(),
+            unplanned(default_branch).into(),
         ]),
     );
     single("restore_cache", Value::Mapping(restore))

@@ -79,6 +79,7 @@ pub fn config_to_proto(
         // The orchestrator sets it for the output directory; `.` is the project itself.
         base_dir: String::new(),
         act_node: config.act.as_ref().is_some_and(|act| act.node),
+        default_branch: config.default_branch().to_string(),
         // A job with `triggers:` is left out the way a flag-gated one is, by `cigen flags`.
         commit_flags: !config.flags.is_empty()
             || config

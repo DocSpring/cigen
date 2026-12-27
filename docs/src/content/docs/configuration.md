@@ -152,6 +152,7 @@ steps:
 | Key               | What it is                                                                                                                                                                                                                                                       |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `provider`        | Required. `github`, `circleci`, or a list of both.                                                                                                                                                                                                               |
+| `default_branch`  | The repository's default branch, `main` unless set (unreleased, on main). See [the default branch](#the-default-branch).                                                                                                                                         |
 | `input_groups`    | Named lists of globs that jobs reference as `@name`. See [inputs](/docs/inputs/).                                                                                                                                                                                |
 | `unclaimed`       | Globs of files no job needs, on purpose. See [unclaimed files](/docs/inputs/#unclaimed-files).                                                                                                                                                                   |
 | `strict_inputs`   | `false` sets aside the steps cigen can't read all of, with a warning, rather than failing `generate`. Default `true`; a workflow or job may set its own. See [trusting a step](/docs/inputs/#strict_inputs).                                                     |
@@ -170,6 +171,39 @@ steps:
 | `github`          | Passed to the GitHub provider untouched.                                                                                                                                                                                                                         |
 | `circleci`        | Passed to the CircleCI provider untouched.                                                                                                                                                                                                                       |
 | `$schema`         | Ignored by cigen, so an editor can find the [JSON schema](#json-schemas).                                                                                                                                                                                        |
+
+### The default branch
+
+`default_branch` (unreleased, on main) names the repository's default branch, for a repository whose default branch
+isn't `main`:
+
+```yaml
+# cigen.yml
+provider: circleci
+default_branch: master
+workflows:
+  ci:
+    jobs:
+      test:
+        image: cimg/base:current
+        inputs: ['src/**']
+        steps:
+          - run: make test
+```
+
+- **GitHub Actions:** a workflow with no `triggers:` and no `on:` runs on pushes to it, pull requests and merge
+  queues. Without the setting it runs on pushes to `main`, so in a `master` repository it would never run on a push
+  to the default branch, and pull requests would have no passes to reuse. Runs already read the default branch from
+  the event wherever they record or trust passes, so explicit `triggers:` need nothing more.
+- **CircleCI:** a pipeline looks a job's pass up under its own branch, then this one. `trust_branch_passes` trusts
+  other branches' passes on it, and a job that takes [outputs](/docs/skipping/#handing-outputs-on-with-artifacts)
+  falls back to its producers' outputs saved on it. A module's unset `save_branch` is still `main` on CircleCI: set
+  it too.
+- **`cigen replay`** reads a workflow with no `triggers:` as running on pushes to it.
+
+The value must be a branch name git accepts (`git check-ref-format --branch`), or `generate` fails. `cigen validate`
+warns (`default_branch_unset`) when the checkout's `origin/HEAD` names another branch and `default_branch` isn't set.
+A CI checkout often has no `origin/HEAD`, so cigen never reads the default branch from git when generating.
 
 A config with no `provider` is an error:
 

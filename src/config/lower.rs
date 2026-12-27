@@ -10,6 +10,7 @@ use serde_yaml::{Mapping, Value};
 use std::collections::BTreeSet;
 
 mod checks;
+mod default_branch;
 mod needs;
 
 use checks::{
@@ -44,6 +45,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
         }),
         input_groups: top.input_groups,
         unclaimed: top.unclaimed,
+        default_branch: top.default_branch,
         services: top.services,
         cigen_install: top.cigen_install,
         pass_store: top.pass_store,
@@ -259,6 +261,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     errors.extend(check_input_groups(&config));
     errors.extend(check_unclaimed(&config));
     errors.extend(check_trust_branch_passes(&config));
+    errors.extend(default_branch::check_default_branch(&config));
     errors.extend(check_setup_on_fail(&config));
     errors.extend(super::skip_mode::check(&config));
     errors.extend(super::skip_false::check(&config));

@@ -44,6 +44,8 @@ pub(crate) struct Context<'a> {
     pub(crate) planner_runners: BTreeMap<String, Vec<String>>,
     /// `act: { node: true }`: jobs whose actions need Node install it under `act`.
     pub(crate) act_node: bool,
+    /// The repository's default branch (`default_branch:`), which the default trigger runs on.
+    pub(crate) default_branch: String,
     /// The folders of each workflow's sparse planner checkout (`planner: { checkout: sparse }`,
     /// `planner::sparse`), by workflow; a workflow whose planner checks out in full isn't here.
     pub(crate) planner_sparse: BTreeMap<String, Vec<String>>,
@@ -174,6 +176,10 @@ impl<'a> Context<'a> {
         }
         Ok(Self {
             act_node: schema.act_node,
+            default_branch: match schema.default_branch.as_str() {
+                "" => "main".to_string(),
+                branch => branch.to_string(),
+            },
             commands: &schema.commands,
             services,
             workflow_defaults: raw,

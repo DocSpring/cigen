@@ -18,7 +18,10 @@ pub fn left_out(config: &CigenConfig, workflow: &str, branch: Option<&str>) -> O
         .and_then(|block| block.get("on"))
         .or_else(|| config.github.as_ref().and_then(|block| block.get("on")));
     let push = match on {
-        None => return branch_filter(&["main".to_string()], &[], branch, "the default trigger"),
+        None => {
+            let default = [config.default_branch().to_string()];
+            return branch_filter(&default, &[], branch, "the default trigger");
+        }
         Some(on) => push_trigger(on),
     };
     let push = match push {
@@ -118,6 +121,20 @@ mod tests {
 
     fn reason(on: &str, branch: &str) -> Option<String> {
         left_out(&config(on), "ci", Some(branch))
+    }
+
+    /// With no `on:`, the default trigger runs on pushes to the default branch (#1087).
+    #[test]
+    fn the_default_trigger_follows_the_default_branch() {
+        let mut config = CigenConfig::default();
+        config
+            .workflows
+            .insert("ci".into(), serde_yaml::from_str("{}").expect("a workflow"));
+        assert_eq!(left_out(&config, "ci", Some("main")), None);
+        assert!(left_out(&config, "ci", Some("master")).is_some());
+        config.default_branch = Some("master".into());
+        assert_eq!(left_out(&config, "ci", Some("master")), None);
+        assert!(left_out(&config, "ci", Some("main")).is_some());
     }
 
     #[test]

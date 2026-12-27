@@ -15,6 +15,7 @@ fn builder_job_does_not_receive_download_step() {
     let job = job_with_sources("build_cigen", &[]);
     let commands = Default::default();
     let context = Context {
+        default_branch: "main".to_string(),
         commands: &commands,
         services: Mapping::new(),
         workflow_defaults: Mapping::new(),
@@ -68,6 +69,7 @@ fn job_mode_context(
     commands: &std::collections::BTreeMap<String, CommandDefinition>,
 ) -> Context<'_> {
     Context {
+        default_branch: "main".to_string(),
         commands,
         services: Mapping::new(),
         workflow_defaults: Mapping::new(),

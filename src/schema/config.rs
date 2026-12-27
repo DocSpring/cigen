@@ -23,6 +23,9 @@ pub struct CigenConfig {
     /// Globs of files no job needs as an input, on purpose (`cigen unclaimed`)
     pub unclaimed: Vec<String>,
 
+    /// The repository's default branch (`default_branch:`), when set
+    pub default_branch: Option<String>,
+
     /// Service containers jobs can name
     pub services: Mapping,
 
@@ -82,6 +85,11 @@ pub struct CigenConfig {
 }
 
 impl CigenConfig {
+    /// The repository's default branch: `default_branch:`, else `main`.
+    pub fn default_branch(&self) -> &str {
+        self.default_branch.as_deref().unwrap_or("main")
+    }
+
     /// The top-level block for one provider, if there is one.
     pub fn provider_block(&self, provider: &str) -> Option<&Mapping> {
         match provider {

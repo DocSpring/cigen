@@ -102,6 +102,7 @@ mod tests {
         commands: &'a BTreeMap<String, cigen::plugin::protocol::CommandDefinition>,
     ) -> Context<'a> {
         Context {
+            default_branch: "main".to_string(),
             commands,
             services: serde_yaml::from_str(services).unwrap(),
             workflow_defaults: Mapping::new(),

@@ -45,6 +45,13 @@
       },
       "default": {}
     },
+    "default_branch": {
+      "description": "The repository's default branch, whose passes other branches reuse (default `main`). It's\nwhat the GitHub workflow runs on pushes to when no `triggers:` say otherwise, and where\nCircleCI looks up a pass after the branch's own.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "flags": {
       "description": "Commit flags: a text in the built commit's subject that makes more run, by name:\n`{ run_all: { subject: '[run all]', effect: rerun } }`",
       "type": "object",

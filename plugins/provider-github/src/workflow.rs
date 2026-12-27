@@ -146,7 +146,7 @@ pub(crate) fn render_workflow_file(
 
     let on_key = Value::String("on".into());
     if !workflow_map.contains_key(&on_key) {
-        workflow_map.insert(on_key.clone(), default_on_value());
+        workflow_map.insert(on_key.clone(), default_on_value(&context.default_branch));
     }
 
     let mut context = context.clone();
@@ -212,11 +212,11 @@ pub(crate) fn render_workflow_file(
     Ok(crate::pin_comments::annotate(&rendered))
 }
 
-pub(crate) fn default_on_value() -> Value {
+pub(crate) fn default_on_value(default_branch: &str) -> Value {
     let mut push_mapping = Mapping::new();
     push_mapping.insert(
         Value::String("branches".into()),
-        Value::Sequence(vec![Value::String("main".into())]),
+        Value::Sequence(vec![Value::String(default_branch.into())]),
     );
 
     let mut on_mapping = Mapping::new();

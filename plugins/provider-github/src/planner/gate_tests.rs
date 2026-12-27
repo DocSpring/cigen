@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 pub(super) fn context(pass_store: Option<PassStore>) -> Context<'static> {
     static COMMANDS: BTreeMap<String, cigen::plugin::protocol::CommandDefinition> = BTreeMap::new();
     Context {
+        default_branch: "main".to_string(),
         commands: &COMMANDS,
         services: Mapping::new(),
         workflow_defaults: Mapping::new(),

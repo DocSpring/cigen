@@ -26,7 +26,7 @@ use cigen::commit_flags::baseline::Baselines;
 use clap::Args;
 use std::path::{Path, PathBuf};
 
-/// The branch whose commits record baselines, as pass records name it (`passes::DEFAULT_BRANCH`).
+/// The branch whose commits record baselines: `changed_from_main` compares with `main` by name.
 const MAIN: &str = "main";
 
 #[derive(Debug, Args)]
