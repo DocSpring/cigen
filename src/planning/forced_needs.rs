@@ -6,6 +6,9 @@
 //! to `after`; one it reads only through every need's results and outputs (`toJSON(needs)`,
 //! `needs.*`) can't, and the job is a gate `cigen_gate` can stand in for. A need it really uses is
 //! left alone.
+//!
+//! CircleCI's plan keeps every job a staying job requires the same way, so a job without a skip
+//! flow that `needs` a job with one, and takes nothing from it, keeps it running (#1077).
 
 use super::condition::{configured_condition, runs_only_on_failure_or_cancel};
 use super::local::github_workflows;
@@ -63,8 +66,62 @@ pub fn forced_by(
         .collect())
 }
 
-/// Every [`Forcing`] in the GitHub workflows under `skip: planner`, in workflow and job order.
+/// Every [`Forcing`]: in the GitHub workflows under `skip: planner`, in workflow and job order,
+/// then on CircleCI, in job order.
 pub fn forcing(
+    config: &CigenConfig,
+    config_file: &str,
+    project_root: &Path,
+) -> Result<Vec<Forcing>> {
+    let mut found = github_forcing(config, config_file, project_root)?;
+    found.extend(circleci_forcing(config, project_root)?);
+    Ok(found)
+}
+
+/// On CircleCI (#1077), the plan keeps every job a staying job requires, so a job without a skip
+/// flow keeps each job with one that it `needs` and takes nothing from. A need it restores the
+/// outputs of may skip already, and an approval decides nothing about its needs' work.
+fn circleci_forcing(config: &CigenConfig, project_root: &Path) -> Result<Vec<Forcing>> {
+    if !config
+        .providers
+        .iter()
+        .any(|provider| provider == "circleci")
+    {
+        return Ok(Vec::new());
+    }
+    let mut expanded = config.clone();
+    crate::orchestrator::expand_instances(&mut expanded)?;
+    crate::modules::expand_jobs(&mut expanded, "circleci", project_root)?;
+    let flows = crate::skip_flow::SkipFlows::new(&expanded);
+    let skips = |id: &str| flows.of(id, "circleci").is_ok();
+    let mut found = Vec::new();
+    for (id, job) in &expanded.jobs {
+        let Err(reason) = flows.of(id, "circleci") else {
+            continue;
+        };
+        if crate::skip_flow::is_approval(job) {
+            continue;
+        }
+        let restored = crate::orchestrator::after_checks::restored_needs(&expanded, "circleci", id);
+        let movable: Vec<String> = (job.needs.iter())
+            .filter(|need| skips(need) && !job.after.contains(need) && !restored.contains(need))
+            .filter(|need| consumption(&expanded, "circleci", id, need, true).is_empty())
+            .cloned()
+            .collect();
+        if !movable.is_empty() {
+            found.push(Forcing {
+                job: id.clone(),
+                reason: reason.to_string(),
+                movable,
+                gated: Vec::new(),
+            });
+        }
+    }
+    Ok(found)
+}
+
+/// Every [`Forcing`] in the GitHub workflows under `skip: planner`, in workflow and job order.
+fn github_forcing(
     config: &CigenConfig,
     config_file: &str,
     project_root: &Path,
@@ -149,7 +206,7 @@ fn message(forcing: &Forcing) -> String {
     if !movable.is_empty() {
         text.push_str(&format!(
             " `{job}` takes nothing from {list}: list {it} in its `after` instead of `needs`, and \
-             GitHub still waits for {it} while the planner may skip {it}.",
+             `{job}` still waits for {it} while the planner may skip {it}.",
             list = and_list(movable),
             it = pronoun(movable),
         ));

@@ -1322,7 +1322,7 @@ change, skip as usual.
   [`cigen generate --check`](/docs/cli/#checking-the-files) in CI or a pre-commit hook to catch it. On CircleCI,
   `setup_options: { self_check: { enabled: true } }` runs `cigen generate --check --fast` in the setup job and fails it
   when any generated file differs: the setup config, the continued `main.yml`, `ungated.yml`, the plan graph, and
-  another provider's files (unreleased, on main). Before, it compared `.circleci/config.yml` alone. The log shows a diff
+  another provider's files. The log shows a diff
   of each stale file. A check that can't run, such as one whose config no longer loads, fails the job too. With
   `commit_on_diff: true` it regenerates, commits the files `cigen generate` changed and pushes before it fails. It
   stages only those files, so a file another step left in the checkout is never committed, and the log lists what the
@@ -1537,6 +1537,12 @@ for them, and the planner may skip them while it runs. A gate that reads every n
 a planned job names the jobs that make it run on every commit. A job that runs only when something failed (`failure()`)
 makes nothing run on a green run, and gets no warning.
 
+CircleCI's plan works the same way: it keeps every job a staying job requires. A job that always
+runs there, such as a status job with `skip: false`, and lists a job with `inputs` in `needs` keeps that job running on
+every pipeline, even when it found a pass. `cigen validate` gives the same warning when the job takes nothing from the
+need, and suggests `after`. A need counts as used when the job attaches a workspace the need persists to, or restores
+the need's `artifacts`. An approval job gets no warning.
+
 ## Jobs that can never skip
 
 Some jobs have `inputs` but never skip. cigen gives no skip flow to a job that needs a job that always runs, or to one
@@ -1679,7 +1685,7 @@ What to know:
   `<< pipeline.git.branch >>`, a context only `main` may use), so a pass there says nothing about this one. The default
   branch is `main` unless the top-level [`default_branch`](/docs/configuration/#the-default-branch) names another
   (unreleased, on main).
-- **Letting `main` reuse a branch's pass** (unreleased, on main): with
+- **Letting `main` reuse a branch's pass**: with
   `circleci: { trust_branch_passes: "<why every branch is trusted>" }`, a pipeline on `main` also reuses a pass recorded
   on any branch for the same hash, such as the merge commit of a pull request whose head already passed. A changed
   input still runs the job, and another branch still reuses only its own passes and `main`'s. The setting means trusting

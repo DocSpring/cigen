@@ -596,7 +596,7 @@ can set `local_clone` so its checkout borrows from a mirror there, while the job
 - **`when_placed:`** a job with `when_placed: [home]` runs only when some job placed under `home` runs, and is left
   out of the pipeline otherwise (the gate doesn't wait for it). It gets the names of the placed jobs that run, sorted
   and space-separated, in `CIGEN_PLACED_JOBS`. Use it for a job that watches the placed jobs, or cleans up after them.
-  A placed job that skips on its pass isn't named (unreleased, on main), and with every placed job skipping, the
+  A placed job that skips on its pass isn't named, and with every placed job skipping, the
   `when_placed` job is left out. The command still chooses before the skips are known: a job hashes as the form it was
   placed in, and its pass is looked up under that hash, so the choice comes first.
   No job may wait for it, and [`after_all`](/docs/jobs/#after_all) leaves it out.
