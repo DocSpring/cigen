@@ -505,6 +505,11 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   `!=`, `!`, `&&`, `||`, parentheses; `orchestrator/matrix_fold.rs`) is folded in `matrix::substitute`: always true
   drops the `if:`, always false drops the step, so the instance hashes only what it runs. The job's `github: { if: }`
   folds only when true, so a job that never runs stays there for its dependents and the gate. `tests/matrix_conditions.rs`.
+- **`trust_branch_passes`** (#1075, unreleased, on main, CircleCI only): `circleci: { trust_branch_passes: "<why>" }`
+  adds a lookup to the setup job, in a `when` on `main`, that restores a pass under any branch's key for the same hash
+  (`passes::lookup_step`). Its value must be the reason, as `trust_inputs`'s is. `config/lower/checks.rs` refuses it in
+  the `github:` block, and the plugin refuses it beside a `pass_store`. mockci's `when`/`unless` model `equal`.
+  `tests/circleci_trust_branch_passes.rs`.
 - **Placements** (`placements:`, `when_placed:`, #863, unreleased, on main, CircleCI only): a job's other forms, by
   placement name (`schema/job_placements.rs`). `config/placements.rs` `place` swaps the job for its form: the form's
   `needs`, `after`, `steps` and `circleci` replace the job's, `needs` takes the job's own in as well for the hash

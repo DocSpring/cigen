@@ -52,7 +52,9 @@ pub(crate) fn build_setup_job(
         steps.push(hash_jobs_step(&planned, context, &graph));
         // With a pass store, `cigen plan` looks them all up itself.
         if context.store.is_none() {
-            steps.extend(planned.iter().map(|job| lookup_step(job)));
+            for job in &planned {
+                steps.extend(lookup_step(job, context.trust_branch_passes));
+            }
         }
     }
     let mut after = vec![graph.clone()];

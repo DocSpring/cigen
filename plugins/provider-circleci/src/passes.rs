@@ -277,7 +277,11 @@ pub(crate) fn record_steps(
 /// branch or on the default branch. A pass on another branch never counts: a job can behave
 /// differently there (`$CIRCLE_BRANCH`, `<< pipeline.git.branch >>`, a context only `main` may
 /// use), so its pass says nothing about this branch.
-pub(crate) fn lookup_step(job: &JobDefinition) -> Value {
+///
+/// With `trust_branch_passes` (#1075), a pipeline on the default branch also restores a pass
+/// recorded on any branch for the same hash: every key that starts `branch:`. The project has
+/// said every branch's code is trusted with the default branch's skips.
+pub(crate) fn lookup_step(job: &JobDefinition, trust_branch_passes: bool) -> Vec<Value> {
     let mut restore = Mapping::new();
     restore.insert("name".into(), format!("Look up pass: {}", job.id).into());
     restore.insert(
@@ -287,5 +291,31 @@ pub(crate) fn lookup_step(job: &JobDefinition) -> Value {
             pass_key(&job.id, DEFAULT_BRANCH).into(),
         ]),
     );
-    single("restore_cache", Value::Mapping(restore))
+    let mut steps = vec![single("restore_cache", Value::Mapping(restore))];
+    if trust_branch_passes {
+        let mut any = Mapping::new();
+        any.insert(
+            "name".into(),
+            format!("Look up pass on any branch: {}", job.id).into(),
+        );
+        let key = pass_key(&job.id, "");
+        let prefix = key.strip_suffix(':').unwrap_or(&key);
+        any.insert("keys".into(), Value::Sequence(vec![prefix.into()]));
+        let mut when = Mapping::new();
+        let mut equal = Mapping::new();
+        equal.insert(
+            "equal".into(),
+            Value::Sequence(vec![
+                DEFAULT_BRANCH.into(),
+                "<< pipeline.git.branch >>".into(),
+            ]),
+        );
+        when.insert("condition".into(), Value::Mapping(equal));
+        when.insert(
+            "steps".into(),
+            Value::Sequence(vec![single("restore_cache", Value::Mapping(any))]),
+        );
+        steps.push(single("when", Value::Mapping(when)));
+    }
+    steps
 }

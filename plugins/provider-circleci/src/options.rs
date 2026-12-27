@@ -140,6 +140,20 @@ pub(crate) fn extract_setup_options(raw_config: &Value) -> Result<SetupOptions> 
     Ok(options)
 }
 
+/// `trust_branch_passes` (#1075): the reason every branch's code is trusted with the default
+/// branch's skips, as `trust_inputs` gives its reason. Absent, the default branch reuses only its
+/// own passes.
+pub(crate) fn extract_trust_branch_passes(raw_config: &Value) -> Result<bool> {
+    match raw_config.get("trust_branch_passes") {
+        None => Ok(false),
+        Some(Value::String(why)) if !why.trim().is_empty() => Ok(true),
+        Some(other) => bail!(
+            "`circleci: {{ trust_branch_passes }}` must say why every branch's code is trusted with the default branch's skips, as text: `trust_branch_passes: \"<why>\"`, found {}",
+            serde_yaml::to_string(other).unwrap_or_default().trim()
+        ),
+    }
+}
+
 pub(crate) fn extract_checkout_config(raw_config: &Value) -> CheckoutConfig {
     let mut config = CheckoutConfig::default();
 

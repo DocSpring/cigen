@@ -189,7 +189,28 @@ fn expand_into(
             let condition = match body.get("condition") {
                 Some(Yaml::Bool(b)) => *b,
                 Some(Yaml::String(s)) if s == "true" || s == "false" => s == "true",
-                other => bail!("mockci models only boolean `condition`s, found {other:?}"),
+                // `equal: [a, b, ...]`: every value the same, compared as text once pipeline
+                // values are filled in.
+                Some(Yaml::Mapping(logic)) if logic.len() == 1 && logic.contains_key("equal") => {
+                    let Some(Yaml::Sequence(values)) = logic.get("equal") else {
+                        bail!("`equal` needs a list of values");
+                    };
+                    let texts: Vec<String> = values
+                        .iter()
+                        .map(|value| match value {
+                            Yaml::String(text) => Ok(text.clone()),
+                            Yaml::Bool(b) => Ok(b.to_string()),
+                            Yaml::Number(n) => Ok(n.to_string()),
+                            other => {
+                                bail!("mockci compares only scalars in `equal`, found {other:?}")
+                            }
+                        })
+                        .collect::<Result<_>>()?;
+                    texts.windows(2).all(|pair| pair[0] == pair[1])
+                }
+                other => {
+                    bail!("mockci models only boolean and `equal` `condition`s, found {other:?}")
+                }
             };
             if condition == (name == "when") {
                 let Some(Yaml::Sequence(inner)) = body.get("steps") else {

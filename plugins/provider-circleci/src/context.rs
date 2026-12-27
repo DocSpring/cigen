@@ -42,6 +42,9 @@ pub(crate) struct CircleciContext<'a> {
     pub(crate) pipeline: crate::pipeline_values::PipelineUses,
     /// An HTTP pass-record store (`pass_store: { url }`), in place of the CircleCI cache.
     pub(crate) store: Option<Store>,
+    /// `circleci: { trust_branch_passes: "<why>" }` (#1075): on the default branch, the setup job
+    /// also reuses a pass recorded on any branch for the same hash.
+    pub(crate) trust_branch_passes: bool,
     /// The folders of the setup job's sparse checkout (`planner: { checkout: sparse }`,
     /// `sparse.rs`); empty for a full one.
     pub(crate) planner_sparse: Vec<String>,
@@ -148,6 +151,7 @@ fn build_context<'a>(schema: &'a CigenSchema, core_version: &str) -> Result<Circ
     crate::setup_config::add_setup_parameters(&mut raw_config, &schema.placement_force_default)?;
 
     let orbs_without_pipeline_values = extract_pinned_orbs(&raw_config)?;
+    let trust_branch_passes = crate::options::extract_trust_branch_passes(&raw_config)?;
     let mut context = CircleciContext {
         schema,
         setup_options: extract_setup_options(&raw_config)?,
@@ -162,6 +166,7 @@ fn build_context<'a>(schema: &'a CigenSchema, core_version: &str) -> Result<Circ
         orbs_without_pipeline_values,
         pipeline: Default::default(),
         store: store(schema)?,
+        trust_branch_passes,
         // One setup job plans every workflow, so only the top-level `planner:` can set it, and
         // each workflow carries the same value.
         planner_sparse: if schema
@@ -174,6 +179,11 @@ fn build_context<'a>(schema: &'a CigenSchema, core_version: &str) -> Result<Circ
             Vec::new()
         },
     };
+    if context.trust_branch_passes && context.store.is_some() {
+        bail!(
+            "`circleci: {{ trust_branch_passes }}` reuses passes from the CircleCI cache, which every branch shares, but `pass_store` keeps them in an HTTP store, which decides itself which passes a pipeline may reuse: remove one of the two"
+        );
+    }
     context.pipeline = crate::pipeline_values::scan_jobs(&context)?;
 
     Ok(context)
