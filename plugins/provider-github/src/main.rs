@@ -7,6 +7,7 @@ mod context;
 mod hash_step;
 mod install;
 mod job;
+mod job_ids;
 mod left_out;
 mod logins;
 mod params;

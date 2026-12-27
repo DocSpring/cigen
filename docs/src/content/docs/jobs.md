@@ -909,6 +909,36 @@ keeps only letters, digits, `-` and `_`, the characters both GitHub and CircleCI
 value becomes `_`: `toolchain: ["1.90"]` gives `test-1_90`. Two combinations that would get the same name are an error,
 and so is a name that doesn't start with a letter.
 
+GitHub refuses a workflow with a job ID of 100 characters or more, which a row with several long values can reach. cigen
+shortens such a name to at most 85 characters (unreleased, on main): its first 74 characters, then `-` and a hash of the
+whole name. `test---no-default-features_--features_native-tls-vendored-aarch64-linux-android-build_--lib_--bins_--tests-cross-ubuntu-latest` (126 characters) becomes `test---no-default-features_--features_native-tls-vendored-aarch64-linux-an-05f3020044`. The same
+values always give the same name, and `needs:` entries that name an instance get it too. To choose a readable name
+instead, give an entry `job_name_suffix`, which replaces the values in its name:
+
+```yaml
+# cigen.yml
+provider: github
+workflows:
+  ci:
+    jobs:
+      test:
+        image: rust:latest
+        inputs: ['src/**']
+        matrix:
+          - target: aarch64-linux-android
+            features: --no-default-features --features native-tls
+            job_name_suffix: android-tls
+          - target: x86_64-unknown-linux-gnu
+            features: --all-features
+            job_name_suffix: linux
+        steps:
+          - run: cargo test --target ${{ matrix.target }} ${{ matrix.features }}
+```
+
+These instances are `test-android-tls` and `test-linux`. `job_name` replaces the job's own name in the same way.
+`cigen generate` fails on a job ID GitHub would refuse that cigen doesn't shorten: a job without a matrix whose name is
+too long, or a [`when_skipped`](#when_skipped) stand-in (`cigen_skipped_<job>`) whose name passes the limit.
+
 `exclude` drops combinations: each entry removes every combination whose keys all have the
 values it gives, as GitHub's `strategy.matrix.exclude` does, but compared by the value's text exactly (GitHub ignores
 case). Quote a number with a fraction, as in the matrix (`'26.8'`).

@@ -159,6 +159,7 @@ pub(crate) fn render_workflow_file(
         .map(|value| serde_yaml::to_string(value).unwrap_or_default())
         .collect();
     let mut jobs_mapping = build_jobs_mapping(jobs, &context, gate)?;
+    crate::job_ids::check(workflow_name, &jobs_mapping)?;
     // Each hash step gets the login expressions its job's images are pulled with (#956).
     crate::logins::pass(&mut jobs_mapping);
     if jobs_mapping.contains_key(PLAN_JOB)
