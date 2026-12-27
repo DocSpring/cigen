@@ -405,8 +405,13 @@ The extra runs of these two jobs cost about 30 job-minutes over the 100 commits.
   run passed, on the first-parent history of `master`. Vector's filters are modelled by applying each job's filters to
   each commit's changed files. Pull requests with several pushes aren't modelled on either side.
 - **The minutes are an estimate.** They use each job's mean time over eight of Vector's merge queue runs.
-- **The port hasn't run on GitHub Actions.** It validates and generates, and the replay reads it, but no fork has run
-  it.
+- **The port has run on GitHub Actions in a fork, with cigen 0.13.31.** The fork's jobs ran on standard
+  `ubuntu-24.04` runners in place of the 8-core ones, and the fork's branch holds no other workflow of Vector's. Every
+  job ran and passed in [26 minutes](https://github.com/cigen-dev/vector/actions/runs/52060726906), Vector's own
+  `check-fmt` and `check-actionlint` included. On an empty commit pushed next, all 17 jobs skipped, and the
+  [run](https://github.com/cigen-dev/vector/actions/runs/52063432154) took 40 seconds. Vector's format check reads
+  every file, so the port formats `.cigen/config.yml` with prettier and lists the generated
+  `.github/workflows/ci.yml` in `.prettierignore`.
 - **The first port had two gaps.** Reading `vdev`'s source while checking the replay, we found that `check-fmt` reads
   every file and that `check-generated-docs` runs targets in `website/Makefile`. The config above includes both. The
   port's `inputs` are written by hand, and cigen can't see inside `vdev`. Vector's filters miss files for the same
