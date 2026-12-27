@@ -289,3 +289,29 @@ pub(super) fn check_unclaimed(config: &CigenConfig) -> Vec<ConfigError> {
     }
     errors
 }
+
+/// `circleci: { setup_options: { on_fail } }` (#1073) runs steps when CircleCI's setup job fails.
+/// A project that doesn't generate for CircleCI has no setup job, and GitHub's planner job has no
+/// equivalent cigen could map it to, so it's refused rather than ignored.
+pub(super) fn check_setup_on_fail(config: &CigenConfig) -> Vec<ConfigError> {
+    if config
+        .providers
+        .iter()
+        .any(|provider| provider == "circleci")
+    {
+        return Vec::new();
+    }
+    let written = (config.circleci.as_ref())
+        .and_then(|block| block.get("setup_options"))
+        .and_then(serde_yaml::Value::as_mapping)
+        .is_some_and(|options| options.contains_key("on_fail"));
+    if !written {
+        return Vec::new();
+    }
+    vec![ConfigError::new(
+        ErrorCode::InvalidInput,
+        "`circleci: { setup_options: { on_fail } }` runs steps when CircleCI's setup job fails, and this project doesn't generate for CircleCI",
+    )
+    .suggest("Remove it, or add `circleci` to `provider`. On GitHub, a job with `if: failure()` that `needs` the jobs you watch reports a failed run.")
+    .at(&["circleci", "setup_options", "on_fail"])]
+}

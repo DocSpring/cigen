@@ -12,7 +12,9 @@ use std::collections::BTreeSet;
 mod checks;
 mod needs;
 
-use checks::{check_cigen_install, check_input_groups, check_pass_store, check_unclaimed};
+use checks::{
+    check_cigen_install, check_input_groups, check_pass_store, check_setup_on_fail, check_unclaimed,
+};
 use needs::{merge_after, resolve_sibling_needs};
 
 const PROVIDERS: &[&str] = &["github", "circleci"];
@@ -255,6 +257,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     super::after_all::resolve(&mut config.jobs);
     errors.extend(check_input_groups(&config));
     errors.extend(check_unclaimed(&config));
+    errors.extend(check_setup_on_fail(&config));
     errors.extend(super::skip_mode::check(&config));
     errors.extend(super::skip_false::check(&config));
     errors.extend(super::always_run::check(&config));
