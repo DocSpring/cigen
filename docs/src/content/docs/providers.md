@@ -96,7 +96,7 @@ covers your own workflows as well). Drop the ignore once you run an actionlint r
 - `.circleci/ungated.yml`, with any job waiting for a commit flag: `main.yml` without those jobs, which the setup job
   continues with when it can't tell which flags the commit set ([commit flags](/docs/configuration/#commit-flags)).
   An approval job stays there whenever a job left in waits for it, even one its `triggers:` limit to some pipelines,
-  with every `requires` edge to it (unreleased, on main). Without a plan the setup job can't tell the pipelines apart,
+  with every `requires` edge to it. Without a plan the setup job can't tell the pipelines apart,
   so the approval holds the job in every pipeline: a failed plan may hold a job on `main` that `main` wouldn't, and
   never runs one without its approval.
 - `.circleci/graph.yml`, with any job in another's `after`, any job that restores a need's outputs, or any placed
