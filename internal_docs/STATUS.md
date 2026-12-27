@@ -520,7 +520,9 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   `--placements` and `--form <job>=<placement>@<digest>:<requires>`. The hash step hashes a placed job as its form.
   The continuation copies the form's definition under the job's name, sets its entry's requires, drops the job's
   recorder, sets the gate to one marker and drops the job's order-only edges. Unplaced `when_placed` jobs join the
-  plan's `off`; placed ones get `CIGEN_PLACED_JOBS`. A config it can't place continues in the default forms. A
+  plan's `off`; placed ones get `CIGEN_PLACED_JOBS`, which names only the placed jobs the plan keeps (#1074,
+  unreleased, on main): `continuation::continue_config` places again without the skipped ones and plans once more, so
+  a `when_placed` job with none left joins `off`. A config it can't place continues in the default forms. A
   `when_placed` job's `forced` form (`placements::FORCED`, #964) is generated like any form, but the place step never
   offers it to the command: with `force_default` set, the step writes `<job>=forced` for each such job into the
   choices file in place of an empty one, so the hash step and the continuation put the form in the job's place, and
