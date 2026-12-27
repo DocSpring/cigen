@@ -101,6 +101,39 @@ pub(super) fn run(rendered: &Rendered, args: &GenerateArgs, json: bool) -> Resul
     Ok(false)
 }
 
+/// The commit's copy of a file a sparse checkout left off the disk (skip-worktree), read from
+/// git: the self-check runs in a setup job whose checkout may hold only `.cigen/` and
+/// `.circleci/` (`planner: { checkout: sparse }`), and another provider's files are still the
+/// commit's. `None` for any other absent file, which is missing. A file git can't read fails the
+/// check.
+fn left_out_by_sparse_checkout(full: &std::path::Path) -> Result<Option<Vec<u8>>> {
+    let (Some(dir), Some(name)) = (full.parent(), full.file_name()) else {
+        return Ok(None);
+    };
+    // The nearest folder on disk asks git: a sparse checkout leaves out whole folders.
+    // A relative path's last folder up is "", which is the current one.
+    let here = |path: &std::path::Path| match path.as_os_str().is_empty() {
+        true => std::path::PathBuf::from("."),
+        false => path.to_path_buf(),
+    };
+    let mut base = here(dir);
+    let mut rel = std::path::PathBuf::from(name);
+    while !base.is_dir() {
+        let (Some(parent), Some(folder)) = (base.parent(), base.file_name()) else {
+            return Ok(None);
+        };
+        rel = std::path::Path::new(folder).join(rel);
+        base = here(parent);
+    }
+    match cigen::tree::entry(&base, &rel)? {
+        cigen::tree::Entry::File {
+            skip_worktree: true,
+        } => cigen::tree::read(&base, &rel)
+            .with_context(|| format!("Failed to read {} from git", full.display())),
+        _ => Ok(None),
+    }
+}
+
 /// The stale files: changed and missing ones in the order the providers rendered them, then
 /// orphans, sorted.
 pub(super) fn stale(rendered: &Rendered) -> Result<Vec<Stale>> {
@@ -109,12 +142,16 @@ pub(super) fn stale(rendered: &Rendered) -> Result<Vec<Stale>> {
         let on_disk = match std::fs::read(&file.full) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                stale.push(Stale {
-                    path: file.relative.clone(),
-                    kind: Kind::Missing,
-                    diff: None,
-                });
-                continue;
+                if let Some(bytes) = left_out_by_sparse_checkout(&file.full)? {
+                    bytes
+                } else {
+                    stale.push(Stale {
+                        path: file.relative.clone(),
+                        kind: Kind::Missing,
+                        diff: None,
+                    });
+                    continue;
+                }
             }
             Err(error) => {
                 return Err(error)

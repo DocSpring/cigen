@@ -72,7 +72,9 @@ pub fn release_dir(name: &str, tamper: bool) -> PathBuf {
     std::fs::create_dir_all(&parent).unwrap();
     let mut hasher = Sha256::new();
     hasher.update(std::fs::read(env!("CARGO_BIN_EXE_cigen")).unwrap());
-    hasher.update(std::fs::read(evaluator()).unwrap());
+    for file in archived_plugins() {
+        hasher.update(std::fs::read(super::plugin_dir().join(file)).unwrap());
+    }
     let digest = format!("{:x}", hasher.finalize());
     let dir = parent.join(format!("{PREFIX}{}-{name}", &digest[..16]));
     if !complete(&dir) {
@@ -83,9 +85,18 @@ pub fn release_dir(name: &str, tamper: bool) -> PathBuf {
     dir
 }
 
-/// The `.star` evaluator the tests built, which ships in the archive beside cigen.
-fn evaluator() -> PathBuf {
-    super::plugin_dir().join(format!("cigen-starlark{}", std::env::consts::EXE_SUFFIX))
+/// The executables the tests built that ship in the archive beside cigen, as in a real release:
+/// the `.star` evaluator and the providers, which `cigen generate` in a setup job runs
+/// (`setup_options.self_check`).
+fn archived_plugins() -> Vec<String> {
+    [
+        "cigen-starlark",
+        "cigen-provider-github",
+        "cigen-provider-circleci",
+    ]
+    .iter()
+    .map(|name| format!("{name}{}", std::env::consts::EXE_SUFFIX))
+    .collect()
 }
 
 /// Whether `dir` holds the release's archive and its `.sha256`, both non-empty.
@@ -124,8 +135,10 @@ fn build_into(dir: &Path, name: &str, tamper: bool) {
     std::fs::create_dir_all(&release).unwrap();
     let binary = format!("cigen{}", std::env::consts::EXE_SUFFIX);
     std::fs::copy(env!("CARGO_BIN_EXE_cigen"), binary_dir.join(&binary)).unwrap();
-    let evaluator_name = format!("cigen-starlark{}", std::env::consts::EXE_SUFFIX);
-    std::fs::copy(evaluator(), binary_dir.join(&evaluator_name)).unwrap();
+    let plugins = archived_plugins();
+    for file in &plugins {
+        std::fs::copy(super::plugin_dir().join(file), binary_dir.join(file)).unwrap();
+    }
 
     let asset = format!("cigen-{}.tar.gz", target());
     let archive = release.join(&asset);
@@ -135,7 +148,7 @@ fn build_into(dir: &Path, name: &str, tamper: bool) {
         .arg("-C")
         .arg(&binary_dir)
         .arg(&binary)
-        .arg(&evaluator_name)
+        .args(&plugins)
         .status()
         .unwrap();
     assert!(status.success(), "tar failed");

@@ -1320,7 +1320,11 @@ change, skip as usual.
   only where the new version reads a job's config differently.
 - An edit to the generated workflow alone, with `.cigen/` unchanged, isn't seen. Run
   [`cigen generate --check`](/docs/cli/#checking-the-files) in CI or a pre-commit hook to catch it. On CircleCI,
-  `setup_options: { self_check: { enabled: true } }` regenerates in the setup job and fails it when the config differs.
+  `setup_options: { self_check: { enabled: true } }` runs `cigen generate --check --fast` in the setup job and fails it
+  when any generated file differs: the setup config, the continued `main.yml`, `ungated.yml`, the plan graph, and
+  another provider's files (unreleased, on main). Before, it compared `.circleci/config.yml` alone. The log shows a diff
+  of each stale file. A check that can't run, such as one whose config no longer loads, fails the job too. With
+  `commit_on_diff: true` it regenerates, commits every changed file and pushes before it fails.
 
 ## Artifacts between jobs
 
