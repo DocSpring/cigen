@@ -252,14 +252,26 @@ pub(crate) fn build_self_check_step(options: &SelfCheckOptions) -> Value {
         "if ! cigen generate --check --fast; then".to_string(),
     ];
     if options.commit_on_diff {
-        lines.push("  cigen generate".to_string());
-        lines.push("  git config user.email \"ci@cigen.dev\"".to_string());
-        lines.push("  git config user.name \"CIGen\"".to_string());
-        lines.push("  git add -A :/ || true".to_string());
-        lines.push(
-            "  git commit -m \"ci: regenerate the CI config with cigen\" || true".to_string(),
+        // Only the files `generate` writes or removes are staged: a file a step left in the
+        // checkout (a downloaded binary, a credential) is never committed. `--sparse` stages a
+        // generated file outside a sparse checkout's paths, which `generate` wrote to the disk. The
+        // paths go through a pipe, not a file: nothing in `/tmp` for another job to clobber. The
+        // check exits 1 when a file is stale, which `-o pipefail` would stop on; when it can't
+        // run, `jq` gets no JSON and stops the step.
+        lines.extend(
+            [
+                "  stale=$({ cigen generate --check --fast --format json || true; } | jq -r '.stale[].path')",
+                "  cigen generate",
+                "  git config user.email \"ci@cigen.dev\"",
+                "  git config user.name \"CIGen\"",
+                "  printf '%s\\n' \"$stale\" | git add --sparse -A --pathspec-from-file=-",
+                "  if git commit -m \"ci: regenerate the CI config with cigen\"; then",
+                "    git show --name-status --format='tformat:Committed the regenerated files:' HEAD || true",
+                "    git push || true",
+                "  fi",
+            ]
+            .map(str::to_string),
         );
-        lines.push("  git push || true".to_string());
     }
     lines.extend([
         "  echo 'The generated CI config is out of date: run `cigen generate` and commit the result.'"

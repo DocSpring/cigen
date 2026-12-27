@@ -1324,7 +1324,9 @@ change, skip as usual.
   when any generated file differs: the setup config, the continued `main.yml`, `ungated.yml`, the plan graph, and
   another provider's files (unreleased, on main). Before, it compared `.circleci/config.yml` alone. The log shows a diff
   of each stale file. A check that can't run, such as one whose config no longer loads, fails the job too. With
-  `commit_on_diff: true` it regenerates, commits every changed file and pushes before it fails.
+  `commit_on_diff: true` it regenerates, commits the files `cigen generate` changed and pushes before it fails. It
+  stages only those files, so a file another step left in the checkout is never committed, and the log lists what the
+  commit holds.
 
 ## Artifacts between jobs
 

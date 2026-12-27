@@ -22,7 +22,12 @@ fn fixture() -> FixtureRepo {
 }
 
 fn run(repo: &FixtureRepo, sha: &str) -> PipelineReport {
+    run_with(repo, sha, |_| {})
+}
+
+fn run_with(repo: &FixtureRepo, sha: &str, setup: impl FnOnce(&mut Simulator)) -> PipelineReport {
     let mut sim = Simulator::new(repo.path()).expect("start mockci");
+    setup(&mut sim);
     sim.runner_env("CIGEN_RELEASE_URL", &support::release::release_url());
     sim.runner_env("CIGEN_IMAGE_DIGESTS", &support::image_digests_url());
     let event = Event::Push {
@@ -107,4 +112,69 @@ fn a_sparse_checkout_checks_the_files_it_left_out_from_git() {
     assert!(!output.status.success(), "{output:?}");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains(".github/workflows/ci.yml"), "{stdout}");
+}
+
+const COMMITTING: &str = "self_check: { enabled: true }";
+
+/// `commit_on_diff` commits the files `cigen generate` changed and nothing else: a file another
+/// step left in the checkout stays out of the commit.
+#[test]
+fn commit_on_diff_commits_only_the_generated_files() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &CONFIG.replace(
+            COMMITTING,
+            "self_check: { enabled: true, commit_on_diff: true }",
+        ),
+    )
+    .write("src/build.sh", "echo building\n")
+    .generate();
+    let main = std::fs::read_to_string(repo.path().join(".circleci/main.yml")).unwrap();
+    repo.write(".circleci/main.yml", &format!("{main}# edited by hand\n"));
+    let sha = repo.commit("stale main.yml");
+    let stray = tempfile::tempdir().unwrap();
+    std::fs::write(stray.path().join("token.txt"), "secret\n").unwrap();
+    let report = run_with(&repo, &sha, |sim| {
+        sim.provide_file("downloaded/token.txt", stray.path().join("token.txt"));
+    });
+    assert_eq!(report.job("setup").result, Outcome::Failure, "{report}");
+    let log = log(&report, "setup");
+    let committed = log
+        .split("Committed the regenerated files:")
+        .nth(1)
+        .unwrap_or_else(|| panic!("nothing committed: {log}"));
+    assert!(committed.contains(".circleci/main.yml"), "{log}");
+    assert!(!committed.contains("token.txt"), "{log}");
+}
+
+/// In a sparse setup checkout (`.cigen/` and `.circleci/`), a stale file of another provider is
+/// off the disk. `generate` writes it, and the commit holds it.
+#[test]
+fn commit_on_diff_commits_a_generated_file_outside_a_sparse_checkout() {
+    let repo = FixtureRepo::new();
+    repo.write(
+        ".cigen/config.yml",
+        &format!(
+            "provider: [github, circleci]\ncircleci:\n  setup_options:\n    \
+             self_check: {{ enabled: true, commit_on_diff: true }}\nplanner: {{ checkout: sparse }}\n{}",
+            &CONFIG[CONFIG.find("workflows:").unwrap()..]
+        ),
+    )
+    .write("src/build.sh", "echo building\n")
+    .generate();
+    let workflow = std::fs::read_to_string(repo.path().join(".github/workflows/ci.yml")).unwrap();
+    repo.write(
+        ".github/workflows/ci.yml",
+        &format!("{workflow}# edited by hand\n"),
+    );
+    let sha = repo.commit("stale workflow");
+    let report = run(&repo, &sha);
+    assert_eq!(report.job("setup").result, Outcome::Failure, "{report}");
+    let log = log(&report, "setup");
+    let committed = log
+        .split("Committed the regenerated files:")
+        .nth(1)
+        .unwrap_or_else(|| panic!("nothing committed: {log}"));
+    assert!(committed.contains(".github/workflows/ci.yml"), "{log}");
 }
