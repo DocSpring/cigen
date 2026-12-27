@@ -109,6 +109,14 @@ impl Refs<'_, '_> {
             tracked |= !crate::pathspec::list_files(self.state.root, &pattern)?.is_empty();
             self.state.patterns.insert(pattern);
         }
+        if !tracked
+            && matches!(local, Local::Copied(_) | Local::Linked(_))
+            && let Some(path) = candidates.first()
+            && let Some(member) = self.enclosing_member(path)?
+        {
+            self.state.patterns.insert(anchored(".", &member));
+            return Ok(());
+        }
         if !tracked && let Some(path) = candidates.first() {
             self.problem(format!(
                 "`{path}`, which `{key}` in `{}` names, isn't a file git tracks, so cigen can't hash it",
@@ -116,6 +124,24 @@ impl Refs<'_, '_> {
             ));
         }
         Ok(())
+    }
+
+    /// The nearest workspace member above `path` (a folder git doesn't track, or a file in one)
+    /// whose `package.json` git tracks. What the install finds in such a folder is a build of
+    /// that member, which the job's steps make from the member's tracked files: so those files
+    /// are what to hash. `None` when no listed member holds it, and the job can't skip.
+    fn enclosing_member(&self, path: &str) -> Result<Option<String>> {
+        let mut dir = path;
+        while let Some((parent, _)) = dir.rsplit_once('/') {
+            dir = parent;
+            if self.state.members.contains(dir)
+                && !crate::pathspec::list_files(self.state.root, &in_path(dir, "package.json"))?
+                    .is_empty()
+            {
+                return Ok(Some(dir.to_string()));
+            }
+        }
+        Ok(None)
     }
 
     /// A local package's own manifest, read as strictly as the one that points at it.

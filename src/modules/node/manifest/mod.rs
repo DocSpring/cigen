@@ -15,6 +15,10 @@
 //! (versions, tags, `npm:` aliases, git and tarball URLs, `git+file:`, `workspace:`, `catalog:`)
 //! are pinned by the lockfile, which is an input already.
 //!
+//! A local package in a folder git doesn't track, such as another member's build output
+//! (`"@x/api": "../api/dist"`), is built by the job from that member's sources: it's hashed as
+//! the tracked files of the nearest workspace member that holds it (#1089).
+//!
 //! What a strict manifest points at that cigen can't hash (a file git doesn't track, a form it
 //! can't read) is a problem: the module makes the job run every time, with a warning.
 use crate::modules::in_path;
@@ -80,6 +84,7 @@ pub fn manifest_inputs(root: &Path, path: &str) -> Result<Found> {
     crate::tree::prefetch(root, &paths)?;
     let mut state = State {
         root,
+        members,
         patterns: BTreeSet::new(),
         problems: BTreeSet::new(),
         queue: Vec::new(),
@@ -104,6 +109,9 @@ pub fn manifest_inputs(root: &Path, path: &str) -> Result<Found> {
 
 pub(super) struct State<'a> {
     root: &'a Path,
+    /// The workspaces' members: a local dependency on a folder git doesn't track, inside one of
+    /// them, is hashed as that package's tracked files (`refs::Refs::enclosing_member`).
+    members: Members,
     patterns: BTreeSet<String>,
     problems: BTreeSet<String>,
     /// Manifests still to read; the last is next.

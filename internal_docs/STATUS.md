@@ -2697,7 +2697,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `file:` directory or npm's bare path, a `link:` or `portal:` package's `package.json`, a tarball a linked package
   names, a workspace member's tarball, a patched `file:` tarball (Yarn's percent-encoded source), or an `exec:`
   script; not when a linked package's source changes outside `inputs`; and every time when a referenced file is
-  gitignored.
+  gitignored. `tests/module_node_link_build_folder.rs` (#1089): a bare path or `link:` into a workspace member's
+  gitignored build folder skips and reruns when the member's sources change, since every tracked file of the member
+  is hashed in its place (`manifest/refs.rs`, `enclosing_member`); a build folder in no listed member runs every time.
 - `tests/module_kache.rs`: a job using the `kache` module sets kache up only when it runs, reruns in mockci when a
   `.kache.toml` or the version changes, and compiles without kache when the action fails after exporting
   `RUSTC_WRAPPER` (mockci's `stub_failing_action`); its CircleCI config uses no pipeline values and the job is still

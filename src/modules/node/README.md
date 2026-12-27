@@ -194,7 +194,11 @@ what it points at in the project is added, and nothing in it is an error.
 
 A file a strict manifest points at that git doesn't track (gitignored, or missing), or a reference cigen can't read,
 can't be hashed, so the job runs every time, and the hash step says why in a warning. Commit the file to let the job
-skip. Remote specs (versions and tags, `npm:` aliases, git and tarball URLs including `git+file:`, `workspace:`,
+skip. One exception (unreleased, on main): a `file:`, `link:`, `portal:` or bare-path package in a folder git doesn't
+track, inside a workspace member (`pnpm-workspace.yaml`'s `packages` or `package.json`'s `workspaces`), is that
+member's build output, such as `"@x/api": "../../packages/api/dist"`. The job builds it from the member's sources, so
+every tracked file of the member is hashed in its place, and a change to the member's sources reruns the job. A folder
+in no listed member still makes the job run every time. Remote specs (versions and tags, `npm:` aliases, git and tarball URLs including `git+file:`, `workspace:`,
 `catalog:`) are pinned by the lockfile, which is hashed already, so they add nothing.
 
 A frozen install or the cache needs the lockfile, so without one the module refuses them. With `install: false` and
