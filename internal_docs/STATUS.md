@@ -67,7 +67,9 @@ What the code does today, checked against the code in December 2026. Where cigen
   (once: an annotation, `::warning title=cigen: stale workflow::`, on GitHub Actions; the used-once warning on stderr
   elsewhere, so in CircleCI's setup output) and mixes a value used once into the job's hash
   (`JobHasher::with_stale_definition`): the job runs, and its pass matches no later run. A job whose definition didn't change skips. An edit to the generated file alone
-  isn't seen (`generate --check`, CircleCI's `setup_options.self_check`). Tested by `tests/stale_workflow.rs` (both
+  isn't seen (`generate --check`, CircleCI's `setup_options.self_check`, which runs `generate --check --fast` and so
+  compares every generated file, #1050, unreleased, on main; a file a sparse setup checkout left out is read from git; `commit_on_diff` stages only the stale paths
+  `--check --format json` lists, with `git add --sparse`, `tests/circleci_self_check.rs`). Tested by `tests/stale_workflow.rs` (both
   skip modes, a `.cigen/` command, a data file a `.star` reads and a job needing a stale one) and
   `tests/stale_workflow_circleci.rs`.
   `cigen explain <job> [--config <path>] [--base-dir <dir>] [--format text|json] [--matrix <json>]` shows what the job's

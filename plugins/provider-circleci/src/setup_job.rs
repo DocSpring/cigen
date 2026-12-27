@@ -243,25 +243,41 @@ fi
     run_step("Plan jobs", &command, None)
 }
 
+/// The self-check (`setup_options.self_check`, #1050): `cigen generate --check --fast` compares every
+/// file `cigen generate` writes (the setup config, the continued `main.yml`, `ungated.yml`, the
+/// plan graph, another provider's files) with the commit's, prints a diff for each stale one, and
+/// fails. It fails closed: any failure of the check, a config that no longer loads included, fails
+/// the step. With `commit_on_diff` the step regenerates and commits every file first.
 pub(crate) fn build_self_check_step(options: &SelfCheckOptions) -> Value {
     let mut lines = vec![
         "set -eu".to_string(),
-        "cp -f .circleci/config.yml .circleci/config.yml.bak".to_string(),
-        "cigen generate".to_string(),
-        "if ! diff -q .circleci/config.yml .circleci/config.yml.bak > /dev/null 2>&1; then"
-            .to_string(),
+        "if ! cigen generate --check --fast; then".to_string(),
     ];
     if options.commit_on_diff {
-        lines.push("  git config user.email \"ci@cigen.dev\"".to_string());
-        lines.push("  git config user.name \"CIGen\"".to_string());
-        lines.push("  git add .circleci/config.yml".to_string());
-        lines.push(
-            "  git commit -m \"ci: update .circleci/config.yml from cigen\" || true".to_string(),
+        // Only the files `generate` writes or removes are staged: a file a step left in the
+        // checkout (a downloaded binary, a credential) is never committed. `--sparse` stages a
+        // generated file outside a sparse checkout's paths, which `generate` wrote to the disk. The
+        // paths go through a pipe, not a file: nothing in `/tmp` for another job to clobber. The
+        // check exits 1 when a file is stale, which `-o pipefail` would stop on; when it can't
+        // run, `jq` gets no JSON and stops the step.
+        lines.extend(
+            [
+                "  stale=$({ cigen generate --check --fast --format json || true; } | jq -r '.stale[].path')",
+                "  cigen generate",
+                "  git config user.email \"ci@cigen.dev\"",
+                "  git config user.name \"CIGen\"",
+                "  printf '%s\\n' \"$stale\" | git add --sparse -A --pathspec-from-file=-",
+                "  if git commit -m \"ci: regenerate the CI config with cigen\"; then",
+                "    git show --name-status --format='tformat:Committed the regenerated files:' HEAD || true",
+                "    git push || true",
+                "  fi",
+            ]
+            .map(str::to_string),
         );
-        lines.push("  git push || true".to_string());
     }
     lines.extend([
-        "  echo 'Detected config drift after regeneration'".to_string(),
+        "  echo 'The generated CI config is out of date: run `cigen generate` and commit the result.'"
+            .to_string(),
         "  exit 1".to_string(),
         "fi".to_string(),
         String::new(),
