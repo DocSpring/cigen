@@ -1615,7 +1615,13 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   turning it off, no hash change, the refusals, a job that still skips in mockci), `tests/runner_speedups_docker.rs`
   (the Docker step's place and condition) and the provider's `job/runner_speedups/tests.rs`.
 - **Job graph** (`src/orchestrator/dag.rs`): dependency resolution and matrix expansion, with job names both providers
-  accept (`src/orchestrator/job_names.rs`). A cigen `matrix:` of keys may have `exclude` entries (#457,
+  accept (`src/orchestrator/job_names.rs`). A matrix instance's name of 100 characters or more, which GitHub refuses
+  in a job id, is shortened in `job_instances` to at most 85 (its first 74 characters, `-` and 10 hex digits of the
+  whole name's SHA-256, `job_names::fit`, #1100), and so is a paired `needs:`/`after:` entry, so every reader of the
+  instance gets the same id; a clash with another name is the usual error, naming both entries. provider-github
+  fails generate on any job id GitHub would refuse (`plugins/provider-github/src/job_ids.rs`): a job without a matrix
+  whose name is too long, or a stand-in `cigen_skipped_<id>` past 99 characters. Tested by `tests/long_job_ids.rs`.
+  A cigen `matrix:` of keys may have `exclude` entries (#457,
   `src/schema/job/matrix.rs`, `JobMatrix::Filtered`): a combination whose keys all have an entry's values is no
   instance, and the rest keep their names and hashes; a job that needs the matrix job hashes its kept instances, so its
   hash moves when `exclude` changes. Loading refuses an entry naming a key or value the matrix doesn't
