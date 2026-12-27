@@ -406,7 +406,7 @@ The extra runs of these two jobs cost about 30 job-minutes over the 100 commits.
   each commit's changed files. Pull requests with several pushes aren't modelled on either side.
 - **The minutes are an estimate.** They use each job's mean time over eight of Vector's merge queue runs.
 - **The port has run on GitHub Actions in a fork, with cigen 0.13.31.** The fork's jobs ran on standard
-  `ubuntu-24.04` runners in place of the 8-core ones, and the fork's branch holds no other workflow of Vector's. Every
+  `ubuntu-24.04` runners in place of the 8-core ones, and the fork's branch has none of Vector's other workflows. Every
   job ran and passed in [26 minutes](https://github.com/cigen-dev/vector/actions/runs/52060726906), Vector's own
   `check-fmt` and `check-actionlint` included. On an empty commit pushed next, all 17 jobs skipped, and the
   [run](https://github.com/cigen-dev/vector/actions/runs/52063432154) took 40 seconds. Vector's format check reads
