@@ -29,16 +29,49 @@ pub(crate) fn any(schema: &CigenSchema) -> bool {
 /// `schema` without its flag-gated jobs. A job left can only name one in its `after` (the core
 /// refuses a job that needs a gated job unless it waits for the same flags), and that edge goes
 /// with it: `after` only orders jobs.
+///
+/// An approval job is the exception (#1072): one a job left waits for, directly or through
+/// other approvals, stays, ungated, with every edge to it. Without a plan this config can't tell
+/// the pipelines apart, so it holds the job on every one: a failed plan may hold a job the
+/// pipeline wouldn't, and never runs one with nobody approving it.
 pub(crate) fn without_gated(schema: &CigenSchema) -> CigenSchema {
     let mut ungated = schema.clone();
-    let gated: BTreeSet<String> = ungated
+    let mut gated: BTreeSet<String> = ungated
         .jobs
         .iter()
         .filter(|job| gated(job))
         .map(|job| job.id.clone())
         .collect();
+    let approvals: BTreeSet<String> = ungated
+        .jobs
+        .iter()
+        .filter(|job| gated.contains(&job.id) && crate::main_config::is_approval(job))
+        .map(|job| job.id.clone())
+        .collect();
+    // The approvals a job left waits for, until no more turn up (an approval behind one).
+    loop {
+        let held: Vec<String> = ungated
+            .jobs
+            .iter()
+            .filter(|job| !gated.contains(&job.id))
+            .flat_map(|job| job.needs.iter().chain(&job.after))
+            .filter(|need| approvals.contains(*need) && gated.contains(*need))
+            .cloned()
+            .collect();
+        if held.is_empty() {
+            break;
+        }
+        for approval in held {
+            gated.remove(&approval);
+        }
+    }
     ungated.jobs.retain(|job| !gated.contains(&job.id));
     for job in &mut ungated.jobs {
+        if approvals.contains(&job.id) {
+            job.run_if_flag.clear();
+            job.limited = false;
+            job.changed_from_main = false;
+        }
         job.needs.retain(|need| !gated.contains(need));
         job.after.retain(|after| !gated.contains(after));
     }
