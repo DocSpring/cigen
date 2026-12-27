@@ -2,6 +2,31 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.33
+
+### Commands
+
+- `cigen generate --check` in a sparse checkout reads a generated file the checkout left out from git, instead of
+  calling it missing.
+
+### CircleCI
+
+- `cigen validate` warns (`needs_force_runs`) when a job that always runs, such as a status job with `skip: false`,
+  lists a job with `inputs` in `needs` and takes nothing from it. CircleCI's plan keeps every job a staying job
+  requires, so the needed job ran on every pipeline, even after a pass. The warning suggests `after`, and
+  `cigen explain` on the needed job names the job that keeps it running.
+- `CIGEN_PLACED_JOBS` names only the placed jobs that run. A placed job that skipped on its pass used to stay in the
+  list, so a `when_placed` job watching every placed job waited for one that never started. With every placed job
+  skipping, the `when_placed` job is left out.
+- `setup_options: { self_check: { enabled: true } }` now compares every file `cigen generate` writes, not only
+  `.circleci/config.yml`. A commit that leaves `.circleci/main.yml` stale, such as a bot bumping a file the config reads
+  without regenerating, fails the setup job, with a diff of each stale file. Any failure of the check fails the job.
+  With `commit_on_diff: true`, every regenerated file is committed, and nothing else.
+- `circleci: { trust_branch_passes: "<why>" }` lets a pipeline on `main` reuse a pass recorded on any branch for the
+  same hash, such as a merged pull request's. It's off by default, since every branch shares CircleCI's cache: turning
+  it on trusts every branch's code with `main`'s skips. The value must say why. GitHub Actions and a `pass_store` refuse
+  it.
+
 ## 0.13.32
 
 ### CircleCI
