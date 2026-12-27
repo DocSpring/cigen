@@ -1672,6 +1672,15 @@ What to know:
   allow, and never another branch's. A job can behave differently on another branch (`$CIRCLE_BRANCH`,
   `<< pipeline.git.branch >>`, a context only `main` may use), so a pass there says nothing about this one. The default
   branch is always `main`; in a repository whose default branch has another name, a branch reuses only its own passes.
+- **Letting `main` reuse a branch's pass** (unreleased, on main): with
+  `circleci: { trust_branch_passes: "<why every branch is trusted>" }`, a pipeline on `main` also reuses a pass recorded
+  on any branch for the same hash, such as the merge commit of a pull request whose head already passed. A changed
+  input still runs the job, and another branch still reuses only its own passes and `main`'s. The setting means trusting
+  every branch's code with `main`'s skips. A job that behaves differently on a branch (`$CIRCLE_BRANCH`, a context only
+  `main` may use) skips on `main` on the branch's pass, and code pushed to any branch can record a pass that `main` then
+  trusts. Turn it on only in a private repository where everyone who can push is trusted, and write that reason as its
+  value. It's off by default. GitHub Actions refuses it (a run on the default branch can't read a branch's cache), and
+  so does a `pass_store`, which decides itself which passes a pipeline may reuse.
 - **Fork builds** reuse `main`'s passes and never record their own.
 - **Anyone who can push** can still write a pass that `main` will trust: CircleCI's cache is shared by every branch, so
   a branch whose config saves a cache under `main`'s key isn't stopped. [An HTTP pass
