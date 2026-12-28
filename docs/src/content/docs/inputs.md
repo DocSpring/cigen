@@ -1206,7 +1206,9 @@ __dir__)`). cigen follows the script either one names. A
   quoted path as the program (`"./tools/x.sh"`, `"${{ github.action_path }}/x.sh"`) is read as the same path unquoted. On
   top of the grammar, a raw-text check for anything that could change directory (`cd` split by quotes, `$'…'`,
   `/dev/stdin`, `env -C`, `make -C`, `git -C`, `pnpm -C`, `docker run -w`) can only refuse a step the grammar would
-  place, never place one it refuses. A PowerShell or cmd script is placed only when it is one plain command with literal
+  place, never place one it refuses. A `$` that ends a single-quoted string (`grep 'version$'`) isn't taken as `$'…'` (unreleased,
+  on main), unless the step has a comment, a here-doc, a backslash, a backtick or a `$(`, where a quote may start
+  somewhere a plain reading misses. A PowerShell or cmd script is placed only when it is one plain command with literal
   words, and single quotes holding `$`, `\` or a backtick, or a backslash in double quotes, are refused there.
   `actions/github-script`'s `script` is JavaScript, so it isn't read as shell. Every name a
   script uses, other than a member (`a.b`) or a key (`{ body: 'hi' }`), must be a keyword, a name the script declares,
@@ -1254,7 +1256,11 @@ __dir__)`). cigen follows the script either one names. A
   arguments of commands that run nothing (`echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`, `return`,
   `set`, `rm`, `mkdir`, `touch`, `basename` and `dirname`, `sleep`, `tee` but not for its target
   (only GitHub's own `"$GITHUB_STEP_SUMMARY"` and `"$GITHUB_OUTPUT"`, and a literal path under `$RUNNER_TEMP`), and `cd`, `pushd` and `popd`, whose directory is placed
-  or not on its own). A few programs whose arguments never name a script take one too, quoted and only as the value of a
+  or not on its own). The program or pattern of `grep`, `jq` or `tr`, written in single quotes, is that program's own
+  text (unreleased, on main): `jq -r '.[0].name'`, `grep -E '^v[0-9]+'` and `tr '[:upper:]' '[:lower:]'` stand, and
+  the files they read are still named and hashed. A double-quoted value (`grep "$P"`) is still one cigen can't see.
+  A `jq` command that may load a module is still refused, as described below.
+  A few programs whose arguments never name a script take one too, quoted and only as the value of a
   harmless option, written `--opt "$X"` or `--opt="$X"`: `cargo build`, `test`, `check`, `clippy`, `fmt` and `doc` with
   `--target`, `--features`, `-F`, `-p`, `--package`, `-j`, `--jobs`, `--bin`, `--test`, `--example`, `--bench`,
   `--profile`, `--message-format` or `--color` (`cargo build --target "$TARGET"`), `go test` and

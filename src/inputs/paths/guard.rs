@@ -207,13 +207,13 @@ static MOVE_WORD: Lazy<Regex> = Lazy::new(|| {
     .expect("a valid regex")
 });
 
-/// Constructs that build or fetch the script's text: ANSI-C and locale quotes (where escapes
-/// such as `\x63` turn into text), the script read from standard input, and Windows script
-/// files. An escape outside them (`printf '\143d'`) becomes a command only through `eval`, a
+/// Constructs that build or fetch the script's text: the script read from standard input, and
+/// Windows script files. ANSI-C and locale quotes (where escapes such as `\x63` turn into text)
+/// are [`ansi::quote`]'s. An escape outside them (`printf '\143d'`) becomes a command only through `eval`, a
 /// substitution in the command word or a pipe into another shell, which the other checks catch
 /// or which can't move this one. Sourcing with `.` is caught as a command word.
 static INDIRECTION: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r#"(?i)\$'|\$"|/dev/stdin|/dev/fd|/proc/self/fd|\.(?:ps1|bat|cmd)(?:$|[^a-z0-9_])"#)
+    Regex::new(r"(?i)/dev/stdin|/dev/fd|/proc/self/fd|\.(?:ps1|bat|cmd)(?:$|[^a-z0-9_])")
         .expect("a valid regex")
 });
 
@@ -246,7 +246,7 @@ pub(in crate::inputs) fn may_change_directory(
     if MOVE_WORD.is_match(text) || MOVE_WORD.is_match(&joined) {
         return Some("a word that changes directory or runs a script");
     }
-    if INDIRECTION.is_match(text) {
+    if INDIRECTION.is_match(text) || ansi::quote(text) {
         return Some("a quote, escape or source that builds the script");
     }
     if DIRECTORY_PROGRAM.is_match(text) && DIRECTORY_OPTION.is_match(text) {
@@ -330,6 +330,7 @@ fn glob_matches(pattern: &str, name: &str) -> bool {
     matches(&pattern, &name)
 }
 
+mod ansi;
 mod words;
 use words::command_words;
 

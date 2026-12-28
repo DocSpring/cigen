@@ -42,6 +42,7 @@ impl Lexer<'_> {
             expansions: Vec::new(),
             quoted: Vec::new(),
             only_quoted: false,
+            single_quoted: false,
         };
         if operator.ends_with('&') && descriptor {
             self.index += 1;

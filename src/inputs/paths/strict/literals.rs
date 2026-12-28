@@ -404,6 +404,7 @@ fn plain_word(text: &str) -> Word {
         expansions: Vec::new(),
         quoted: Vec::new(),
         only_quoted: false,
+        single_quoted: false,
     }
 }
 

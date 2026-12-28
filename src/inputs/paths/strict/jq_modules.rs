@@ -63,7 +63,7 @@ fn is_option(text: &str) -> bool {
 
 /// Where `jq`'s program is in `args`: the first positional argument, past the options and
 /// their values. It's the program file under `-f`.
-fn program_at(args: &[Word]) -> Option<usize> {
+pub(super) fn program_at(args: &[Word]) -> Option<usize> {
     let mut options_done = false;
     let mut index = 0;
     while index < args.len() {
@@ -123,7 +123,10 @@ pub(super) fn refused(name: &str, args: &[Word], unseen: &dyn Fn(&Word) -> bool)
         return true;
     }
     match flavour {
-        Flavour::Jq => program_at(args).is_some_and(|at| unseen(&args[at])),
+        // A single-quoted program is its own text (#1095): its `$` and glob characters are jq's.
+        Flavour::Jq => {
+            program_at(args).is_some_and(|at| unseen(&args[at]) && !args[at].single_quoted)
+        }
         Flavour::Other => args
             .iter()
             .any(|word| PROGRAM_FILE.contains(&word.text.as_str()) || unseen(word)),
@@ -150,7 +153,7 @@ pub(super) fn program_files(name: &str, args: &[Word]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::{loads_module, program_files, refused};
-    use crate::inputs::paths::strict::lex::{Kind, tokens};
+    use crate::inputs::paths::strict::lex::{Kind, Word, tokens};
 
     fn words(script: &str) -> (String, Vec<crate::inputs::paths::strict::lex::Word>) {
         let mut words: Vec<_> = tokens(script, false)
@@ -167,7 +170,9 @@ mod tests {
 
     fn refuses(script: &str) -> bool {
         let (name, args) = words(script);
-        refused(&name, &args, &|word| word.expands)
+        // As strict reading does, a quoted `$` or glob character counts as a value cigen can't see.
+        let unseen = |word: &Word| word.expands || word.text.contains(['$', '*', '?', '[']);
+        refused(&name, &args, &unseen)
     }
 
     #[test]
@@ -203,6 +208,13 @@ mod tests {
         assert!(refuses("jq \"$PROG\" f.json"));
         assert!(refuses("jq -r --arg n 1 \"$PROG\""));
         assert!(refuses("jq -- \"$PROG\""));
+        assert!(refuses("jq \"$PROG\"'.x'"));
+        assert!(refuses("jq \".[0] | $x\" f.json"));
+        // A single-quoted program is jq's own text (#1095).
+        assert!(!refuses("jq -r '.devices | .[0].uuid'"));
+        assert!(!refuses(
+            "jq --arg v x -r '.[] | select(.name == $v)' f.json"
+        ));
         assert!(!refuses("jq -r .version \"$GITHUB_EVENT_PATH\""));
         assert!(!refuses("jq --arg v \"$V\" '.x == $v' f.json"));
         assert!(!refuses("jq --rawfile t \"$F\" '.x' f.json"));
