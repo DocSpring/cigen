@@ -2898,7 +2898,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `Placed::JqProgram`, #1096, `tests/jq_module_load.rs`), an inline
    program `strict/inline.rs` proves only filters or prints, all of it quoted (`inline::proven_filter`, whose `$` and
    glob characters don't count as unseen either, #431), the single-quoted program or pattern of `grep`, `jq` or `tr`
-   (`strict/program_text.rs`, #1095: a `-e` value or the first operand, never with `-f`; jq's program found by `jq_modules::program_at`, and a jq command that may load a module refused whole
+   (`strict/program_text.rs`, #1095: a `-e` value or the first operand past the values of `-A`-style and `--include`-style
+   options (`GREP_VALUED`; `--color`'s value is optional, so not it), never with `-f`; jq's program found by `jq_modules::program_at`, and a jq command that may load a module refused whole
    by `jq_modules::refused`, #1096; a `Word::single_quoted` word only;
    its files still named and hashed, `tests/quoted_filter_args.rs`), `xargs [-0] [-r] [-n N] rustfmt`, `xargs -0 [-r] rm` with only
    delete options straight after one simple, confined `find … -print0` that isn't a function (below), or
