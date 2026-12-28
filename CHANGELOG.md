@@ -2,6 +2,26 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.37
+
+### Skipping
+
+- A single-quoted program or pattern of `grep`, `jq` or `tr` is read as that program's own text (#1095). cigen used to
+  refuse `jq -r '.[0].name'`, `grep -E '^v[0-9]+'`, `grep 'version$'` and `tr '[:upper:]' '[:lower:]'`, since a quoted
+  glob character or `$` counted as a value that might name a script. The files those commands read are still hashed,
+  and a double-quoted `$` is still an expansion.
+- A single-quoted `grep` pattern after a long option given its value as the next word, as in
+  `grep -r --include '*.sh' 'x$' .`, is now read as the pattern. cigen used to take the option's value for the
+  pattern, and refused the step.
+
+### CircleCI
+
+- `cigen validate` no longer gives the `needs_force_runs` warning for a job with a `restore_cache` or
+  `attach_workspace` step of its own. cigen can't tell what such a step reads, and following the warning's advice would
+  leave the job on a cache or workspace from an earlier pipeline.
+- The `needs_force_runs` warning now says the job takes nothing cigen knows of from the need. It names both ways out:
+  `after` when the job takes nothing, or the need's `artifacts` when the job takes files the need makes.
+
 ## 0.13.36
 
 ### GitHub Actions

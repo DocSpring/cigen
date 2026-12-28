@@ -1579,7 +1579,7 @@ every pipeline, even when it found a pass. `cigen validate` gives the same warni
 knows of from the need. It suggests `after` if the job takes nothing, and the need's `artifacts` if the job takes files
 the need makes: cigen restores those when the need skips. A need counts as used when the job restores the need's
 `artifacts`. An approval job gets no warning, and nor does a job with a `restore_cache` or `attach_workspace` step of
-its own (unreleased, on main): cigen can't tell what such a step reads, and `after` would leave the job on what an
+its own: cigen can't tell what such a step reads, and `after` would leave the job on what an
 earlier pipeline saved.
 
 ## Jobs that can never skip
