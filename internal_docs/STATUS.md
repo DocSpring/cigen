@@ -2884,7 +2884,9 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
    `clippy`, `fmt` and `doc` (`--target`, `--features`, `-p`, `-j` and the like), `go test` and `go build` (`-run`,
    `-tags`, `-o` and the like, with one dash or two), `curl -H` and `-o`, and `docker login -u` with `--password-stdin`,
    plus a quoted argument of `rustup target add`, `rustup component add`, `git ls-files` and `docker push` or
-   `docker image push` (unreleased, on main; not `tag`, which names an image for a later `run` or `FROM`); an
+   `docker image push` (unreleased, on main; not `tag`, which names an image for a later `run` or `FROM`), and of
+   `xcrun simctl` `boot`, `bootstatus`, `shutdown`, `erase` and `list` (unreleased, on main, `SIMCTL_DEVICES`, #1109;
+   every other `xcrun` tool, such as `xcrun swift "$f"`, and every other `simctl` subcommand stays refused); an
    unquoted value, which
    splits, a value standing as an option or a positional argument, and every other option are refused; a command
    substitution's commands are read as the step's own by `record_substituted`, on every path a simple command takes, so
