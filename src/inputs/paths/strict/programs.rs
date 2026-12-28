@@ -21,8 +21,12 @@ pub(super) fn is_shell(name: &str) -> bool {
 /// Programs on the allow-list (`takes_unseen`), and `xargs`: a function by one of these names
 /// would run in its place, as one named like a command that runs nothing would.
 const ALLOWED: &[&str] = &[
-    "xargs", "cargo", "go", "rustup", "curl", "docker", "podman", "git",
+    "xargs", "cargo", "go", "rustup", "curl", "docker", "podman", "git", "xcrun",
 ];
+
+/// `xcrun simctl`'s subcommands that take only device IDs, names and flags (#1109). Every other
+/// `xcrun` tool may run or read a repository file (`xcrun swift run.swift`, `xcrun clang`).
+const SIMCTL_DEVICES: &[&str] = &["boot", "bootstatus", "shutdown", "erase", "list"];
 
 /// Programs that run what they're handed, checked wherever they stand in a command, so a wrapper
 /// (`env`, `timeout 9`, `nohup`, `stdbuf -oL`) doesn't hide them.
@@ -255,6 +259,11 @@ pub(super) fn takes_unseen(name: &str, args: &[Word], unseen: &dyn Fn(&Word) -> 
         }
         ("docker", _) if push_lead.is_some() => (push_lead.unwrap_or(1), &[], true),
         ("git", Some("ls-files")) => (1, &[], true),
+        ("xcrun", Some("simctl"))
+            if texts.get(1).is_some_and(|sub| SIMCTL_DEVICES.contains(sub)) =>
+        {
+            (2, &[], true)
+        }
         _ => return false,
     };
     // Go reads `--x` as `-x`.
