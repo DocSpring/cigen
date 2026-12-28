@@ -924,8 +924,8 @@ and `taplo` one that changes no TOML file.
 - **There are no minutes.** We didn't measure Tauri's job times, so the figures are job runs. The end-to-end and
   Android jobs take longest, and they're the ones the port runs most.
 - **The port ran in a fork on GitHub Actions with cigen 0.13.36.** GitHub accepted the generated workflow and its 46
-  jobs. On the first push, the planner and 22 Linux, Windows and Android jobs passed, the Android emulator's end-to-end
-  job among them. A second push with no changes skipped all 22. Two things were still red on every push, so
+  jobs. On the first push, the planner and 22 Linux, Windows and Android jobs passed. They included the Android
+  emulator's end-to-end job. A second push with no changes skipped all 22. Two things were still red on every push, so
   `cigen_gate` failed each time:
   - `audit-rust` runs Tauri's own `cargo audit` command, which fails on a new advisory for `zbus`,
     [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724). Tauri's own scheduled audit on `dev` failed
@@ -934,7 +934,7 @@ and `taplo` one that changes no TOML file.
     35 minutes for a runner and were cancelled. Two got one on the second push and passed.
 - **A macOS job needs a runner just to skip.** `macos-latest` names no architecture, so the job checks its own pass
   inside the job rather than in the planner. On the third push, the two macOS jobs that had passed were cancelled while
-  they waited for a runner to skip on. If your macOS runners are scarce, a skip still takes one.
+  they waited for a runner to skip on. If your macOS runners are scarce, a skip still takes one (#1107).
 - **The config differs from Tauri's workflows** in a few places:
   - `bench.yml` isn't ported. It pushes results to another repository on every push to `dev`.
   - The release, publish, covector and Docker workflows aren't ported, and neither are the license header and change
