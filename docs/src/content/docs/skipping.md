@@ -1580,7 +1580,8 @@ knows of from the need. It suggests `after` if the job takes nothing, and the ne
 the need makes: cigen restores those when the need skips. A need counts as used when the job restores the need's
 `artifacts`. An approval job gets no warning, and nor does a job with a `restore_cache` or `attach_workspace` step of
 its own: cigen can't tell what such a step reads, and `after` would leave the job on what an
-earlier pipeline saved.
+earlier pipeline saved. A step in one of your `commands` that the job calls counts too, however deep the call (unreleased,
+on main).
 
 ## Jobs that can never skip
 

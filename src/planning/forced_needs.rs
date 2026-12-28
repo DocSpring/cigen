@@ -81,7 +81,8 @@ pub fn forcing(
 /// On CircleCI (#1077), the plan keeps every job a staying job requires, so a job without a skip
 /// flow keeps each job with one that it `needs` and takes nothing from. A need it restores the
 /// outputs of may skip already, and an approval decides nothing about its needs' work. A job with
-/// its own `restore_cache` or `attach_workspace` step gets no warning (#1097): cigen can't tell
+/// its own `restore_cache` or `attach_workspace` step, or one in a project command it calls, gets
+/// no warning (#1097): cigen can't tell
 /// what the step reads, and `after` would leave the job on what an earlier pipeline saved.
 fn circleci_forcing(config: &CigenConfig, project_root: &Path) -> Result<Vec<Forcing>> {
     if !config
@@ -95,8 +96,9 @@ fn circleci_forcing(config: &CigenConfig, project_root: &Path) -> Result<Vec<For
     crate::orchestrator::expand_instances(&mut instances)?;
     // The steps as written, before modules add their own caches.
     let own_restore = |id: &str| {
-        (instances.jobs.get(id))
-            .is_none_or(|job| crate::orchestrator::after_checks::restores_own(job, "circleci"))
+        (instances.jobs.get(id)).is_none_or(|job| {
+            crate::orchestrator::after_checks::restores_own(&instances, job, "circleci")
+        })
     };
     let mut expanded = instances.clone();
     crate::modules::expand_jobs(&mut expanded, "circleci", project_root)?;

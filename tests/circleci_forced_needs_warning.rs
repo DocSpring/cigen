@@ -148,3 +148,40 @@ fn a_job_with_its_own_restore_cache_step_gets_no_warning() {
         assert!(found[0].contains(part), "{part}: {}", found[0]);
     }
 }
+
+/// A cache step inside a project command the job calls, here through a second command (#1097),
+/// counts as the job's own: the need saves that cache, and `after` would leave the job on an
+/// earlier pipeline's.
+#[test]
+fn a_restore_step_inside_the_jobs_own_commands_counts() {
+    let repo = |call: &str| {
+        let repo = repo(&format!(
+            "      build_image:\n        image: cimg/base:current\n        skip: false\n        \
+             needs: [unit_tests]\n        steps:\n          - {call}\n          \
+             - run: {{ name: Build, command: echo build }}\n"
+        ));
+        let config = std::fs::read_to_string(repo.path().join(".cigen/config.yml")).unwrap();
+        let config = config.replacen(
+            "command: sh src/test.sh }\n",
+            "command: sh src/test.sh }\n          \
+             - save_cache: { key: 'build-{{ .Revision }}', paths: [dist] }\n",
+            1,
+        );
+        repo.write(
+            ".cigen/config.yml",
+            &format!(
+                "commands:\n  restore_build_output:\n    steps:\n      - fetch_build_cache\n  \
+                 fetch_build_cache:\n    steps:\n      \
+                 - restore_cache: {{ keys: ['build-{{{{ .Revision }}}}'] }}\n  \
+                 announce:\n    steps:\n      - run: {{ name: Announce, command: echo hi }}\n{config}"
+            ),
+        );
+        repo
+    };
+    assert_eq!(
+        warnings(&repo("restore_build_output")),
+        Vec::<String>::new()
+    );
+    // A command with no restore step still leaves the warning.
+    assert_eq!(warnings(&repo("announce")).len(), 1);
+}

@@ -30,7 +30,7 @@
 
 mod canonical;
 mod checkout_path;
-mod commands;
+pub(crate) mod commands;
 pub mod compiled_in;
 mod dir_pins;
 pub mod families;
