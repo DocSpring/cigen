@@ -1267,7 +1267,7 @@ __dir__)`). cigen follows the script either one names. A
   with `-H` or `-o`, and `docker login -u` with `--password-stdin`; `rustup target add`, `rustup component add`,
   `git ls-files` and `docker push` (or `docker image push`) take a quoted argument too, so `docker push "$IMAGE"` is
   read. So do `xcrun simctl boot`, `bootstatus`, `shutdown`, `erase` and `list`, which take a device and flags:
-  `xcrun simctl boot "$DEVICE"` is read (unreleased, on main). Any other `xcrun` tool can run or read a file of the
+  `xcrun simctl boot "$DEVICE"` is read. Any other `xcrun` tool can run or read a file of the
   repository (`xcrun swift "$f"`), so it stays refused, as do other `simctl` subcommands. Any other docker command is refused with such a value: `docker tag "$IMAGE" app:test`
   would give an image cigen can't see a name a later `docker run` or `FROM` reads. Build output or a download to a
   path built from a value counts too, since it may land somewhere else on each run:
