@@ -125,6 +125,14 @@ pub fn consumption(
     reasons(config, provider, &used, &producers, need_id, need)
 }
 
+/// Whether `job`'s own steps restore a cache or attach a workspace (#1097). cigen can't tell all
+/// such a step reads, so it may take what a need made.
+pub fn restores_own(job: &Job, provider: &str) -> bool {
+    let uses = Uses::of(job, provider);
+    uses.attaches_workspace
+        || (uses.caches.iter()).any(|cache| !cache.exact.is_empty() || !cache.prefixes.is_empty())
+}
+
 /// The refusals for each provider `config` generates for, as `cigen validate` reports them (and
 /// [`super::command_env`]'s): the
 /// config expanded the way generation expands it. A config that doesn't expand reports nothing
