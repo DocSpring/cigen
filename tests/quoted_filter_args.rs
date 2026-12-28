@@ -42,6 +42,9 @@ fn a_single_quoted_program_or_pattern_is_accepted() {
         "echo \"$NAME\" | tr '[:upper:]' '[:lower:]'",
         "jq --arg v x -r '.[] | select(.name == $v)' data/versions.txt",
         "grep -e 'a*' -e '^b' data/versions.txt",
+        // A long option's value given as the next word isn't the pattern.
+        "grep -r --include '*.txt' 'version$' data",
+        "grep --exclude-dir 'node_*' -m 1 -e 'version$' data/versions.txt",
     ] {
         let output = validate(first);
         assert!(output.status.success(), "{first}: {output:?}");
@@ -58,6 +61,8 @@ fn other_quoted_values_are_still_refused() {
         "grep -f 'patterns*' data/versions.txt",
         "sort --compress-program='sh $0' data/versions.txt",
         "find . -name '*.sh' -exec sh {} +",
+        // A function named `grep` runs its own body, not grep: its arguments are unseen as ever.
+        "grep() { sh $1; }; grep 'ci/*.sh'",
         // Only the pattern's position counts: a file argument written the same is still unseen.
         "grep 'version*' 'version*'",
         // A real ANSI-C quote beside an accepted pattern: the raw-text guard still refuses it.

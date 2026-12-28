@@ -6,8 +6,30 @@
 
 use super::lex::Word;
 
-/// `grep`'s short options that take a value in the next word (`-A 3`, `-m 1`).
-const GREP_VALUED: &[&str] = &["-A", "-B", "-C", "-m", "-d", "-D"];
+/// `grep`'s options that take a value in the next word (`-A 3`, `-m 1`, `--include '*.sh'`).
+/// Written `--include='*.sh'`, the value is part of the option's own word. `--color` isn't one:
+/// its value is optional, so it must be written `--color=always`, and the next word is the pattern.
+const GREP_VALUED: &[&str] = &[
+    "-A",
+    "-B",
+    "-C",
+    "-m",
+    "-d",
+    "-D",
+    "--after-context",
+    "--before-context",
+    "--context",
+    "--max-count",
+    "--directories",
+    "--devices",
+    "--binary-files",
+    "--label",
+    "--group-separator",
+    "--include",
+    "--exclude",
+    "--exclude-dir",
+    "--exclude-from",
+];
 /// `grep`'s options whose value is the pattern (`-e PATTERN`, `--regexp PATTERN`).
 const GREP_PATTERN: &[&str] = &["-e", "--regexp"];
 /// `grep`'s options whose value is a file of patterns: the patterns aren't in the arguments.
@@ -114,6 +136,12 @@ mod tests {
         assert_eq!(found("grep -E '^v[0-9]+'"), ["^v[0-9]+"]);
         assert_eq!(found("grep -m 1 'a$' f.txt"), ["a$"]);
         assert_eq!(found("grep -e 'a*' -e 'b?' f.txt"), ["a*", "b?"]);
+        assert_eq!(found("grep -r --include '*.sh' 'x$' ."), ["x$"]);
+        assert_eq!(
+            found("grep --exclude-dir 'n*' --include='*.sh' 'x$' ."),
+            ["x$"]
+        );
+        assert_eq!(found("grep --color 'x$' f.txt"), ["x$"]);
         assert_eq!(
             found("tr '[:upper:]' '[:lower:]'"),
             ["[:upper:]", "[:lower:]"]
