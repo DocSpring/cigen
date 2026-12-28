@@ -201,8 +201,8 @@ names it (`X64`, `ARM64`, `ubuntu-24.04-arm`, `macos-15-intel`), one of GitHub's
 `-arm`, since GitHub gives its Arm images their own labels. `macos-latest` doesn't fix one: it moved from Intel to Arm
 once. A job on any other runner, such as a self-hosted pool (`[self-hosted, linux]`), a runner group, a larger
 runner's own name, `macos-latest` or `runner_platform: linux`, checks its own pass in the job, and `cigen explain`
-says why. To plan it, add `X64` or `ARM64` to its labels, the architecture to `runner_platform`, or pin the macOS
-version (`macos-15`).
+says why. To plan it, add `X64` or `ARM64` to its labels, the architecture to `runner_platform`, pin the macOS
+version (`macos-15`), or map the label in [`runner_labels`](#runner-labels).
 
 The job's first step checks that the runner it got is on the stated platform, and fails the job if not, before it can
 record a pass. A container job runs on Linux whatever `runs-on` says, so it can only state `linux` (with or without an
@@ -230,6 +230,46 @@ workflows:
         steps:
           - run: go test ./...
 ```
+
+### Runner labels
+
+`runner_platform` holds one platform for a whole job, so it can't plan the `macos-latest` entry of a matrix that also
+runs on Linux and Windows. `runner_labels` in the top-level `github:` block says which platform a label runs on, for
+every job and matrix entry on it (unreleased, on main):
+
+```yaml
+# cigen.yml
+provider: github
+github:
+  runner_labels:
+    macos-latest: macos-arm64
+workflows:
+  ci:
+    skip: planner
+    jobs:
+      test:
+        image: ${{ matrix.os }}
+        inputs: ['src/**']
+        github:
+          strategy:
+            matrix:
+              os: [ubuntu-latest, macos-latest, windows-latest]
+        steps:
+          - run: cargo test
+```
+
+The planner splits such a matrix into a job per entry where it can (see [jobs the planner leaves out](/docs/skipping/#jobs-the-planner-leaves-out)), and plans the
+`macos-latest` part as macOS Arm64, as if it stated `runner_platform: macos-arm64`. So a push that changes nothing
+skips it without waiting for a macOS runner. Its first step checks the platform: if GitHub moves `macos-latest` to
+another architecture, the job fails before it can record a pass, and no pass is shared between architectures. A change
+to `runner_labels` reruns every job, as a change to the rest of the `github:` block does.
+
+A mapping applies only where every run of a job is on that one label, and the label doesn't fix an architecture itself.
+A label that isn't mapped, a mapping without an architecture (`macos`), or a matrix that mixes a mapped label with
+others leaves the job as it is: it checks its own pass in the job. The mapping takes the values `runner_platform` takes.
+A value that isn't one, an OS other than the one a GitHub label names (`macos-latest: linux-arm64`), or an
+architecture other than the one a label already fixes (`ubuntu-24.04-arm: linux-x64`) is an error. cigen takes
+`runner_labels` out of the `github:` block, so it never reaches the generated workflow.
 
 ### A private registry
 

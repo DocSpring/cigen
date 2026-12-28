@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 mod checks;
 mod default_branch;
 mod needs;
+mod runner_labels;
 
 use checks::{
     check_cigen_install, check_input_groups, check_pass_store, check_setup_on_fail,
@@ -38,6 +39,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     let Some(top): Option<ConfigDocument> = top else {
         return Err(ConfigErrors(errors));
     };
+    let (github, runner_labels) = runner_labels::take(top.github, document, &mut errors);
     let mut config = CigenConfig {
         providers: providers(top.provider.as_ref(), document).unwrap_or_else(|error| {
             errors.push(error);
@@ -56,7 +58,8 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
         act: top.act,
         placements: top.placements,
         flags,
-        github: top.github,
+        github,
+        runner_labels,
         circleci: top.circleci,
         ..CigenConfig::default()
     };

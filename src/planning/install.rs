@@ -52,13 +52,19 @@ pub fn runner_platforms(job: &JobDefinition) -> Vec<Option<Platform>> {
         runs_in_container(job),
         key("strategy").as_ref(),
     );
+    // A platform `github.runner_labels` gives is every run's (`schema::mapped_platform`).
+    if let Some(mapped) = schema::parse_stated(&job.label_platform) {
+        return runs.iter().map(|_| Some(mapped)).collect();
+    }
     schema::with_stated(runs, schema::parse_stated(&job.runner_platform))
 }
 
-/// Whether every run of `job` lands on one architecture: its `runner_platform` names one, or
+/// Whether every run of `job` lands on one architecture: its `runner_platform` names one, so
+/// does the platform `github.runner_labels` gives its label, or
 /// every run's labels fix one (`schema::runner_arch_fixed`).
 pub fn runner_arch_fixed(job: &JobDefinition) -> bool {
-    if schema::parse_stated(&job.runner_platform).is_some_and(|stated| stated.arch.is_some()) {
+    let fixes = |text: &str| schema::parse_stated(text).is_some_and(|stated| stated.arch.is_some());
+    if fixes(&job.runner_platform) || fixes(&job.label_platform) {
         return true;
     }
     let strategy = job
