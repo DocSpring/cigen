@@ -1,6 +1,6 @@
 //! On CircleCI too, a job that always runs keeps every job with `inputs` it `needs` (#1077): the
 //! plan keeps each job a staying job requires. `cigen validate` warns (`needs_force_runs`) when
-//! the job takes nothing from the need, and suggests `after`. `cigen explain` says why the needed
+//! the job takes nothing cigen knows of from the need, and suggests `after` or `artifacts`. `cigen explain` says why the needed
 //! job runs on every commit.
 
 mod support;
@@ -119,6 +119,32 @@ fn after_a_consumer_an_approval_or_an_unplanned_need_says_nothing() {
         ),
     );
     assert_eq!(warnings(&persisting), Vec::<String>::new());
-    // Attaching a workspace `unit_tests` persists nothing to takes nothing from it.
-    assert_eq!(warnings(&repo(workspace)).len(), 1);
+    // cigen can't tell all a workspace holds, so a job that attaches one may use the need's work.
+    assert_eq!(warnings(&repo(workspace)), Vec::<String>::new());
+}
+
+/// A cache step of the job's own (#1097): cigen can't tell what it restores, here a cache the
+/// need saves from a script, so following `after` could leave the job on a cache from an earlier
+/// pipeline. No warning.
+#[test]
+fn a_job_with_its_own_restore_cache_step_gets_no_warning() {
+    let build = |restore: &str| {
+        format!(
+            "      build_image:\n        image: cimg/base:current\n        skip: false\n        \
+             needs: [unit_tests]\n        steps:\n{restore}          \
+             - run: {{ name: Build, command: echo build }}\n"
+        )
+    };
+    let restore = "          - restore_cache: { keys: ['assets-{{ .Revision }}'] }\n";
+    assert_eq!(warnings(&repo(&build(restore))), Vec::<String>::new());
+    // Without the step, the warning names both ways out.
+    let found = warnings(&repo(&build("")));
+    assert_eq!(found.len(), 1, "{found:?}");
+    for part in [
+        "`build_image` takes nothing cigen knows of from `unit_tests`",
+        "list it in its `after` instead of `needs`",
+        "declare them in the `artifacts` of `unit_tests`",
+    ] {
+        assert!(found[0].contains(part), "{part}: {}", found[0]);
+    }
 }

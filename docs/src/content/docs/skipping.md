@@ -1566,17 +1566,21 @@ artifacts of (code `needs_force_runs` in `--format json`):
 warning: job `required` runs on every commit (its `if` calls `failure()`, `always()` or `cancelled()`, so it decides itself when it runs) and `needs` `build` and `test`, so they run on every commit too and never skip: the planner runs every job a running job needs. `required` reads every need's results and outputs (`toJSON(needs)`, `needs.*`), so `after` can't hold `build` and `test`: if it only checks that they passed, as a required gate with `re-actors/alls-green` does, drop `required` and make `cigen_gate` the required check, which fails when a job failed or didn't run when it should have.
 ```
 
-A job that takes nothing from them is told to list them in its [`after`](/docs/jobs/#after) instead: GitHub still waits
-for them, and the planner may skip them while it runs. A gate that reads every need's results can't have them in
+A job that takes nothing cigen knows of from them is told to list them in its [`after`](/docs/jobs/#after) instead:
+GitHub still waits for them, and the planner may skip them while it runs. If it does take files they make, the warning
+says to declare those as the needs' [`artifacts`](#handing-outputs-on-with-artifacts). A gate that reads every need's results can't have them in
 `after`, which refuses that read, so drop it and [require `cigen_gate`](#the-planner) in its place. `cigen explain` on
 a planned job names the jobs that make it run on every commit. A job that runs only when something failed (`failure()`)
 makes nothing run on a green run, and gets no warning.
 
 CircleCI's plan works the same way: it keeps every job a staying job requires. A job that always
 runs there, such as a status job with `skip: false`, and lists a job with `inputs` in `needs` keeps that job running on
-every pipeline, even when it found a pass. `cigen validate` gives the same warning when the job takes nothing from the
-need, and suggests `after`. A need counts as used when the job attaches a workspace the need persists to, or restores
-the need's `artifacts`. An approval job gets no warning.
+every pipeline, even when it found a pass. `cigen validate` gives the same warning when the job takes nothing cigen
+knows of from the need. It suggests `after` if the job takes nothing, and the need's `artifacts` if the job takes files
+the need makes: cigen restores those when the need skips. A need counts as used when the job restores the need's
+`artifacts`. An approval job gets no warning, and nor does a job with a `restore_cache` or `attach_workspace` step of
+its own (unreleased, on main): cigen can't tell what such a step reads, and `after` would leave the job on what an
+earlier pipeline saved.
 
 ## Jobs that can never skip
 
