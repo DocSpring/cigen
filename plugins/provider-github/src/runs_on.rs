@@ -163,8 +163,25 @@ pub(crate) fn environment_error(jobs: &[JobDefinition]) -> Option<String> {
 /// another would be recorded where the stated platform's runs look. `runner.os` and
 /// `runner.arch` are GitHub's names (`Linux`, `macOS`, `Windows`; `X64`, `ARM64`). The command
 /// is the same in bash, sh and PowerShell.
+///
+/// A job that states no platform, but whose label `github.runner_labels` maps
+/// (`job.label_platform`), is checked against the mapping the same way.
 pub(crate) fn platform_check_step(job: &JobDefinition) -> Option<Mapping> {
-    let platform = cigen::schema::parse_stated(&job.runner_platform)?;
+    let (stated, fix) = match cigen::schema::parse_stated(&job.runner_platform) {
+        Some(_) => (
+            format!("The job states runner_platform: {}", job.runner_platform),
+            "Fix runs-on or runner_platform.",
+        ),
+        None => (
+            format!(
+                "github.runner_labels maps the job's runner label to {}",
+                job.label_platform
+            ),
+            "Fix runs-on or github.runner_labels.",
+        ),
+    };
+    let platform = cigen::schema::parse_stated(&job.runner_platform)
+        .or_else(|| cigen::schema::parse_stated(&job.label_platform))?;
     let os = match platform.os {
         RunnerOs::Linux => "Linux",
         RunnerOs::MacOs => "macOS",
@@ -187,8 +204,7 @@ pub(crate) fn platform_check_step(job: &JobDefinition) -> Option<Mapping> {
     step.insert(
         "run".into(),
         Value::String(format!(
-            "echo \"::error title=Wrong runner::The job states runner_platform: {}, but it runs on ${{{{ runner.os }}}} ${{{{ runner.arch }}}}. Fix runs-on or runner_platform.\"; exit 1",
-            job.runner_platform
+            "echo \"::error title=Wrong runner::{stated}, but it runs on ${{{{ runner.os }}}} ${{{{ runner.arch }}}}. {fix}\"; exit 1"
         )),
     );
     Some(step)

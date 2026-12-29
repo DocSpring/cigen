@@ -18,6 +18,7 @@ mod job;
 mod job_placements;
 mod job_skip;
 pub mod json;
+mod label_map;
 mod local_clone;
 mod module_use;
 mod needs;
@@ -52,6 +53,7 @@ pub use inputs::{CommandInput, Excluding, GroupGlob, InputList};
 pub use install::CigenInstall;
 pub use job::{EntrySettings, Job, JobMatrix, MatrixScalar, NO_TOOLCHAINS, describe_row};
 pub use job_placements::{PlacedForm, PlacementsConfig};
+pub use label_map::{mapped_platform, mapping_error};
 pub use local_clone::{
     DEFAULT_TIMEOUT as LOCAL_CLONE_TIMEOUT, LocalClone, LocalCloneSetting, ResolvedLocalClone,
 };

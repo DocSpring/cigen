@@ -168,7 +168,7 @@ steps:
 | `flags`           | CircleCI only: commit flags, a text in the built commit's subject that makes more run. See [commit flags](#commit-flags).                                                                                                                                        |
 | `placements`      | CircleCI only: `{ command, force_default }`, how each job's placement is chosen. See [placements](#placements).                                                                                                                                                  |
 | `workflows`       | Workflows by name. Each holds its settings and its `jobs`.                                                                                                                                                                                                       |
-| `github`          | Passed to the GitHub provider untouched.                                                                                                                                                                                                                         |
+| `github`          | Passed to the GitHub provider untouched, except `runner_labels` (unreleased, on main). See [provider blocks](#provider-blocks).                                                                                                                                  |
 | `circleci`        | Passed to the CircleCI provider untouched.                                                                                                                                                                                                                       |
 | `$schema`         | Ignored by cigen, so an editor can find the [JSON schema](#json-schemas).                                                                                                                                                                                        |
 
@@ -638,6 +638,10 @@ Other providers never see it. On GitHub, the top-level `github:` block is merged
 workflow's own `github:` block sets wins, as a whole value (not merged key by key). A boolean key in any of them is an
 error (`boolean_github_key`): YAML 1.1 tools such as PyYAML write GitHub's `on:` as `true:`, which would otherwise leave
 the workflow on cigen's default triggers.
+
+The top-level `github:` block may hold one key of cigen's own, `runner_labels` (unreleased, on main), which never
+reaches the workflow. It says which platform a runner label runs on, so the planner can plan its jobs. See
+[runner labels](/docs/jobs/#runner-labels).
 
 ```yaml
 # cigen.yml

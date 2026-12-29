@@ -4012,6 +4012,16 @@ a; sh ./a` runs `a`; one set for both searches, `env_files::only_read_paths`, `t
     `windows-*` count as x64 unless they say `-arm`, as GitHub gives Arm its own labels; that's an assumption.
     `macos-latest` doesn't count, since it moved from Intel to Arm once; a pinned macOS label does. A
     `runner_platform` with an architecture fixes every run, and its first step fails the job on another one.
+    So does `github: { runner_labels: { <label>: <platform> } }` (unreleased, on main, #1107) for a job or split
+    matrix entry whose every run is on that one mapped label, where the label doesn't fix an architecture itself
+    (`schema::mapped_platform`, passed to the provider as `JobDefinition.label_platform` by `orchestrator::convert`;
+    `planning::install::runner_platforms` and `runner_arch_fixed` read it, and the provider's
+    `platform_check_step` checks it). The loader takes the key out of the `github:` block, so it never reaches
+    the workflow (`config/lower/runner_labels.rs`), and refuses a value that isn't a platform, an OS other than a
+    `ubuntu-`, `macos-` or `windows-` label's, or an architecture other than one the label fixes
+    (`schema::mapping_error`). It's hashed on its own (`inputs::config_entries`), as the rest of the block is. An
+    unmapped label, a mapping without an architecture, a label set, a group, or a matrix mixing a mapped label with
+    others leaves the job out as before. Tests: `tests/runner_labels.rs`, unit rows in `schema/label_map.rs`.
     A job left out checks its own pass, whose key names `runner.arch` (#258). CircleCI hashes the
     `resource_class`, so only a self-hosted resource class served by both architectures has the same problem
     there. Tests: `tests/planned_runner_arch.rs` (mockci's `pool_arch` lands a self-hosted label set without an

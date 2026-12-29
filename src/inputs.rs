@@ -169,6 +169,14 @@ pub(crate) fn config_entries(
             entries.push((format!("provider:{provider}"), canonical_json(block)?));
         }
     }
+    // Taken out of the `github:` block by the loader, so hashed on its own: a mapping that
+    // changes the platform the planner plans a job on reruns it.
+    if !config.runner_labels.is_empty() {
+        entries.push((
+            "provider:github:runner_labels".to_string(),
+            canonical_json(&config.runner_labels)?,
+        ));
+    }
     Ok(entries)
 }
 
