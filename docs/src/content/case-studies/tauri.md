@@ -14,7 +14,7 @@ example app and its end-to-end tests. Its CI tests the core crates on five targe
 app on Linux, Windows, macOS, Android and iOS. Format, lint, audit and supply-chain checks run beside them.
 
 We ported 14 of Tauri's workflows to one cigen config, without changing Tauri, and replayed 100 commits of its history
-with cigen 0.13.37. What we found:
+with cigen 0.13.38. What we found:
 
 - **One file in place of 14.** The 14 workflows are 1,336 lines, 967 of them neither blank nor a comment. The port is
   582 lines, 544 of them code, and that includes the scheduled audit, supply-chain and Xcode runs.
@@ -917,7 +917,7 @@ and `taplo` one that changes no TOML file.
   run passed, on the first-parent history of `dev`. Each commit counts as a push of its own. The pull request columns
   apply each workflow's `paths:` filter to the files each commit changed. Pull requests with several pushes aren't
   modelled on either side.
-- **The replay used cigen 0.13.37, which has three fixes this port found:** a `link:` to another package's build
+- **The replay used cigen 0.13.38, which has three fixes this port found:** a `link:` to another package's build
   folder (#1089), a default branch other than `main` (#1087) and `--manifest-path` (#1088). Before them, the 11 jobs
   with the `node` module ran on every commit, and over all 44 entries (pushes and pull request jobs alike) cigen skipped
   16.5% of job runs. With them it skips 23.2%.
@@ -940,10 +940,11 @@ and `taplo` one that changes no TOML file.
   - The release, publish, covector and Docker workflows aren't ported, and neither are the license header and change
     file checks.
   - The iOS end-to-end job runs on `macos-latest`, which names no architecture, so it checks its own pass in the job
-    rather than in the planner (#1107). It runs on every commit: its simulator step boots a device with
-    `xcrun simctl boot "$udid"`, and cigen can't tell that the variable holds a device ID rather than a script. The job
-    sets `strict_inputs: false`, so the step is set aside, and cigen then counts the step as reading the whole project,
-    so the job hashes every file. The step's `jq` program was refused too until 0.13.37 (#1095).
+    rather than in the planner (#1107). It runs on every commit. Its simulator step finds a device and writes
+    the device ID to `$GITHUB_ENV` (`echo "E2E_IOS_DEVICE=$udid" >> "$GITHUB_ENV"`). cigen can't read a value the step
+    computes at run time, so it can't tell what the later steps run with. The job sets `strict_inputs: false`, so cigen
+    sets the step aside and counts it as reading the whole project. The job therefore hashes every file. The step's
+    `jq` program was refused too until 0.13.37 (#1095), and its `xcrun simctl` commands until 0.13.38 (#1109).
 
 ## Try it on your repository
 
