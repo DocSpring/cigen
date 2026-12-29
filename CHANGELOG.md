@@ -2,6 +2,18 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.38
+
+### Skipping
+
+- A quoted value in `xcrun simctl boot`, `bootstatus`, `shutdown`, `erase` or `list` no longer makes the job always
+  run, so `xcrun simctl boot "$DEVICE"` is read. Other `xcrun` tools and `simctl` subcommands are still refused.
+
+### CircleCI
+
+- `cigen validate` no longer gives the `needs_force_runs` warning for a job that restores a cache or attaches a
+  workspace inside one of the project's `commands`, called directly or through another command.
+
 ## 0.13.37
 
 ### Skipping
