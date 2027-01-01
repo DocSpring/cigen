@@ -458,7 +458,7 @@ dependencies = [
 
 [[package]]
 name = "cigen"
-version = "0.13.38"
+version = "0.13.39"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -495,6 +495,7 @@ dependencies = [
  "sha2 0.10.9",
  "similar",
  "snapbox",
+ "socket2",
  "strsim",
  "tempfile",
  "tokio",
@@ -560,7 +561,7 @@ dependencies = [
 
 [[package]]
 name = "cigen-provider-circleci"
-version = "0.13.38"
+version = "0.13.39"
 dependencies = [
  "anyhow",
  "cigen",
@@ -572,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "cigen-provider-github"
-version = "0.13.38"
+version = "0.13.39"
 dependencies = [
  "anyhow",
  "cigen",

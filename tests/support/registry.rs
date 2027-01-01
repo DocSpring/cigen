@@ -12,6 +12,11 @@ pub struct FakeRegistry {
     /// `127.0.0.1:<port>`, the registry part of an image reference.
     pub host: String,
     state: Arc<Mutex<State>>,
+    /// For a registry on `[::1]` named `localhost`: `127.0.0.1` on the same port, bound but never
+    /// listening, for the registry's lifetime. A connection there is refused, so a client that
+    /// tries IPv4 first falls back to IPv6, and no other test's server can take the port and
+    /// answer in the registry's place.
+    _ipv4_refuser: Option<socket2::Socket>,
 }
 
 struct State {
@@ -55,9 +60,19 @@ impl FakeRegistry {
     /// A registry listening on `address` (`[::1]:0` for IPv6 only), named in references as
     /// `localhost:<port>`, or `None` if this machine can't listen there.
     pub fn start_on_localhost(address: &str, digest: &str) -> Option<Self> {
-        let listener = TcpListener::bind(address).ok()?;
-        let port = listener.local_addr().unwrap().port();
-        Some(Self::serve(listener, format!("localhost:{port}"), digest))
+        // Ports are per address family, so the IPv6 port may be taken on `127.0.0.1`: then pick
+        // another.
+        for _ in 0..100 {
+            let listener = TcpListener::bind(address).ok()?;
+            let port = listener.local_addr().unwrap().port();
+            let Some(refuser) = refuse_on_ipv4(port) else {
+                continue;
+            };
+            let mut registry = Self::serve(listener, format!("localhost:{port}"), digest);
+            registry._ipv4_refuser = Some(refuser);
+            return Some(registry);
+        }
+        panic!("no port free on both `127.0.0.1` and {address} after 100 tries");
     }
 
     fn start_on(address: &str, digest: &str) -> Self {
@@ -162,7 +177,11 @@ impl FakeRegistry {
                 let _ = stream.write_all(response.as_bytes());
             }
         });
-        Self { host, state }
+        Self {
+            host,
+            state,
+            _ipv4_refuser: None,
+        }
     }
 
     /// Moves every tag to `digest`.
@@ -251,4 +270,13 @@ impl FakeRegistry {
 /// A digest made of one repeated hex digit, for tests.
 pub fn digest(digit: char) -> String {
     format!("sha256:{}", digit.to_string().repeat(64))
+}
+
+/// A socket bound to `127.0.0.1:port` that never listens, or `None` if the port is taken there.
+fn refuse_on_ipv4(port: u16) -> Option<socket2::Socket> {
+    use socket2::{Domain, Socket, Type};
+    let socket = Socket::new(Domain::IPV4, Type::STREAM, None).ok()?;
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    socket.bind(&address.into()).ok()?;
+    Some(socket)
 }

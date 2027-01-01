@@ -2,6 +2,24 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.39
+
+### GitHub Actions
+
+- `github: { runner_labels: { macos-latest: macos-arm64 } }` says which platform a runner label runs on. Under
+  `skip: planner`, a job or matrix entry on a mapped label is planned as that platform, so it skips without waiting for
+  a runner. Its first step fails it on a runner of another platform. A label that isn't mapped is planned as before.
+
+### CircleCI
+
+- `cigen validate` warns about a `run` step that calls `circleci step halt` or `circleci-agent step halt`
+  (`circleci_step_halt`, #1116). A halt skips every later step, `when: always` included, so the step that marks the job
+  passed never runs and `cigen_gate` fails the workflow even when every job passed. The warning says to write a file
+  and have later steps exit when it's there instead.
+- The setup config's workflow is now named `setup`, not `main` (#1115). Named `main`, it read as one of the project's
+  own workflows, and a tool that settles a commit on its workflows could treat the setup workflow's pass as the
+  pipeline's. A script or tool that looks up the workflow named `main` must look for `setup` instead.
+
 ## 0.13.38
 
 ### Skipping

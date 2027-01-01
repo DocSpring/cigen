@@ -374,7 +374,8 @@ empty, and the throwaway-project check (sc-8527) settles which.
   (`/bin/bash -eo pipefail` by default, a `BASH_ENV` file every step sources, `environment`, `working_directory`),
   `persist_to_workspace` and `attach_workspace` (a job attaches the layers of every job upstream of it, in the order
   they ran), step
-  `when` (`on_success`, `always`, `on_fail`), `circleci step halt` (the job stops after that step and succeeds),
+  `when` (`on_success`, `always`, `on_fail`), `circleci step halt` and `circleci-agent step halt` (the job stops after that step and succeeds: no later step runs,
+  `when: always` included, #1116),
   `circleci run oidc get --v3` with `--claims '{"aud": "…"}'` or `--aud` (a V3 token from the `Simulator::oidc_provider`
   for the job's `CircleciOidcClaims`: the organization and project from `Simulator::circleci_ids`, and
   `refs/heads/<branch>` as both the checkout and the config ref; without a chosen audience, the organization's id; it
@@ -429,7 +430,8 @@ sets `TMPDIR` elsewhere (a macOS executor does, #422). Saving a `/tmp` path that
 changed on the host since the job started (anything under it, allowing 2 seconds for filesystems that stamp files with a
 coarse clock) is an error that says so. It also fails on unknown keys, orbs other than `continuation`, executors other
 than `docker`, job parameters, glob cache paths, regular expressions in branch filters, logic statements in a step's
-`when`, a `circleci` subcommand other than `step halt` and `run oidc get`, and a cache key template it can't render. The
+`when`, a `circleci` subcommand other than `step halt` and `run oidc get`, a `circleci-agent` subcommand other than
+`step halt`, and a cache key template it can't render. The
 `docker` image is checked but not used.
 
 `tests/mockci_circleci.rs` and `tests/mockci_circleci_setup.rs` run hand-written configs through all of this, and

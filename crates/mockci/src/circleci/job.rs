@@ -129,6 +129,7 @@ impl<'a> JobRun<'a> {
             &sim.circleci_ids.0,
             grant.as_ref().map(|(_, grant)| grant),
         )?;
+        super::cli::write_agent(&self.bin.join("circleci-agent"), &self.halt_marker())?;
         Ok(match grant {
             Some((provider, grant)) => GrantGuard::new(provider, grant),
             None => GrantGuard::none(),

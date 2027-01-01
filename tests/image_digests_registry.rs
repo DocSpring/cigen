@@ -100,6 +100,27 @@ fn a_registry_reachable_only_over_ipv6_still_resolves() {
     assert!(registry.heads() >= 1);
 }
 
+/// The IPv6 registry's port refuses connections on `127.0.0.1` for as long as it runs, so no other
+/// test's server there can answer in its place (a `401` from one once failed the test above).
+#[test]
+fn an_ipv6_registries_port_refuses_connections_on_ipv4() {
+    let Some(registry) = FakeRegistry::start_on_localhost("[::1]:0", &digest('a')) else {
+        eprintln!("skipped: this machine has no IPv6 loopback");
+        return;
+    };
+    let port = registry.host.rsplit(':').next().unwrap();
+    let error = std::net::TcpStream::connect(format!("127.0.0.1:{port}")).unwrap_err();
+    assert_eq!(
+        error.kind(),
+        std::io::ErrorKind::ConnectionRefused,
+        "{error}"
+    );
+    assert!(
+        std::net::TcpListener::bind(format!("127.0.0.1:{port}")).is_err(),
+        "another server can take the port on 127.0.0.1"
+    );
+}
+
 #[test]
 fn a_service_modules_image_tag_that_moves_reruns_the_job() {
     let registry = FakeRegistry::start(&digest('a'));
