@@ -11,6 +11,7 @@ mod generate;
 mod hash;
 mod modules;
 mod pipeline_args;
+mod pipeline_kind;
 mod plan;
 mod plan_circleci;
 mod plan_github;

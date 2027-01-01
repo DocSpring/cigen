@@ -48,6 +48,11 @@ pub(crate) fn build_setup_job(
     // The graph the plan reads from its file (`plan_graph.rs`), never from flags: a step's
     // command is one argument, which Linux caps at 128 KiB.
     let graph = crate::plan_graph::Graph::of(context, job_variants)?.arg()?;
+    // Before the hashes, which take the contexts each job is given (#1119).
+    let contexts = crate::pipeline_contexts::any(context);
+    if contexts {
+        steps.push(crate::pipeline_contexts::choose_step(context));
+    }
     if !planned.is_empty() {
         steps.push(hash_jobs_step(&planned, context, &graph));
         // With a pass store, `cigen plan` looks them all up itself.
@@ -62,6 +67,9 @@ pub(crate) fn build_setup_job(
         }
     }
     let mut after = vec![graph.clone()];
+    if contexts {
+        after.push(crate::pipeline_contexts::plan_arg());
+    }
     let store = context
         .store
         .as_ref()
@@ -80,7 +88,10 @@ pub(crate) fn build_setup_job(
             .filter(|(_, triggers)| triggers.manual)
             .map(|(workflow, _)| workflow.clone())
             .collect();
-        let limited = context.schema.jobs.iter().any(|job| job.limited);
+        // `cigen flags` reads the pipeline for a job with `triggers:`, and for one whose contexts
+        // depend on it (#1119).
+        let limited = (context.schema.jobs.iter())
+            .any(|job| job.limited || !job.pipeline_contexts.is_empty());
         // `changed_from_main:` (#836): the jobs with inputs have baselines; the rest follow them.
         let marked: Vec<&str> = (context.schema.jobs.iter())
             .filter(|job| job.changed_from_main && planned.iter().any(|p| p.id == job.id))
@@ -126,7 +137,7 @@ pub(crate) fn build_setup_job(
         &context.raw_config,
     )?);
     if context.schema.commit_flags {
-        steps.push(flag_steps::check_step());
+        steps.push(flag_steps::check_step(context.schema));
     }
     if let Some(on_fail) = &context.setup_options.on_fail {
         steps.extend(on_fail_steps(on_fail, context.scheduled_signal)?);
@@ -176,9 +187,13 @@ fn hash_jobs_step(
         "set -eu
 {read}dir=\"${{MOCKCI_TMP:-/tmp}}/cigen/hashes\"
 mkdir -p \"$dir\"
-cigen plan --hash-dir \"$dir\" {}{values}{placements}{config_flag} || echo \"cigen plan failed, so every job runs\"
+cigen plan --hash-dir \"$dir\" {}{values}{placements}{contexts}{config_flag} || echo \"cigen plan failed, so every job runs\"
 ",
-        args.join(" ")
+        args.join(" "),
+        contexts = match crate::pipeline_contexts::any(context) {
+            true => crate::pipeline_contexts::plan_arg(),
+            false => String::new(),
+        },
     );
     for job in planned {
         command.push_str(&format!(

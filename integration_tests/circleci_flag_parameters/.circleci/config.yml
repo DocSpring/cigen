@@ -404,7 +404,7 @@ jobs:
         command: |
           set -eu
           if [ -e "${MOCKCI_TMP:-/tmp}/cigen/flags/unread" ]; then
-            echo "The commit's flags couldn't be read, so no job waiting for a flag ran, and no flag's effect applied. The jobs without a flag ran. Push again, or rerun this pipeline, to run the flagged jobs."
+            echo "The commit's flags couldn't be read (cigen flags failed, as it says above), so no flag's effect applied, and these jobs didn't run: weekly_build (a commit flag). The other jobs ran. Push again, or rerun this pipeline, to run them."
             exit 1
           fi
           if [ ! -f "${MOCKCI_TMP:-/tmp}/cigen/flags/off" ] || [ ! -f "${MOCKCI_TMP:-/tmp}/cigen/flags/gated" ]; then
@@ -412,7 +412,7 @@ jobs:
             exit 1
           fi
           if [ -e "${MOCKCI_TMP:-/tmp}/cigen/flags/lost" ]; then
-            echo "cigen plan failed, so the jobs waiting for the flags this pipeline set didn't run. The jobs without a flag ran. Rerun this pipeline to run the flagged jobs."
+            echo "cigen plan failed (it says why above), so these jobs didn't run: weekly_build (a commit flag). The other jobs ran. Rerun this pipeline to run them."
             exit 1
           fi
           echo "The commit's flags were honoured."

@@ -24,22 +24,32 @@ const UNGATED: &str = "ungated.yml";
 /// `.cigen/`, so the setup job fails rather than continue with `ungated.yml`.
 const STALE: &str = "stale";
 
-/// Writes `main` without the passed jobs to `output`. With `hash_dir`, a job's pass counts only
-/// if its file holds the job's hash from there. If it can't plan, it writes `main` unchanged,
+/// Where the plan reads the jobs that passed: a file per job in `dir`. With `hashes`, a job's
+/// pass counts only if its file holds the job's hash from there.
+pub struct Passes<'a> {
+    pub dir: &'a Path,
+    pub hashes: Option<&'a Path>,
+}
+
+/// Writes `main` without the passed jobs (from `passes`) to `output`. If it can't plan, it writes `main` unchanged,
 /// so every job runs; with flag-gated jobs, it fails instead, and writes nothing.
 ///
 /// With `flags_dir` (written by `cigen flags`), the jobs its `off` lists, which wait for a commit
 /// flag that isn't set, are left out too, whether they passed or not.
 pub fn continue_config(
     main: &Path,
-    passed_dir: &Path,
-    hash_dir: Option<&Path>,
+    passes: Passes<'_>,
     flags_dir: Option<&Path>,
     after: &[String],
     restores: &[String],
     placing: &super::Placing,
+    contexts: Option<&cigen::commit_flags::contexts::Chosen>,
     output: &Path,
 ) -> Result<()> {
+    let Passes {
+        dir: passed_dir,
+        hashes: hash_dir,
+    } = passes;
     let (gated, off) = match flags_dir {
         Some(dir) => read_flags(dir)?,
         None if main.with_file_name(UNGATED).is_file()
@@ -108,6 +118,12 @@ pub fn continue_config(
             let (again, _, left_out) = place(written.clone(), placing, &skipped);
             let all_off: BTreeSet<String> = off.union(&left_out).cloned().collect();
             plan_with_off(&again, &passed, &all_off, &channels, &edges, &hashes)
+        })
+        .and_then(|mut planned| {
+            if let Some(chosen) = contexts {
+                planned.text = super::contexts::apply(&planned.text, chosen)?;
+            }
+            Ok(planned)
         });
     let planned = match planned {
         Ok(planned) => {

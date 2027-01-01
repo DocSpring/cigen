@@ -84,6 +84,8 @@ pub struct Simulator {
     /// The CircleCI approvals tests hold: they and every job behind them stay unrun. Every other
     /// approval is approved as the workflow reaches it.
     pub(crate) circleci_held: std::collections::BTreeSet<String>,
+    /// The CircleCI contexts a workflow entry can name, with their variables.
+    pub(crate) circleci_contexts: BTreeMap<String, BTreeMap<String, String>>,
     /// The cron of the GitHub schedule that starts a `schedule` run (`github.event.schedule`);
     /// `None`: the workflow's first.
     pub(crate) github_schedule: Option<String>,
@@ -151,6 +153,7 @@ impl Simulator {
             circleci_integration: Default::default(),
             circleci_schedule_name: crate::circleci::SCHEDULE_NAME.into(),
             circleci_held: Default::default(),
+            circleci_contexts: BTreeMap::new(),
             github_schedule: None,
             circleci_ssh_rerun: BTreeMap::new(),
             shared_home: None,

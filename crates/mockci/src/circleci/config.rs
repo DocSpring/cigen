@@ -74,6 +74,8 @@ pub struct WorkflowJob {
     /// `type: approval`: a hold, approved unless a test holds it (`Simulator::hold_approval`).
     /// It runs no job definition.
     pub approval: bool,
+    /// Its `context`: the contexts whose variables the job gets (`Simulator::circleci_context`).
+    pub contexts: Vec<String>,
 }
 
 pub fn parse(text: &str) -> Result<Config> {

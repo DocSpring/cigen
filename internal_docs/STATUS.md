@@ -2047,6 +2047,16 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     an error, and `steps`, `requires`, `name`, `matrix`, `filters`, `pre-steps`, `post-steps`, `override-with` and a
     `type` other than `approval` are errors with the fix. A pipeline value in any of them goes into the job's hash, and a `parallelism`
     that isn't a whole number from 1 is an error (`passes::parallelism`).
+    A `context` entry may be `{ name, when, trust }` (#1119, `config::pipeline_contexts`): the loader leaves every
+    name in the entry and moves the ones with `when:` to `Job::pipeline_contexts`, checked as a job's `triggers:`
+    narrow. Such a job is gated: `ungated.yml` leaves it and its dependents out, and `cigen flags` lists them in
+    `gated`. The setup job's "Choose contexts" step (`cigen plan --write-contexts`) writes one file
+    (`commit_flags::contexts`), which its hashing and its plan (`--contexts`) read. The plan removes the contexts this
+    pipeline doesn't attach from the entry and writes the attached, untrusted ones into the `environment` of every job
+    whose hash takes them (`CIGEN_PIPELINE_CONTEXTS`, `plan_circleci::contexts`). The job's hash step reads it
+    (`--pipeline-contexts-env`) and fails without it, and the hasher mixes the list in (`hashing::pipeline_contexts`).
+    A definition run by entries that disagree on reading it is refused; cigen shares a definition only for one name
+    in two workflows with the same settings, and the plan refuses a `matrix` entry.
     A `<<` that is neither `\<<` nor a `<< pipeline.* >>`, `<< parameters.* >>`, `<< matrix.* >>` or `<<include()>>` tag
     is an error naming where it is (`tags.rs`): CircleCI would fail with "Unclosed '<<' tag".
     CircleCI's section tags in a command's steps (`<<# parameters.x >>…<</ parameters.x >>`, and the inverted
@@ -2218,6 +2228,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   and the nightly schedule don't, with the gate green in each; a left-out job records no pass; a failing limited job
   fails only the pipelines that take it; `cigen flags` with no pipeline leaves every limited job out; a failed plan where
   one should run fails the setup job and the gate; the narrowing, `needs`, `built_by` and GitHub refusals.
+- `tests/circleci_pipeline_contexts.rs`: contexts with `when:` (#1119) in mockci: the entry takes a context only in the
+  pipelines its `when:` names, on pushes, tags, a named schedule and a manual run; a pass recorded with the context
+  doesn't skip the job on a branch without it, and the jobs that need it run too; a trusted context shares passes; the
+  job keeps one entry; a failed `cigen flags` leaves out the job and its dependents and fails the setup job, naming them
+  and the pipeline's contexts; a config that sets `CIGEN_PIPELINE_CONTEXTS` is refused.
+  `tests/pipeline_contexts_config.rs`: `when:` narrows like a job's `triggers:`, and `trust` must be a reason.
 - `tests/circleci_changed_from_main.rs`: `changed_from_main:` in mockci: a branch that changes the gateway builds and
   deploys it on each commit; one that doesn't, `main` itself and a
   branch behind a `main` that changed it leave both out; no baseline runs them; a baseline at the same hash is never a

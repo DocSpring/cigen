@@ -80,12 +80,12 @@ pub fn config_to_proto(
         base_dir: String::new(),
         act_node: config.act.as_ref().is_some_and(|act| act.node),
         default_branch: config.default_branch().to_string(),
-        // A job with `triggers:` is left out the way a flag-gated one is, by `cigen flags`.
+        // A job with `triggers:` is left out the way a flag-gated one is, by `cigen flags`, and
+        // `cigen flags` chooses the contexts that depend on the pipeline (#1119).
         commit_flags: !config.flags.is_empty()
-            || config
-                .jobs
-                .values()
-                .any(|job| job.triggers.is_some() || job.changed_from_main),
+            || config.jobs.values().any(|job| {
+                job.triggers.is_some() || job.changed_from_main || !job.pipeline_contexts.is_empty()
+            }),
         planner_reads: crate::config::command_inputs::planner_reads(config),
         placement_command: (config.placements.as_ref())
             .map(|placements| placements.command.clone())
@@ -267,6 +267,10 @@ fn job_to_proto(
             .collect(),
         run_if_flag: job.run_if_flag.clone(),
         limited: job.triggers.is_some(),
+        pipeline_contexts: (job.pipeline_contexts.iter())
+            .map(|context| context.name.clone())
+            .collect(),
+        hashed_context_jobs: crate::config::pipeline_contexts::hashed_jobs(config, id),
         changed_from_main: job.changed_from_main,
         left_out_unless: left_out_unless.clone(),
         after_finished: job.after_finished,

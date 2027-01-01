@@ -218,6 +218,8 @@ message JobDefinition {
   bool limited = 44;
   repeated string label_env = 50;       // The `env:` variables whose values only label the job's output (`label_env:`, #795): a provider leaves their values out of what it reads for the job's hash                    // The job has `triggers:`: it runs only in the pipelines of its workflow they name, and the setup job leaves it out of the rest
   reserved 4, 14;                      // packages, package_specs: replaced by modules
+  repeated string pipeline_contexts = 52; // CircleCI: the job's contexts with `when:` (#1119), each attached only in the pipelines it names; the setup job's plan removes the rest from the job's workflow entry. Empty for none
+  repeated string hashed_context_jobs = 53; // CircleCI: the jobs in this job's hash (itself and what it needs, by config id) whose contexts depend on the pipeline: its hash step reads their chosen contexts from `CIGEN_PIPELINE_CONTEXTS`. Empty for none
   string label_platform = 51;          // GitHub: the platform `github.runner_labels` gives every run's label (`macos-arm64`, `cigen::schema::mapped_platform`), for a job that states no `runner_platform`; empty otherwise
 }
 

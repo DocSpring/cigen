@@ -22,10 +22,27 @@ pub struct PipelineValueArgs {
     /// into the hash of every job that needs it
     #[arg(long = "runs-on", value_name = "JOB=VALUE")]
     pub runs_on: Vec<String>,
+
+    /// CircleCI: read the contexts the setup job's plan chose for this pipeline from
+    /// `CIGEN_PIPELINE_CONTEXTS`, which it writes into the job's environment. Without it set, the
+    /// command fails, so a job the plan didn't fill in never records a pass
+    #[arg(long = "pipeline-contexts-env")]
+    pub contexts_env: bool,
 }
 
 impl PipelineValueArgs {
     pub fn parse(&self) -> Result<PipelineValues> {
-        PipelineValues::parse(&self.values, &self.uses)?.with_runs_on(&self.runs_on)
+        let values =
+            PipelineValues::parse(&self.values, &self.uses)?.with_runs_on(&self.runs_on)?;
+        if !self.contexts_env {
+            return Ok(values);
+        }
+        let variable = cigen::config::pipeline_contexts::VARIABLE;
+        match std::env::var(variable) {
+            Ok(json) => values.with_contexts(&json),
+            Err(_) => anyhow::bail!(
+                "`{variable}` isn't set, so this job can't tell which contexts it was given: cigen's setup job writes it into every job whose contexts depend on the pipeline. Rerun the pipeline; if it's still missing, regenerate the config (`cigen generate`)"
+            ),
+        }
     }
 }

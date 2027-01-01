@@ -37,8 +37,8 @@ fn config_mockci_doesnt_model_is_an_error() {
         ),
         (
             job("", "      - run: echo\n")
-                .replace("jobs: [only]", "jobs: [{ only: { context: x } }]"),
-            "unknown workflow job key `context`",
+                .replace("jobs: [only]", "jobs: [{ only: { serial-group: x } }]"),
+            "unknown workflow job key `serial-group`",
         ),
     ];
     for (config, expected) in cases {
