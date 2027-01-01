@@ -622,7 +622,7 @@ its checkout's line endings), Windows jobs that set `core.autocrlf` or `core.eol
 can't resolve (unless the job states its platform
 with [`runner_platform`](/docs/jobs/#image) and its runner reads only `github`, `vars` or `inputs`), jobs on a
 runner that [doesn't fix an architecture](/docs/jobs/#image), such as `[self-hosted, linux]` or
-`macos-latest`, unless [`runner_labels`](/docs/jobs/#runner-labels) maps the label (unreleased, on main), jobs that need a job whose runner reads `needs`, `strategy` or `matrix`, which [only that job can
+`macos-latest`, unless [`runner_labels`](/docs/jobs/#runner-labels) maps the label, jobs that need a job whose runner reads `needs`, `strategy` or `matrix`, which [only that job can
 evaluate](/docs/jobs/#image), jobs whose hash reads a file git doesn't track, which only the job's own runner can hash, and the
 `cigen_install` job. **Every job they need runs too**, on every commit, since they always run: a job without inputs, or
 with a GitHub matrix the planner leaves out, that needs your build job keeps that build from ever skipping. Give such a
@@ -1782,7 +1782,7 @@ What to know:
   different: if the setup job can't download the release or its checksum doesn't match, the setup job fails, nothing
   continues, and the gate never reports, so the required check waits until you rerun the pipeline. Every job installs
   the same release to hash itself, so continuing without it would only fail later.
-- **A job can't halt itself** (unreleased, on main). `circleci step halt` and `circleci-agent step halt` end a job as a
+- **A job can't halt itself**. `circleci step halt` and `circleci-agent step halt` end a job as a
   success and skip every step after it. cigen ends every CircleCI job with the step that marks it passed for
   `cigen_gate` (and a job that can skip with `Record pass`), so after a halt in any job the gate fails, even when every
   job passed. Those steps can't be moved past a halt: a `when: always` step doesn't run after one either, so don't try
