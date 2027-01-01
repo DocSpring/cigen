@@ -417,6 +417,6 @@ jobs:
           fi
           echo "The commit's flags were honoured."
 workflows:
-  main:
+  setup:
     jobs:
     - setup

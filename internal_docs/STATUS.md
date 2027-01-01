@@ -1865,7 +1865,7 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
       there). A job with a background step gets a `wait-all:` step before it records its pass, since a background
       step's failure fails the job only at a wait. mockci simulates step groups and background steps (MOCK_CI.md), and
       `tests/github_background_steps.rs` runs a generated job with them end to end.
-  - `plugins/provider-circleci`: CircleCI config with a setup workflow and the continuation orb that skips jobs which
+  - `plugins/provider-circleci`: CircleCI config with a setup workflow (named `setup`, #1115) and the continuation orb that skips jobs which
     already passed with the same inputs. The orb is `circleci/continuation@2.0.2`, which retries the continue request
     and reads the continued config from a file, so a config of any size up to CircleCI's own limit continues. Its steps keep their state (hashes, passes, flags, the gate's markers, the
     cigen install) under `${MOCKCI_TMP:-/tmp}/cigen`, never `$TMPDIR` (#422): the cache, workspace and `checksum` paths

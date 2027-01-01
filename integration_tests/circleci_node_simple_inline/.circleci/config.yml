@@ -317,6 +317,6 @@ jobs:
     - continuation/continue:
         configuration_path: .circleci/planned.yml
 workflows:
-  main:
+  setup:
     jobs:
     - setup
