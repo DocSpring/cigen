@@ -1782,6 +1782,13 @@ What to know:
   different: if the setup job can't download the release or its checksum doesn't match, the setup job fails, nothing
   continues, and the gate never reports, so the required check waits until you rerun the pipeline. Every job installs
   the same release to hash itself, so continuing without it would only fail later.
+- **A job can't halt itself** (unreleased, on main). `circleci step halt` and `circleci-agent step halt` end a job as a
+  success and skip every step after it. cigen ends every CircleCI job with the step that marks it passed for
+  `cigen_gate` (and a job that can skip with `Record pass`), so after a halt in any job the gate fails, even when every
+  job passed. Those steps can't be moved past a halt: a `when: always` step doesn't run after one either, so don't try
+  that fix. To end a job early, write a file (`touch /tmp/done`) and have your later steps exit when it's there
+  (`[ -e /tmp/done ] && exit 0`). `cigen validate` warns about a `run` step whose own command calls either form
+  (`circleci_step_halt` in `--format json`). It can't see a halt inside a script the step runs.
 
 ### Pipeline values that only label output
 

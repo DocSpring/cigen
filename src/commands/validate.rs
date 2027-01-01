@@ -206,6 +206,14 @@ pub fn validate_command(args: ValidateArgs) -> Result<bool> {
                         }),
                 )
                 .chain(
+                    cigen::config::circleci_halt::warnings(config)
+                        .into_iter()
+                        .map(|message| cigen::report::Warning {
+                            code: cigen::config::circleci_halt::CODE.to_string(),
+                            message,
+                        }),
+                )
+                .chain(
                     cigen::timings::time("config::docker_restart::warnings", || {
                         cigen::config::docker_restart::warnings(config, root)
                     })

@@ -2749,6 +2749,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `127.0.0.1` and the published ports on the runner, and for the services' names and own ports in a container job, and
   reruns in mockci when a version, an image (a digest), a name, the environment or the list of services changes.
   `tests/mockci_services.rs`: mockci's `job` context for service containers.
+  `tests/circleci_step_halt.rs` (#1116, unreleased, on main): a CircleCI job whose step calls `circleci step halt` or
+  `circleci-agent step halt` succeeds in mockci, but no later step runs (`when: always` included), so its gate marker
+  is never written and `cigen_gate` fails. cigen can't move its steps past a halt, so `validate` warns about a `run`
+  step whose own command calls either form, in a job's steps or a command it uses (`circleci_step_halt`,
+  `config/circleci_halt.rs`). A halt in a script the step runs isn't seen. mockci's `circleci-agent` shim models only
+  `step halt` (`crates/mockci/src/circleci/cli.rs`).
   `tests/docker_restart_warning.rs`: `validate` warns (`docker_restart_stops_services`, `config/docker_restart.rs`,
   #704) when a job with services, its own, a module's or its `github:` block's, uses a step that restarts Docker and
   stops them, in its steps or a command's (named in the warning): `lockyer-labs/github-actions-hacks` unless its
