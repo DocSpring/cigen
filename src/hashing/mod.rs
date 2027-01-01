@@ -16,6 +16,7 @@ mod needs;
 pub mod never_skips;
 mod patterns;
 mod pipeline;
+mod pipeline_contexts;
 mod runs_on;
 
 pub use files::{FileHasher, HOSTED_WINDOWS_CHECKOUT, HashCache, reads_untracked_elsewhere};

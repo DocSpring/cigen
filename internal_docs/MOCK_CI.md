@@ -479,7 +479,7 @@ problem 37 describes); `refs/pull/*` refs and `actions/checkout`'s `repository` 
 `merge_commit_sha` in a `pull_request_target` payload; the read-only `GITHUB_TOKEN` of fork pull requests, matrix entries running at the same time, `paths` filters, "re-run failed jobs" after a cancel or a time-out, expressions in a job's `name`, a `runs-on` list
 (`[self-hosted, windows]` is an error), cache size limits, concurrency groups (mockci runs one run at a time; a `cancel-in-progress` is `cancel_during` on
 the run it cancels), reusable workflows, and
-running service containers. On CircleCI: pipeline values in a command parameter's `default` (mockci leaves them as written), artifacts, contexts, approval jobs, scheduled pipelines, a project that passes secrets to fork builds,
+running service containers. On CircleCI: pipeline values in a command parameter's `default` (mockci leaves them as written), artifacts, who may use a context (a workflow entry's `context` gives the job the variables `Simulator::circleci_context` sets, and a context it doesn't have is an error), approval jobs, scheduled pipelines, a project that passes secrets to fork builds,
 the 6-hour limit on continuing, and the continue API's "Conflicting pipeline parameters" refusal
 (a parameter both configs declare, passed by the continuation, whose trigger value differs from the setup config's
 default). Jobs and workflows run one at a time, alphabetically among those ready, so jobs that would run at the same

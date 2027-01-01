@@ -1721,7 +1721,7 @@ What to know:
   pipeline again can pass it on. `circleci: { parameters }` mustn't declare it.
 - **Which passes count:** a pipeline reuses passes recorded on its own branch and on `main`, as GitHub's cache scopes
   allow, and never another branch's. A job can behave differently on another branch (`$CIRCLE_BRANCH`,
-  `<< pipeline.git.branch >>`, a context only `main` may use), so a pass there says nothing about this one. The default
+  `<< pipeline.git.branch >>`, a context only `main` may use), so a pass there says nothing about this one. A job whose contexts depend on the pipeline (unreleased, on main) hashes the contexts it was given, so it reuses `main`'s pass only when it gets the same ones, unless they're trusted ([contexts for some pipelines](/docs/providers/#contexts-for-some-pipelines)). The default
   branch is `main` unless the top-level [`default_branch`](/docs/configuration/#the-default-branch) names another.
 - **Letting `main` reuse a branch's pass**: with
   `circleci: { trust_branch_passes: "<why every branch is trusted>" }`, a pipeline on `main` also reuses a pass recorded

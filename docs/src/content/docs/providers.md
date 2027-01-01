@@ -183,6 +183,53 @@ another. A CLI that can't validate never fails the generate: no network, no toke
 inside a CircleCI job, which exits without reading the config. It gives a warning
 (`CIRCLECI_CLI_COULDNT_VALIDATE`) naming the CLI and what it said, and the configs are written.
 
+### Contexts for some pipelines
+
+An entry of `circleci: { context }` can name the pipelines it's attached in (unreleased, on main). Write
+`{ name, when }`, where `when:` takes the keys of a job's [`triggers:`](/docs/configuration/#triggers) and may only
+narrow its workflow's. Here `deploy` gets `signing` on pushes to `main` and on `v*` tags, and `shared` in every
+pipeline:
+
+```yaml
+# cigen.yml
+provider: circleci
+workflows:
+  ci:
+    triggers:
+      pushes: ['**']
+      tags: ['v*']
+    jobs:
+      deploy:
+        image: cimg/base:current
+        inputs: ['src/**']
+        circleci:
+          context:
+            - shared
+            - { name: signing, when: { pushes: [main], tags: ['v*'] } }
+        steps:
+          - run: ./scripts/deploy
+```
+
+The job has one entry in the workflow, whose `context:` lists every context. The setup job removes the ones this
+pipeline doesn't attach, so `cigen_gate` and the jobs after it wait for one `deploy`. An unknown key in `when:`, a
+pipeline the workflow's `triggers:` doesn't run, and `when:` in a workflow without `triggers:` are errors.
+
+The contexts a job was given go into its hash, so a pass with `signing` never skips the job in a pipeline without it,
+and the reverse. A branch then doesn't reuse `main`'s pass for `deploy`, since `main`'s pass had `signing`. The jobs that
+need `deploy` hash its contexts too. When a context never changes what the job does, add `trust: '<why>'` to its entry,
+and cigen leaves it out of the hash. Its name and the reason stay in the job's definition, which `cigen explain` shows.
+The reason is your claim: if the context does change the result, a pass from one pipeline skips the job in another.
+
+The setup job writes the contexts it chose into the job's `environment`, as `CIGEN_PIPELINE_CONTEXTS`, and the job's
+hash step reads them from there. CircleCI gives a job's `environment` precedence over a context's variables, so a
+context can't change the value, and a config that sets the variable itself is an error. If the setup job can't tell
+which pipeline it's in (`cigen flags` or the plan fails), it continues without the job and every job that needs it,
+and then fails, naming them. mockci records a job's contexts and gives it their variables, but doesn't model who may
+use a context.
+
+A job with [`matrix:`](/docs/jobs/#matrix) can't have a context with `when:` yet: that's an error. Write each instance
+as a job of its own, or attach the context in every pipeline.
+
 ## The plugin protocol
 
 cigen talks to providers over stdin and stdout with length-prefixed Protocol Buffers messages (`proto/plugin.proto` in

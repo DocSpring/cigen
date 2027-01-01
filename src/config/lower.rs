@@ -280,6 +280,7 @@ pub fn lower(document: &Document) -> Result<CigenConfig, ConfigErrors> {
     errors.extend(super::runner_speedups::check(&config));
     errors.extend(super::local_clone::check(&config));
     errors.extend(super::triggers::check(&config));
+    errors.extend(super::pipeline_contexts::lower(&mut config));
     errors.extend(super::job_triggers::check(&config));
     errors.extend(super::changed_from_main::check(&config));
     errors.extend(super::finished::check(&config));

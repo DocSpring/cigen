@@ -125,6 +125,24 @@ pub struct PlanArgs {
     #[command(flatten)]
     pub github: GithubPlanArgs,
 
+    /// CircleCI: write to this file which of the jobs' contexts with `when:` the pipeline that
+    /// `--branch`, `--tag`, `--schedule` and `--manual` describe attaches, for `--contexts`
+    #[arg(
+        long = "write-contexts",
+        value_name = "FILE",
+        conflicts_with_all = ["hash_dir", "circleci_continue", "circleci_fill_images", "contexts"]
+    )]
+    pub write_contexts: Option<PathBuf>,
+
+    #[command(flatten)]
+    pub kind: super::pipeline_kind::PipelineKindArgs,
+
+    /// CircleCI: the contexts `--write-contexts` chose. `--hash-dir` hashes the jobs with them;
+    /// `--circleci-continue` removes the rest from each job's workflow entry and writes them into
+    /// the job's environment (`CIGEN_PIPELINE_CONTEXTS`)
+    #[arg(long = "contexts", value_name = "FILE")]
+    pub contexts: Option<PathBuf>,
+
     /// Run locally (none of the flags above): plan only this workflow
     #[arg(
         long = "workflow",
@@ -159,6 +177,18 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
         let command = args.place_command.as_deref().unwrap_or_default();
         return plan_circleci::placements::choose(command, &forms, output);
     }
+    if let Some(file) = &args.write_contexts {
+        return write_contexts(&args, file);
+    }
+    if args.kind.pipeline().is_some()
+        || args.kind.schedule.is_some()
+        || !args.kind.manual.is_empty()
+    {
+        bail!("`--branch`, `--tag`, `--schedule` and `--manual` need `--write-contexts <file>`");
+    }
+    let contexts = (args.contexts.as_deref())
+        .map(cigen::commit_flags::contexts::Chosen::read)
+        .transpose()?;
     if let Some(config) = &args.circleci_fill_images {
         return plan_circleci::fill_images(config, args.hash_dir.as_deref());
     }
@@ -188,8 +218,10 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
         }
         return plan_circleci::continue_config(
             main,
-            passed,
-            args.hash_dir.as_deref(),
+            plan_circleci::Passes {
+                dir: passed,
+                hashes: args.hash_dir.as_deref(),
+            },
             args.flags_dir.as_deref(),
             &after,
             &restores,
@@ -198,6 +230,7 @@ pub fn plan_command(args: PlanArgs) -> Result<()> {
                 forms: plan_circleci::placements::parse_forms(&forms)?,
                 when_placed: plan_circleci::placements::parse_when_placed(&when_placed)?,
             },
+            contexts.as_ref(),
             output,
         );
     }
@@ -283,7 +316,11 @@ fn matrix_entries(args: &PlanArgs, jobs: &[PlannedJob]) -> Result<BTreeMap<Strin
 pub(crate) fn write_hashes(args: &PlanArgs, dir: &Path) -> Result<Vec<cigen::replay::HashedJob>> {
     let jobs: Vec<PlannedJob> = args.jobs.iter().map(|job| parse_job(job)).collect();
     let mut entries = matrix_entries(args, &jobs)?;
-    let pipeline = args.pipeline.parse()?;
+    let mut pipeline = args.pipeline.parse()?;
+    if let Some(file) = &args.contexts {
+        let chosen = cigen::commit_flags::contexts::Chosen::read(file)?;
+        pipeline = pipeline.with_contexts(&chosen.hashed_value())?;
+    }
     // A placed job hashes as its form, with the form's definition digest (#863): the forms given
     // as flags, and the graph's.
     let graph = match &args.graph {
@@ -449,3 +486,31 @@ fn write_hash(dir: &Path, id: &str, value: &str) -> Result<()> {
 
 #[cfg(test)]
 mod tests;
+
+/// `--write-contexts`: which of the jobs' contexts with `when:` this pipeline attaches (#1119).
+fn write_contexts(args: &PlanArgs, file: &Path) -> Result<()> {
+    let Some(pipeline) = args.kind.pipeline() else {
+        bail!("`--write-contexts` needs `--branch` or `--tag`, to say which pipeline this is");
+    };
+    let config_path = match &args.config {
+        Some(path) => args.base_dir.join(path),
+        None => cigen::config::find(&args.base_dir)?,
+    };
+    let mut config = cigen::config::load_for(&config_path, &args.base_dir)?;
+    cigen::orchestrator::expand_instances(&mut config)?;
+    let chosen = cigen::commit_flags::contexts::choose(&config, &pipeline)?;
+    for (job, choice) in &chosen.jobs {
+        let attached: Vec<&str> = (choice.contexts.iter())
+            .filter(|context| context.attached)
+            .map(|context| context.name.as_str())
+            .collect();
+        say!(
+            "cigen plan: job {job} takes {} of its contexts with `when:` in this pipeline",
+            match attached.is_empty() {
+                true => "none".to_string(),
+                false => attached.join(", "),
+            }
+        );
+    }
+    chosen.write(file)
+}

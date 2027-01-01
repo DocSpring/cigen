@@ -282,6 +282,14 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         if job.runner_platform.is_some() || self.pipeline.runs_on(key).is_some() {
             also_hashed.push(super::runs_on::mix(&mut hasher, self.pipeline.runs_on(key)));
         }
+        if !job.pipeline_contexts.is_empty() {
+            also_hashed.push(super::pipeline_contexts::mix(
+                &mut hasher,
+                job_id,
+                job,
+                self.pipeline.contexts(job_id),
+            )?);
+        }
 
         let digest = hasher.finalize().to_vec();
         let explained = JobHash {

@@ -69,7 +69,7 @@ fi
 
 /// Shell lines that set the positional parameters to `cigen flags`' description of the pipeline
 /// (`--branch`, `--tag`, `--schedule`, `--manual`), for [`flags_step`].
-fn pipeline_args((scheduled, manual): (ScheduledSignal, &[String])) -> String {
+pub(crate) fn pipeline_args((scheduled, manual): (ScheduledSignal, &[String])) -> String {
     let mut lines = crate::heredoc::read_value("cigen_branch", "pipeline.git.branch");
     lines.push_str(&crate::heredoc::read_value("cigen_tag", "pipeline.git.tag"));
     lines.push_str("set -- --branch \"$cigen_branch\" --tag \"$cigen_tag\"\n");
@@ -170,12 +170,14 @@ fi
 
 /// After the continuation: fails the setup job when the commit's flags couldn't be read, or the
 /// plan failed after they switched jobs on. The continued pipeline still runs every job without
-/// a flag; this keeps it from looking green as if the flagged jobs had run.
-pub(crate) fn check_step() -> Value {
+/// a flag; this keeps it from looking green as if the flagged jobs had run. Each message names
+/// the jobs left out and what they were waiting on (#1120).
+pub(crate) fn check_step(schema: &cigen::plugin::protocol::CigenSchema) -> Value {
+    let waiting = crate::left_out::describe(schema);
     let command = format!(
         r#"set -eu
 if [ -e "{FLAGS_DIR}/unread" ]; then
-  echo "The commit's flags couldn't be read, so no job waiting for a flag ran, and no flag's effect applied. The jobs without a flag ran. Push again, or rerun this pipeline, to run the flagged jobs."
+  echo "The commit's flags couldn't be read (cigen flags failed, as it says above), so no flag's effect applied, and these jobs didn't run: {waiting}. The other jobs ran. Push again, or rerun this pipeline, to run them."
   exit 1
 fi
 if [ ! -f "{FLAGS_DIR}/off" ] || [ ! -f "{FLAGS_DIR}/gated" ]; then
@@ -183,7 +185,7 @@ if [ ! -f "{FLAGS_DIR}/off" ] || [ ! -f "{FLAGS_DIR}/gated" ]; then
   exit 1
 fi
 if [ -e "{FLAGS_DIR}/lost" ]; then
-  echo "cigen plan failed, so the jobs waiting for the flags this pipeline set didn't run. The jobs without a flag ran. Rerun this pipeline to run the flagged jobs."
+  echo "cigen plan failed (it says why above), so these jobs didn't run: {waiting}. The other jobs ran. Rerun this pipeline to run them."
   exit 1
 fi
 echo "The commit's flags were honoured."

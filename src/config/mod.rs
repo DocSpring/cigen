@@ -32,6 +32,7 @@ mod matrix_values;
 mod modules;
 mod narrow;
 mod parse;
+pub mod pipeline_contexts;
 pub mod placements;
 mod planner_runner;
 mod runner_speedups;

@@ -12,6 +12,7 @@
 
 mod approvals;
 pub(crate) mod channels;
+mod contexts;
 mod continuation;
 mod entries;
 pub mod graph;
@@ -32,7 +33,7 @@ mod flags_tests;
 mod stand_ins_tests;
 
 use anyhow::{Context, Result, bail};
-pub use continuation::continue_config;
+pub use continuation::{Passes, continue_config};
 use entries::{check_names, workflows};
 pub use images::fill_images;
 pub use look_up::look_up;

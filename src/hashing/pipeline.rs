@@ -17,12 +17,17 @@ pub struct PipelineValues {
     /// GitHub: what each job's `runs-on` resolved to (`--runs-on JOB=VALUE`, by config id), for
     /// the jobs that state `runner_platform` (`super::runs_on`).
     runs_on: BTreeMap<String, String>,
+    /// CircleCI: the contexts the setup job's plan chose for each job whose contexts depend on
+    /// the pipeline (#1119), trusted ones left out, by config id (`super::pipeline_contexts`).
+    /// `None` when not given (a local `cigen hash`).
+    contexts: Option<BTreeMap<String, Vec<String>>>,
 }
 
 pub(super) static NONE: PipelineValues = PipelineValues {
     values: BTreeMap::new(),
     uses: BTreeMap::new(),
     runs_on: BTreeMap::new(),
+    contexts: None,
 };
 
 impl PipelineValues {
@@ -86,6 +91,24 @@ impl PipelineValues {
             }
         }
         Ok(self)
+    }
+
+    /// Adds the contexts the plan chose for each job (#1119), as the JSON object it writes into
+    /// a job's `CIGEN_PIPELINE_CONTEXTS`: `{"lint": ["signing"]}`.
+    pub fn with_contexts(mut self, json: &str) -> Result<Self> {
+        let contexts: BTreeMap<String, Vec<String>> = serde_json::from_str(json).map_err(|error| {
+            anyhow::anyhow!(
+                "the pipeline's contexts must be a JSON object of job ids to lists of context names, as cigen's plan writes them (`{{\"lint\": [\"signing\"]}}`): {error}"
+            )
+        })?;
+        self.contexts = Some(contexts);
+        Ok(self)
+    }
+
+    /// The contexts chosen for `job_id`: `None` when none were given at all, and `Some(None)`
+    /// when they were but not for this job.
+    pub(super) fn contexts(&self, job_id: &str) -> Option<Option<&[String]>> {
+        (self.contexts.as_ref()).map(|contexts| contexts.get(job_id).map(Vec::as_slice))
     }
 
     /// What `job_id`'s `runs-on` resolved to, if it was given.

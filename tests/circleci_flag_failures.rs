@@ -113,7 +113,7 @@ fn a_failed_plan_after_a_flag_runs_no_gated_job_and_fails() {
     let report = pipeline(&breaks("plan"), push("Check more [extra]"));
     unhonoured(
         &report,
-        "the jobs waiting for the flags this pipeline set didn't run",
+        "cigen plan failed (it says why above), so these jobs didn't run: extra_tests",
     );
 }
 
@@ -230,7 +230,7 @@ fn a_failed_plan_after_a_parameter_set_a_flag_runs_no_gated_job_and_fails() {
     let pushed = pipeline_with(&breaks("plan"), push("A plain commit"), on.clone());
     unhonoured(
         &pushed,
-        "the jobs waiting for the flags this pipeline set didn't run",
+        "cigen plan failed (it says why above), so these jobs didn't run: extra_tests",
     );
     let scheduled = pipeline_with(
         &breaks("plan"),
@@ -243,6 +243,6 @@ fn a_failed_plan_after_a_parameter_set_a_flag_runs_no_gated_job_and_fails() {
     );
     unhonoured(
         &scheduled,
-        "the jobs waiting for the flags this pipeline set didn't run",
+        "cigen plan failed (it says why above), so these jobs didn't run: extra_tests",
     );
 }

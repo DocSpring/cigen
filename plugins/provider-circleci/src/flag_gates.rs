@@ -15,10 +15,14 @@ use std::collections::BTreeSet;
 /// The continued config without the flag-gated jobs.
 pub(crate) const UNGATED: &str = ".circleci/ungated.yml";
 
-/// Whether a job runs only when `cigen flags` says so: it waits for a commit flag, or its
-/// `triggers:` name only some of its workflow's pipelines (#827).
+/// Whether a job runs only when `cigen flags` says so: it waits for a commit flag, its
+/// `triggers:` name only some of its workflow's pipelines (#827), or its contexts depend on the
+/// pipeline (#1119), so it never runs without knowing which to attach.
 pub(crate) fn gated(job: &cigen::plugin::protocol::JobDefinition) -> bool {
-    !job.run_if_flag.is_empty() || job.limited || job.changed_from_main
+    !job.run_if_flag.is_empty()
+        || job.limited
+        || job.changed_from_main
+        || !job.pipeline_contexts.is_empty()
 }
 
 /// Whether any job waits for a commit flag or a kind of pipeline.
@@ -48,6 +52,24 @@ pub(crate) fn without_gated(schema: &CigenSchema) -> CigenSchema {
         .filter(|job| gated.contains(&job.id) && crate::main_config::is_approval(job))
         .map(|job| job.id.clone())
         .collect();
+    // A job that needs one whose contexts depend on the pipeline goes too, at any depth: nothing
+    // refuses such a need (the job runs in every pipeline), and without a plan this config
+    // can't run the job it waits for. The setup job fails after continuing without them.
+    loop {
+        let behind: Vec<String> = (ungated.jobs.iter())
+            .filter(|job| !gated.contains(&job.id))
+            .filter(|job| {
+                job.needs
+                    .iter()
+                    .any(|need| gated.contains(need) && by_contexts(schema, need))
+            })
+            .map(|job| job.id.clone())
+            .collect();
+        if behind.is_empty() {
+            break;
+        }
+        gated.extend(behind);
+    }
     // The approvals a job left waits for, until no more turn up (an approval behind one).
     loop {
         let held: Vec<String> = ungated
@@ -159,4 +181,24 @@ fi
 "
     );
     crate::yaml::run_step("Check commit flags were honoured", &command, None)
+}
+
+/// Whether `id` is left out of `ungated.yml` for its contexts: its own depend on the pipeline,
+/// or it needs a job left out for that, at any depth.
+pub(crate) fn by_contexts(schema: &CigenSchema, id: &str) -> bool {
+    let mut seen = BTreeSet::new();
+    let mut stack = vec![id];
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let Some(job) = schema.jobs.iter().find(|job| job.id == id) else {
+            continue;
+        };
+        if !job.pipeline_contexts.is_empty() {
+            return true;
+        }
+        stack.extend(job.needs.iter().map(String::as_str));
+    }
+    false
 }
