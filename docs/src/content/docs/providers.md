@@ -85,7 +85,7 @@ covers your own workflows as well). Drop the ignore once you run an actionlint r
 
 `cigen generate` writes two files:
 
-- `.circleci/config.yml`: a setup workflow, named `setup` (unreleased, on main), that hashes each job and continues with the jobs that need to run, using the
+- `.circleci/config.yml`: a setup workflow, named `setup`, that hashes each job and continues with the jobs that need to run, using the
   `circleci/continuation` orb (see [skipping on CircleCI](/docs/skipping/#on-circleci)). Enable dynamic config
   ("setup workflows") in the project's settings. Its setup job runs end to end from 0.2.1; in 0.2.0
   it can't, so CircleCI jobs don't skip.

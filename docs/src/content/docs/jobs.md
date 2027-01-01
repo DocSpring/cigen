@@ -235,7 +235,7 @@ workflows:
 
 `runner_platform` holds one platform for a whole job, so it can't plan the `macos-latest` entry of a matrix that also
 runs on Linux and Windows. `runner_labels` in the top-level `github:` block says which platform a label runs on, for
-every job and matrix entry on it (unreleased, on main):
+every job and matrix entry on it:
 
 ```yaml
 # cigen.yml
