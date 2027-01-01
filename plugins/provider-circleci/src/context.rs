@@ -83,7 +83,7 @@ pub(crate) fn build_circleci_fragments(
         order: 0,
     });
 
-    // 2. Generate .circleci/main.yml (main workflow)
+    // 2. Generate .circleci/main.yml (the continued config)
     let main_config = generate_main_config(&context)?;
     crate::tags::check(&main_config, ".circleci/main.yml")?;
     let main_yaml = cigen::yaml11::quote_for_yaml11(&serde_yaml::to_string(&main_config)?)?;

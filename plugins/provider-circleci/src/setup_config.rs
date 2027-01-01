@@ -87,7 +87,8 @@ pub(crate) fn generate_setup_config(context: &CircleciContext) -> Result<Value> 
     };
     root.insert(Value::String("jobs".into()), Value::Mapping(jobs));
 
-    // Setup workflow
+    // The setup workflow, named `setup` so that it never reads as one of the project's own
+    // workflows (#1115).
     let workflows = {
         let mut wf = Mapping::new();
         let mut setup_wf = Mapping::new();
@@ -96,7 +97,7 @@ pub(crate) fn generate_setup_config(context: &CircleciContext) -> Result<Value> 
             crate::tag_pipelines::add_filters(&mut entries);
         }
         setup_wf.insert(Value::String("jobs".into()), Value::Sequence(entries));
-        wf.insert(Value::String("main".into()), Value::Mapping(setup_wf));
+        wf.insert(Value::String("setup".into()), Value::Mapping(setup_wf));
         wf
     };
     root.insert(Value::String("workflows".into()), Value::Mapping(workflows));
