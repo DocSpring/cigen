@@ -32,16 +32,16 @@ pub fn warnings(config: &CigenConfig) -> Vec<String> {
             let Step::Run(run) = step else {
                 continue;
             };
-            if !halts(run.run.command()) {
+            let Some(halt) = halts(run.run.command()) else {
                 continue;
-            }
+            };
             let step = step_name(run);
             let place = match command {
                 Some(command) => format!("its command `{command}` has a step {step} that"),
                 None => format!("its step {step}"),
             };
             warnings.push(format!(
-                "job `{id}`: {place} calls `circleci step halt`. A halt skips every later step, \
+                "job `{id}`: {place} calls `{halt}`. A halt skips every later step, \
                  `when: always` included, and cigen ends every CircleCI job with steps that mark it \
                  passed (`Mark job passed for cigen_gate`, and `Record pass` in a job that can \
                  skip). So `cigen_gate` fails the workflow even when every job passed. To end \
@@ -68,20 +68,23 @@ fn step_name(run: &RunStep) -> String {
     }
 }
 
-/// Whether `command` calls `circleci step halt` or `circleci-agent step halt`: the three words
-/// in a row, whatever separates them from the rest of the line. A mention in a comment or an
+/// The halt `command` calls, `circleci step halt` or `circleci-agent step halt`, if it calls one:
+/// the three words in a row, whatever separates them from the rest of the line. A mention in a comment or an
 /// `echo` counts too, since a warning there costs a reword and a missed halt fails every
 /// pipeline's gate.
-pub(crate) fn halts(command: &str) -> bool {
+pub(crate) fn halts(command: &str) -> Option<&'static str> {
     let words: Vec<&str> = command
         .split(|c: char| c.is_whitespace() || ";&|()`'\"{}".contains(c))
         .filter(|word| !word.is_empty())
         .collect();
-    words.windows(3).any(|window| {
+    words.windows(3).find_map(|window| {
         let program = window[0].rsplit('/').next().unwrap_or(window[0]);
-        matches!(program, "circleci" | "circleci-agent")
-            && window[1] == "step"
-            && window[2] == "halt"
+        let halt = match program {
+            "circleci" => "circleci step halt",
+            "circleci-agent" => "circleci-agent step halt",
+            _ => return None,
+        };
+        (window[1] == "step" && window[2] == "halt").then_some(halt)
     })
 }
 
@@ -91,15 +94,21 @@ mod tests {
 
     #[test]
     fn either_name_of_the_halt_counts_however_it_is_written() {
-        for command in [
-            "circleci step halt",
-            "circleci-agent step halt",
-            "if [ -z \"$CHANGED\" ]; then circleci-agent step halt; fi",
-            "[ -e skip ] && circleci step halt\nmake test",
-            "/usr/local/bin/circleci step  halt",
-            "$(circleci step halt)",
+        for (command, halt) in [
+            ("circleci step halt", "circleci step halt"),
+            ("circleci-agent step halt", "circleci-agent step halt"),
+            (
+                "if [ -z \"$CHANGED\" ]; then circleci-agent step halt; fi",
+                "circleci-agent step halt",
+            ),
+            (
+                "[ -e skip ] && circleci step halt\nmake test",
+                "circleci step halt",
+            ),
+            ("/usr/local/bin/circleci step  halt", "circleci step halt"),
+            ("$(circleci step halt)", "circleci step halt"),
         ] {
-            assert!(halts(command), "{command}");
+            assert_eq!(halts(command), Some(halt), "{command}");
         }
         for command in [
             "circleci tests split",
@@ -109,7 +118,7 @@ mod tests {
             "circleci-agent stephalt",
             "make halt",
         ] {
-            assert!(!halts(command), "{command}");
+            assert_eq!(halts(command), None, "{command}");
         }
     }
 }

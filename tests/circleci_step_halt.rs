@@ -91,6 +91,12 @@ fn validate_warns_about_either_halt_in_a_step_or_a_command() {
         assert!(found[0].contains("`End early`"), "{}", found[0]);
         assert!(found[0].contains("`cigen_gate` fails"), "{}", found[0]);
         assert!(found[0].contains("write a file"), "{}", found[0]);
+        let named = if halt.contains("circleci-agent") {
+            "calls `circleci-agent step halt`"
+        } else {
+            "calls `circleci step halt`"
+        };
+        assert!(found[0].contains(named), "{halt}: {}", found[0]);
     }
 
     let repo = FixtureRepo::new();
