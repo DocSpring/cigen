@@ -68,6 +68,9 @@ pub(super) struct Word {
     /// (`"./tools/x.sh"`). A quoted path may name a program (#665); a quoted keyword or builtin
     /// isn't one.
     pub only_quoted: bool,
+    /// It's one single-quoted string and nothing else (`'.[0].name'`), under bash or sh: no
+    /// character in it expands, splits or globs.
+    pub single_quoted: bool,
 }
 
 /// Characters a literal word may hold unquoted. A `!` is plain text in a script (`!=`): history

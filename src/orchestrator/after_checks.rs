@@ -125,6 +125,27 @@ pub fn consumption(
     reasons(config, provider, &used, &producers, need_id, need)
 }
 
+/// Whether `job`'s own steps restore a cache or attach a workspace, or a project command they call
+/// does, at any depth (#1097). cigen can't tell all such a step reads, so it may take what a need
+/// made. `config` is read before modules expand, so a module's steps don't count.
+pub fn restores_own(config: &CigenConfig, job: &Job, provider: &str) -> bool {
+    let restores = |uses: Uses| {
+        uses.attaches_workspace
+            || (uses.caches.iter())
+                .any(|cache| !cache.exact.is_empty() || !cache.prefixes.is_empty())
+    };
+    if restores(Uses::of(job, provider)) {
+        return true;
+    }
+    // A job whose commands can't be listed may call any of them.
+    let Ok(called) = crate::inputs::commands::commands_used(config, job) else {
+        return true;
+    };
+    (called.iter())
+        .filter_map(|name| config.commands.get(name))
+        .any(|command| restores(Uses::of_steps(&command.steps)))
+}
+
 /// The refusals for each provider `config` generates for, as `cigen validate` reports them (and
 /// [`super::command_env`]'s): the
 /// config expanded the way generation expands it. A config that doesn't expand reports nothing

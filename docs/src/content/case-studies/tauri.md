@@ -1,6 +1,6 @@
 ---
 title: Tauri
-description: Tauri's 14 CI workflows ported to one cigen config of 544 lines in place of 967. The modules replace 76 setup steps written out by hand, and two of Tauri's path filters miss Rust code their jobs build. On pushes to dev, cigen would have run 443 to 550 fewer of 3,400 job runs over 100 commits.
+description: Tauri's 14 CI workflows ported to one cigen config of 547 lines in place of 967. The modules replace 76 setup steps written out by hand, and two of Tauri's path filters miss Rust code their jobs build. On pushes to dev, cigen would have run 443 to 550 fewer of 3,400 job runs over 100 commits.
 project: tauri-apps/tauri
 repository: https://github.com/tauri-apps/tauri
 commit: 3da58562fd5bf671610d2d71d169665b44710498
@@ -14,10 +14,10 @@ example app and its end-to-end tests. Its CI tests the core crates on five targe
 app on Linux, Windows, macOS, Android and iOS. Format, lint, audit and supply-chain checks run beside them.
 
 We ported 14 of Tauri's workflows to one cigen config, without changing Tauri, and replayed 100 commits of its history
-with cigen 0.13.38. What we found:
+with cigen 0.13.39. What we found:
 
 - **One file in place of 14.** The 14 workflows are 1,336 lines, 967 of them neither blank nor a comment. The port is
-  582 lines, 544 of them code, and that includes the scheduled audit, supply-chain and Xcode runs.
+  586 lines, 547 of them code, and that includes the scheduled audit, supply-chain and Xcode runs.
 - **No setup steps written out by hand.** Tauri's workflows check out the repository 21 times. They install a Rust
   toolchain 13 times, cache Rust builds 10 times, and set up Node, corepack and pnpm 32 times. In the port, the `rust`
   and `node` modules bring those steps, and each job lists them as `- modules: all`.
@@ -70,6 +70,10 @@ default branch. The jobs Tauri runs only on pull requests set `triggers: { pull_
 provider: github
 
 default_branch: dev
+
+github:
+  runner_labels:
+    macos-latest: macos-arm64
 
 templates:
   rust:
@@ -917,7 +921,7 @@ and `taplo` one that changes no TOML file.
   run passed, on the first-parent history of `dev`. Each commit counts as a push of its own. The pull request columns
   apply each workflow's `paths:` filter to the files each commit changed. Pull requests with several pushes aren't
   modelled on either side.
-- **The replay used cigen 0.13.38, which has three fixes this port found:** a `link:` to another package's build
+- **The replay used cigen 0.13.39, which has three fixes this port found:** a `link:` to another package's build
   folder (#1089), a default branch other than `main` (#1087) and `--manifest-path` (#1088). Before them, the 11 jobs
   with the `node` module ran on every commit, and over all 44 entries (pushes and pull request jobs alike) cigen skipped
   16.5% of job runs. With them it skips 23.2%.
@@ -932,15 +936,16 @@ and `taplo` one that changes no TOML file.
     on it [the same day](https://github.com/tauri-apps/tauri/actions/runs/52195157595).
   - Hosted macOS runners weren't available to the fork. Over three pushes in five hours, most macOS jobs waited about
     35 minutes for a runner and were cancelled. Two got one on the second push and passed.
-- **A macOS job needs a runner just to skip.** `macos-latest` names no architecture, so the job checks its own pass
-  inside the job rather than in the planner. On the third push, the two macOS jobs that had passed were cancelled while
-  they waited for a runner to skip on. If your macOS runners are scarce, a skip still takes one (#1107).
+- **In the fork runs, a macOS job needed a runner just to skip.** `macos-latest` names no architecture, so on 0.13.36
+  each macOS job checked its own pass inside the job. On the third push, the two macOS jobs that had passed were
+  cancelled while they waited for a runner to skip on. Since 0.13.39 the port maps `macos-latest` to `macos-arm64` with
+  `github: { runner_labels }` (#1107). The planner now decides all 13 macOS jobs, so a skip takes no runner. The
+  mapping holds while GitHub's `macos-latest` runs on Arm64.
 - **The config differs from Tauri's workflows** in a few places:
   - `bench.yml` isn't ported. It pushes results to another repository on every push to `dev`.
   - The release, publish, covector and Docker workflows aren't ported, and neither are the license header and change
     file checks.
-  - The iOS end-to-end job runs on `macos-latest`, which names no architecture, so it checks its own pass in the job
-    rather than in the planner (#1107). It runs on every commit. Its simulator step finds a device and writes
+  - The iOS end-to-end job runs on every commit. Its simulator step finds a device and writes
     the device ID to `$GITHUB_ENV` (`echo "E2E_IOS_DEVICE=$udid" >> "$GITHUB_ENV"`). cigen can't read a value the step
     computes at run time, so it can't tell what the later steps run with. The job sets `strict_inputs: false`, so cigen
     sets the step aside and counts it as reading the whole project. The job therefore hashes every file. The step's

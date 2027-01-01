@@ -749,8 +749,7 @@ are covered by the job's inputs, or set `strict_inputs: false` to set it aside w
   named `echo`, turns off a builtin, holds a heredoc, continues such a line onto the next, uses an indirect expansion (`${!v}`), or names `RUNNER_TEMP` or `_runner_file_commands` is searched as before. So
   is any file the script leads to. A file the step only reads isn't searched: one
   named only as an argument of `cat`, `cp`, `grep`, `head`, `tail`, `wc`, `diff` or `cmp`, in a pipeline of those
-  alone (`cp .env.test .env.development`). So is a manifest given to `cargo` or `cross` as `--manifest-path`
-  (unreleased, on main): cargo reads it as TOML, so its text isn't followed, though it's still hashed. Any other use,
+  alone (`cp .env.test .env.development`). So is a manifest given to `cargo` or `cross` as `--manifest-path`: cargo reads it as TOML, so its text isn't followed, though it's still hashed. Any other use,
   a comment included, searches it. The search follows every
   name a file holds, however deep, including a
   script by its own directory in these spellings only: `$(dirname "$0")`, `$(dirname $0)`,
@@ -1207,7 +1206,8 @@ __dir__)`). cigen follows the script either one names. A
   quoted path as the program (`"./tools/x.sh"`, `"${{ github.action_path }}/x.sh"`) is read as the same path unquoted. On
   top of the grammar, a raw-text check for anything that could change directory (`cd` split by quotes, `$'…'`,
   `/dev/stdin`, `env -C`, `make -C`, `git -C`, `pnpm -C`, `docker run -w`) can only refuse a step the grammar would
-  place, never place one it refuses. A PowerShell or cmd script is placed only when it is one plain command with literal
+  place, never place one it refuses. A `$` that ends a single-quoted string (`grep 'version$'`) isn't taken as `$'…'`, unless the step has a comment, a here-doc, a backslash, a backtick or a `$(`, where a quote may start
+  somewhere a plain reading misses. A PowerShell or cmd script is placed only when it is one plain command with literal
   words, and single quotes holding `$`, `\` or a backtick, or a backslash in double quotes, are refused there.
   `actions/github-script`'s `script` is JavaScript, so it isn't read as shell. Every name a
   script uses, other than a member (`a.b`) or a key (`{ body: 'hi' }`), must be a keyword, a name the script declares,
@@ -1255,14 +1255,20 @@ __dir__)`). cigen follows the script either one names. A
   arguments of commands that run nothing (`echo`, `printf`, `test`, `[`, `[[`, `true`, `false`, `:`, `exit`, `return`,
   `set`, `rm`, `mkdir`, `touch`, `basename` and `dirname`, `sleep`, `tee` but not for its target
   (only GitHub's own `"$GITHUB_STEP_SUMMARY"` and `"$GITHUB_OUTPUT"`, and a literal path under `$RUNNER_TEMP`), and `cd`, `pushd` and `popd`, whose directory is placed
-  or not on its own). A few programs whose arguments never name a script take one too, quoted and only as the value of a
+  or not on its own). The program or pattern of `grep`, `jq` or `tr`, written in single quotes, is that program's own
+  text: `jq -r '.[0].name'`, `grep -E '^v[0-9]+'` and `tr '[:upper:]' '[:lower:]'` stand, and
+  the files they read are still named and hashed. A double-quoted value (`grep "$P"`) is still one cigen can't see.
+  A `jq` command that may load a module is still refused, as described below.
+  A few programs whose arguments never name a script take one too, quoted and only as the value of a
   harmless option, written `--opt "$X"` or `--opt="$X"`: `cargo build`, `test`, `check`, `clippy`, `fmt` and `doc` with
   `--target`, `--features`, `-F`, `-p`, `--package`, `-j`, `--jobs`, `--bin`, `--test`, `--example`, `--bench`,
   `--profile`, `--message-format` or `--color` (`cargo build --target "$TARGET"`), `go test` and
   `go build` with `-run`, `-skip`, `-tags`, `-count`, `-timeout` or `-bench` (or the same with two dashes), `curl`
   with `-H` or `-o`, and `docker login -u` with `--password-stdin`; `rustup target add`, `rustup component add`,
   `git ls-files` and `docker push` (or `docker image push`) take a quoted argument too, so `docker push "$IMAGE"` is
-  read. Any other docker command is refused with such a value: `docker tag "$IMAGE" app:test`
+  read. So do `xcrun simctl boot`, `bootstatus`, `shutdown`, `erase` and `list`, which take a device and flags:
+  `xcrun simctl boot "$DEVICE"` is read. Any other `xcrun` tool can run or read a file of the
+  repository (`xcrun swift "$f"`), so it stays refused, as do other `simctl` subcommands. Any other docker command is refused with such a value: `docker tag "$IMAGE" app:test`
   would give an image cigen can't see a name a later `docker run` or `FROM` reads. Build output or a download to a
   path built from a value counts too, since it may land somewhere else on each run:
   `go build -o "$OUT/x"`, `cargo build --target-dir "$X"` and `curl -o "$X"` make the job always run. A literal path
@@ -1324,6 +1330,14 @@ __dir__)`). cigen follows the script either one names. A
   (`sed e`, `system()`, a pipe in its program) or reads its program from a file isn't. Anything else after a pipe
   makes cigen refuse the step, a `curl … | sh` installer included: a remote script is an input cigen can't hash.
   Download a pinned file, check its checksum and run it, or run a script from the repository, to let the job skip.
+- A `jq` program can load a module file (`import "m" as m;`, `include "m";`, `modulemeta`) from a library path, and
+  cigen doesn't follow the load. So cigen refuses a `jq` command with a library path (`-L lib`,
+  `--library-path`), or with one of those words anywhere in its arguments. It also refuses a program held in a variable
+  (`jq "$PROGRAM"`), and a cluster of short options with `f` or `L` in it (`-rf`, `-nL`): write `-r -f`. A program file
+  given with `-f` or `--from-file` is read too: it's the first argument that isn't an option or an option's value. If
+  it holds one of those words, or isn't a file the job's hash reads, the job always runs. `gojq` and `jaq` are refused
+  the same way, along with any `-f` or value cigen can't see in their arguments. Write the module's definitions into
+  the program file to let the job skip.
 - A value cigen knows is put in before the step is read. A `${{ matrix.<key> }}` whose values are all plain words in the
   job's `strategy.matrix` (its lists, and `include` entries that set a listed key) is read once with each. A cigen
   command's `<< parameters.x >>` is read with its default and with each call's value, whatever the value is: one word,

@@ -69,6 +69,14 @@ impl Uses {
         uses
     }
 
+    /// What a list of steps uses, such as a command's.
+    pub fn of_steps(steps: &[crate::schema::Step]) -> Self {
+        let mut uses = Uses::default();
+        let value = serde_yaml::to_value(steps).unwrap_or(Value::Null);
+        uses.walk(&value, &mut false);
+        uses
+    }
+
     /// What `job`'s own steps produce, and what its `when_skipped` stand-in's steps do, apart: the
     /// stand-in runs exactly when the job skips.
     pub fn of_job_and_stand_in(job: &Job, provider: &str) -> (Self, Self) {

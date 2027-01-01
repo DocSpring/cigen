@@ -152,7 +152,7 @@ steps:
 | Key               | What it is                                                                                                                                                                                                                                                       |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `provider`        | Required. `github`, `circleci`, or a list of both.                                                                                                                                                                                                               |
-| `default_branch`  | The repository's default branch, `main` unless set (unreleased, on main). See [the default branch](#the-default-branch).                                                                                                                                         |
+| `default_branch`  | The repository's default branch, `main` unless set. See [the default branch](#the-default-branch).                                                                                                                                                               |
 | `input_groups`    | Named lists of globs that jobs reference as `@name`. See [inputs](/docs/inputs/).                                                                                                                                                                                |
 | `unclaimed`       | Globs of files no job needs, on purpose. See [unclaimed files](/docs/inputs/#unclaimed-files).                                                                                                                                                                   |
 | `strict_inputs`   | `false` sets aside the steps cigen can't read all of, with a warning, rather than failing `generate`. Default `true`; a workflow or job may set its own. See [trusting a step](/docs/inputs/#strict_inputs).                                                     |
@@ -168,13 +168,13 @@ steps:
 | `flags`           | CircleCI only: commit flags, a text in the built commit's subject that makes more run. See [commit flags](#commit-flags).                                                                                                                                        |
 | `placements`      | CircleCI only: `{ command, force_default }`, how each job's placement is chosen. See [placements](#placements).                                                                                                                                                  |
 | `workflows`       | Workflows by name. Each holds its settings and its `jobs`.                                                                                                                                                                                                       |
-| `github`          | Passed to the GitHub provider untouched.                                                                                                                                                                                                                         |
+| `github`          | Passed to the GitHub provider untouched, except `runner_labels`. See [provider blocks](#provider-blocks).                                                                                                                                                        |
 | `circleci`        | Passed to the CircleCI provider untouched.                                                                                                                                                                                                                       |
 | `$schema`         | Ignored by cigen, so an editor can find the [JSON schema](#json-schemas).                                                                                                                                                                                        |
 
 ### The default branch
 
-`default_branch` (unreleased, on main) names the repository's default branch, for a repository whose default branch
+`default_branch` names the repository's default branch, for a repository whose default branch
 isn't `main`:
 
 ```yaml
@@ -638,6 +638,10 @@ Other providers never see it. On GitHub, the top-level `github:` block is merged
 workflow's own `github:` block sets wins, as a whole value (not merged key by key). A boolean key in any of them is an
 error (`boolean_github_key`): YAML 1.1 tools such as PyYAML write GitHub's `on:` as `true:`, which would otherwise leave
 the workflow on cigen's default triggers.
+
+The top-level `github:` block may hold one key of cigen's own, `runner_labels`, which never
+reaches the workflow. It says which platform a runner label runs on, so the planner can plan its jobs. See
+[runner labels](/docs/jobs/#runner-labels).
 
 ```yaml
 # cigen.yml

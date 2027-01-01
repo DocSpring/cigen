@@ -2,6 +2,108 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.39
+
+### GitHub Actions
+
+- `github: { runner_labels: { macos-latest: macos-arm64 } }` says which platform a runner label runs on. Under
+  `skip: planner`, a job or matrix entry on a mapped label is planned as that platform, so it skips without waiting for
+  a runner. Its first step fails it on a runner of another platform. A label that isn't mapped is planned as before.
+
+### CircleCI
+
+- `cigen validate` warns about a `run` step that calls `circleci step halt` or `circleci-agent step halt`
+  (`circleci_step_halt`, #1116). A halt skips every later step, `when: always` included, so the step that marks the job
+  passed never runs and `cigen_gate` fails the workflow even when every job passed. The warning says to write a file
+  and have later steps exit when it's there instead.
+- The setup config's workflow is now named `setup`, not `main` (#1115). Named `main`, it read as one of the project's
+  own workflows, and a tool that settles a commit on its workflows could treat the setup workflow's pass as the
+  pipeline's. A script or tool that looks up the workflow named `main` must look for `setup` instead.
+
+## 0.13.38
+
+### Skipping
+
+- A quoted value in `xcrun simctl boot`, `bootstatus`, `shutdown`, `erase` or `list` no longer makes the job always
+  run, so `xcrun simctl boot "$DEVICE"` is read. Other `xcrun` tools and `simctl` subcommands are still refused.
+
+### CircleCI
+
+- `cigen validate` no longer gives the `needs_force_runs` warning for a job that restores a cache or attaches a
+  workspace inside one of the project's `commands`, called directly or through another command.
+
+## 0.13.37
+
+### Skipping
+
+- A single-quoted program or pattern of `grep`, `jq` or `tr` is read as that program's own text (#1095). cigen used to
+  refuse `jq -r '.[0].name'`, `grep -E '^v[0-9]+'`, `grep 'version$'` and `tr '[:upper:]' '[:lower:]'`, since a quoted
+  glob character or `$` counted as a value that might name a script. The files those commands read are still hashed,
+  and a double-quoted `$` is still an expansion.
+- A single-quoted `grep` pattern after a long option given its value as the next word, as in
+  `grep -r --include '*.sh' 'x$' .`, is now read as the pattern. cigen used to take the option's value for the
+  pattern, and refused the step.
+
+### CircleCI
+
+- `cigen validate` no longer gives the `needs_force_runs` warning for a job with a `restore_cache` or
+  `attach_workspace` step of its own. cigen can't tell what such a step reads, and following the warning's advice would
+  leave the job on a cache or workspace from an earlier pipeline.
+- The `needs_force_runs` warning now says the job takes nothing cigen knows of from the need. It names both ways out:
+  `after` when the job takes nothing, or the need's `artifacts` when the job takes files the need makes.
+
+## 0.13.36
+
+### GitHub Actions
+
+- A matrix instance whose job ID would be 100 characters or longer is now generated with a shortened ID (#1100).
+  GitHub refuses a whole workflow over such an ID, so no job ran. The ID keeps its first 74 characters and ends with a
+  hash of the full ID, and `needs:` entries that name the instance use the same ID. `cigen generate` now fails, naming
+  the job, on any other job ID GitHub would refuse. The docs now describe `job_name_suffix`, which sets a readable
+  name for an instance.
+
+### CircleCI
+
+- A matrix instance whose job name would be 100 characters or longer is now generated with the same shortened name as
+  on GitHub Actions (#1100). CircleCI accepted the long name. A required status check on the old name must be updated
+  to the new one, and the job runs once more, since its pass was recorded under the old name.
+
+## 0.13.35
+
+### Skipping
+
+- A `jq` program that loads a module no longer lets the job skip when the module changes (#1096). A module loaded
+  with `import` or `include` is a file cigen didn't follow or hash. cigen now refuses a `jq` command with a library
+  path (`-L`, `--library-path`), a program held in a variable, a short option cluster with `f` or `L` in it, or the
+  word `import`, `include` or `modulemeta` in its arguments. A program file given with `-f` is read as well, and the
+  job always runs when the file holds one of those words. `gojq` and `jaq` are refused the same way.
+
+## 0.13.34
+
+### Skipping
+
+- A manifest given to `cargo` or `cross` as `--manifest-path` is read as data (#1088). cigen used to follow the
+  files its text mentions as scripts. One mention could lead to a Markdown guide with a shell snippet, and then every
+  later step was refused. The manifest is still an input, so editing it reruns the job.
+- The `node` module no longer makes every job in a pnpm workspace run every time when a package depends on another
+  member's build output by path (`"@x/api": "../../packages/api/dist"`, a `link:` to a gitignored folder). It hashes
+  every tracked file of the workspace member that holds the folder, so a change to that member's sources reruns the
+  job. A folder in no listed member still runs every time (#1089).
+
+### Config
+
+- A top-level `default_branch:` names the repository's default branch when it isn't `main` (#1087). The GitHub
+  default trigger runs on pushes to it, CircleCI pipelines look a pass up under it after their own branch (and
+  `trust_branch_passes` and the outputs restore use it), and `cigen replay` reads it. `cigen validate` warns
+  (`default_branch_unset`) when the checkout's `origin/HEAD` names another branch and the setting is missing. A name
+  git wouldn't accept is an error.
+
+### CircleCI
+
+- `circleci: { setup_options: { on_fail: { steps, scheduled_only } } }` runs `run` steps at the end of the setup job
+  when one of its steps failed, so a scheduled pipeline nobody watches can report a failed setup job. With
+  `scheduled_only: true`, the steps run only in scheduled pipelines.
+
 ## 0.13.33
 
 ### Commands

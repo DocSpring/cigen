@@ -283,6 +283,11 @@ fn job_to_proto(
         skip_mode: skip_mode(config, job).to_string(),
         config_id: job.config_id.clone().unwrap_or_else(|| id.to_string()),
         runner_platform: job.runner_platform.clone().unwrap_or_default(),
+        label_platform: if provider == "github" && job.runner_platform.is_none() {
+            label_platform(config, job)
+        } else {
+            String::new()
+        },
         matrix_entry: if job.matrix_entry.is_empty() {
             String::new()
         } else {
@@ -465,3 +470,20 @@ mod always_runs;
 pub use always_runs::{need_why, unplaced_why};
 #[cfg(test)]
 mod tests;
+
+/// The platform `github.runner_labels` gives every run of `job` (`schema::mapped_platform`), or
+/// empty.
+fn label_platform(config: &schema::CigenConfig, job: &schema::Job) -> String {
+    let block = job.github.as_ref();
+    let get = |key: &str| block.and_then(|keys| keys.get(Value::from(key)));
+    let default = config
+        .default_runs_on(job)
+        .map(schema::RunnerLabels::to_yaml);
+    schema::mapped_platform(
+        &config.runner_labels,
+        get("runs-on").or(default.as_ref()),
+        &job.image,
+        get("strategy"),
+    )
+    .unwrap_or_default()
+}

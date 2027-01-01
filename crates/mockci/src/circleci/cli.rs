@@ -1,5 +1,5 @@
-//! The `circleci` command a CircleCI job has on its `PATH`: mockci models `circleci step halt`
-//! and `circleci run oidc get --v3`, which prints a V3 OIDC token for the job's own claims
+//! The `circleci` and `circleci-agent` commands a CircleCI job has on its `PATH`. mockci models
+//! `circleci step halt` and `circleci-agent step halt`, the same halt under its two names, and `circleci run oidc get --v3`, which prints a V3 OIDC token for the job's own claims
 //! (`CircleciOidcClaims`), with the audience `--claims '{"aud": …}'` or `--aud` asks for, the
 //! organization's id otherwise. Only `aud` can be chosen. A job with no grant (no OIDC provider,
 //! or a fork build) gets no token: the command fails.
@@ -60,6 +60,26 @@ fi
 echo "mockci models only 'circleci step halt' and 'circleci run oidc get', not 'circleci $*'" >&2
 exit 1
 "#;
+
+/// `circleci-agent`: only `step halt`, which halts the job as `circleci step halt` does.
+const AGENT_SCRIPT: &str = r#"#!/bin/sh
+if [ "$1 $2" = "step halt" ] && [ $# -eq 2 ]; then
+  : > '@HALT@'
+  exit 0
+fi
+echo "mockci models only 'circleci-agent step halt', not 'circleci-agent $*'" >&2
+exit 1
+"#;
+
+/// Writes the job's `circleci-agent` command to `path`: its halt writes `halt`.
+pub fn write_agent(path: &Path, halt: &Path) -> anyhow::Result<()> {
+    let halt = halt.to_string_lossy();
+    anyhow::ensure!(
+        !halt.contains('\''),
+        "mockci can't put `{halt}` in the circleci-agent command"
+    );
+    crate::write_executable(path, &AGENT_SCRIPT.replace("@HALT@", &halt))
+}
 
 /// Writes the job's `circleci` command to `path`, with the job's grant, if it has one.
 pub fn write(

@@ -209,8 +209,15 @@ pub(super) fn temporary_name(word: &Word) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
-/// The words of `rest`, the end of `words`, that aren't a [`known_place`].
-pub(super) fn unknown(words: &[Word], rest: &[Word], known: &Known) -> Vec<Word> {
+/// The words of `rest`, the end of `words`, that may name a script cigen can't see, leaving out
+/// each [`known_place`] and those at the indexes in `program`: a filter's single-quoted program or pattern,
+/// which is its own text (#1095, `program_text::positions`).
+pub(super) fn unknown(
+    words: &[Word],
+    rest: &[Word],
+    known: &Known,
+    program: &[usize],
+) -> Vec<Word> {
     let offset = words.len() - rest.len();
     // A database client's words, after any wrappers (`sudo -u postgres psql`), whose only
     // expansions are literal `env:` values: `sql::check` reads their SQL with the values in.
@@ -223,6 +230,7 @@ pub(super) fn unknown(words: &[Word], rest: &[Word], known: &Known) -> Vec<Word>
                 && super::wrapped::sql::known_word(word, known.sql_env);
             !client
         })
+        .filter(|(index, _)| !program.contains(index))
         .filter(|(index, _)| !known_place(words, offset + index, known))
         .map(|(_, word)| word.clone())
         .collect()

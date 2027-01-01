@@ -622,7 +622,7 @@ its checkout's line endings), Windows jobs that set `core.autocrlf` or `core.eol
 can't resolve (unless the job states its platform
 with [`runner_platform`](/docs/jobs/#image) and its runner reads only `github`, `vars` or `inputs`), jobs on a
 runner that [doesn't fix an architecture](/docs/jobs/#image), such as `[self-hosted, linux]` or
-`macos-latest`, jobs that need a job whose runner reads `needs`, `strategy` or `matrix`, which [only that job can
+`macos-latest`, unless [`runner_labels`](/docs/jobs/#runner-labels) maps the label, jobs that need a job whose runner reads `needs`, `strategy` or `matrix`, which [only that job can
 evaluate](/docs/jobs/#image), jobs whose hash reads a file git doesn't track, which only the job's own runner can hash, and the
 `cigen_install` job. **Every job they need runs too**, on every commit, since they always run: a job without inputs, or
 with a GitHub matrix the planner leaves out, that needs your build job keeps that build from ever skipping. Give such a
@@ -1195,7 +1195,7 @@ like a push.
 ### When a scheduled pipeline's setup job fails
 
 Nobody watches a scheduled pipeline as it runs, so a nightly whose setup job fails (the cigen download, a stale
-generated file, the continuation call) stays quiet. `circleci: { setup_options: { on_fail } }` (unreleased, on main)
+generated file, the continuation call) stays quiet. `circleci: { setup_options: { on_fail } }`
 adds `run` steps to the end of the setup job, which CircleCI runs only when one of its steps failed (`when: on_fail`).
 With `scheduled_only: true`, each step first checks the pipeline's `scheduled_pipeline_signal` and stops on any other
 pipeline:
@@ -1566,17 +1566,21 @@ artifacts of (code `needs_force_runs` in `--format json`):
 warning: job `required` runs on every commit (its `if` calls `failure()`, `always()` or `cancelled()`, so it decides itself when it runs) and `needs` `build` and `test`, so they run on every commit too and never skip: the planner runs every job a running job needs. `required` reads every need's results and outputs (`toJSON(needs)`, `needs.*`), so `after` can't hold `build` and `test`: if it only checks that they passed, as a required gate with `re-actors/alls-green` does, drop `required` and make `cigen_gate` the required check, which fails when a job failed or didn't run when it should have.
 ```
 
-A job that takes nothing from them is told to list them in its [`after`](/docs/jobs/#after) instead: GitHub still waits
-for them, and the planner may skip them while it runs. A gate that reads every need's results can't have them in
+A job that takes nothing cigen knows of from them is told to list them in its [`after`](/docs/jobs/#after) instead:
+GitHub still waits for them, and the planner may skip them while it runs. If it does take files they make, the warning
+says to declare those as the needs' [`artifacts`](#handing-outputs-on-with-artifacts). A gate that reads every need's results can't have them in
 `after`, which refuses that read, so drop it and [require `cigen_gate`](#the-planner) in its place. `cigen explain` on
 a planned job names the jobs that make it run on every commit. A job that runs only when something failed (`failure()`)
 makes nothing run on a green run, and gets no warning.
 
 CircleCI's plan works the same way: it keeps every job a staying job requires. A job that always
 runs there, such as a status job with `skip: false`, and lists a job with `inputs` in `needs` keeps that job running on
-every pipeline, even when it found a pass. `cigen validate` gives the same warning when the job takes nothing from the
-need, and suggests `after`. A need counts as used when the job attaches a workspace the need persists to, or restores
-the need's `artifacts`. An approval job gets no warning.
+every pipeline, even when it found a pass. `cigen validate` gives the same warning when the job takes nothing cigen
+knows of from the need. It suggests `after` if the job takes nothing, and the need's `artifacts` if the job takes files
+the need makes: cigen restores those when the need skips. A need counts as used when the job restores the need's
+`artifacts`. An approval job gets no warning, and nor does a job with a `restore_cache` or `attach_workspace` step of
+its own: cigen can't tell what such a step reads, and `after` would leave the job on what an
+earlier pipeline saved. A step in one of your `commands` that the job calls counts too, however deep the call.
 
 ## Jobs that can never skip
 
@@ -1718,8 +1722,7 @@ What to know:
 - **Which passes count:** a pipeline reuses passes recorded on its own branch and on `main`, as GitHub's cache scopes
   allow, and never another branch's. A job can behave differently on another branch (`$CIRCLE_BRANCH`,
   `<< pipeline.git.branch >>`, a context only `main` may use), so a pass there says nothing about this one. The default
-  branch is `main` unless the top-level [`default_branch`](/docs/configuration/#the-default-branch) names another
-  (unreleased, on main).
+  branch is `main` unless the top-level [`default_branch`](/docs/configuration/#the-default-branch) names another.
 - **Letting `main` reuse a branch's pass**: with
   `circleci: { trust_branch_passes: "<why every branch is trusted>" }`, a pipeline on `main` also reuses a pass recorded
   on any branch for the same hash, such as the merge commit of a pull request whose head already passed. A changed
@@ -1779,6 +1782,13 @@ What to know:
   different: if the setup job can't download the release or its checksum doesn't match, the setup job fails, nothing
   continues, and the gate never reports, so the required check waits until you rerun the pipeline. Every job installs
   the same release to hash itself, so continuing without it would only fail later.
+- **A job can't halt itself**. `circleci step halt` and `circleci-agent step halt` end a job as a
+  success and skip every step after it. cigen ends every CircleCI job with the step that marks it passed for
+  `cigen_gate` (and a job that can skip with `Record pass`), so after a halt in any job the gate fails, even when every
+  job passed. Those steps can't be moved past a halt: a `when: always` step doesn't run after one either, so don't try
+  that fix. To end a job early, write a file (`touch /tmp/done`) and have your later steps exit when it's there
+  (`[ -e /tmp/done ] && exit 0`). `cigen validate` warns about a `run` step whose own command calls either form
+  (`circleci_step_halt` in `--format json`). It can't see a halt inside a script the step runs.
 
 ### Pipeline values that only label output
 

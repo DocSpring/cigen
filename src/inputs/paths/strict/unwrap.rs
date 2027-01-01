@@ -152,6 +152,7 @@ mod tests {
                 expansions: Vec::new(),
                 quoted: Vec::new(),
                 only_quoted: false,
+                single_quoted: false,
             })
             .collect();
         let (name, args) = unwrapped(&words[0].text, &words[1..])?;

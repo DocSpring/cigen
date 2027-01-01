@@ -1,6 +1,6 @@
 //! On CircleCI too, a job that always runs keeps every job with `inputs` it `needs` (#1077): the
 //! plan keeps each job a staying job requires. `cigen validate` warns (`needs_force_runs`) when
-//! the job takes nothing from the need, and suggests `after`. `cigen explain` says why the needed
+//! the job takes nothing cigen knows of from the need, and suggests `after` or `artifacts`. `cigen explain` says why the needed
 //! job runs on every commit.
 
 mod support;
@@ -119,6 +119,69 @@ fn after_a_consumer_an_approval_or_an_unplanned_need_says_nothing() {
         ),
     );
     assert_eq!(warnings(&persisting), Vec::<String>::new());
-    // Attaching a workspace `unit_tests` persists nothing to takes nothing from it.
-    assert_eq!(warnings(&repo(workspace)).len(), 1);
+    // cigen can't tell all a workspace holds, so a job that attaches one may use the need's work.
+    assert_eq!(warnings(&repo(workspace)), Vec::<String>::new());
+}
+
+/// A cache step of the job's own (#1097): cigen can't tell what it restores, here a cache the
+/// need saves from a script, so following `after` could leave the job on a cache from an earlier
+/// pipeline. No warning.
+#[test]
+fn a_job_with_its_own_restore_cache_step_gets_no_warning() {
+    let build = |restore: &str| {
+        format!(
+            "      build_image:\n        image: cimg/base:current\n        skip: false\n        \
+             needs: [unit_tests]\n        steps:\n{restore}          \
+             - run: {{ name: Build, command: echo build }}\n"
+        )
+    };
+    let restore = "          - restore_cache: { keys: ['assets-{{ .Revision }}'] }\n";
+    assert_eq!(warnings(&repo(&build(restore))), Vec::<String>::new());
+    // Without the step, the warning names both ways out.
+    let found = warnings(&repo(&build("")));
+    assert_eq!(found.len(), 1, "{found:?}");
+    for part in [
+        "`build_image` takes nothing cigen knows of from `unit_tests`",
+        "list it in its `after` instead of `needs`",
+        "declare them in the `artifacts` of `unit_tests`",
+    ] {
+        assert!(found[0].contains(part), "{part}: {}", found[0]);
+    }
+}
+
+/// A cache step inside a project command the job calls, here through a second command (#1097),
+/// counts as the job's own: the need saves that cache, and `after` would leave the job on an
+/// earlier pipeline's.
+#[test]
+fn a_restore_step_inside_the_jobs_own_commands_counts() {
+    let repo = |call: &str| {
+        let repo = repo(&format!(
+            "      build_image:\n        image: cimg/base:current\n        skip: false\n        \
+             needs: [unit_tests]\n        steps:\n          - {call}\n          \
+             - run: {{ name: Build, command: echo build }}\n"
+        ));
+        let config = std::fs::read_to_string(repo.path().join(".cigen/config.yml")).unwrap();
+        let config = config.replacen(
+            "command: sh src/test.sh }\n",
+            "command: sh src/test.sh }\n          \
+             - save_cache: { key: 'build-{{ .Revision }}', paths: [dist] }\n",
+            1,
+        );
+        repo.write(
+            ".cigen/config.yml",
+            &format!(
+                "commands:\n  restore_build_output:\n    steps:\n      - fetch_build_cache\n  \
+                 fetch_build_cache:\n    steps:\n      \
+                 - restore_cache: {{ keys: ['build-{{{{ .Revision }}}}'] }}\n  \
+                 announce:\n    steps:\n      - run: {{ name: Announce, command: echo hi }}\n{config}"
+            ),
+        );
+        repo
+    };
+    assert_eq!(
+        warnings(&repo("restore_build_output")),
+        Vec::<String>::new()
+    );
+    // A command with no restore step still leaves the warning.
+    assert_eq!(warnings(&repo("announce")).len(), 1);
 }

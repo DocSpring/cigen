@@ -133,12 +133,22 @@ pub(in crate::inputs) enum Placed {
     Script(String),
     /// A path run as the command word (`./bin/x`, #622), checked as [`Placed::Script`] is.
     Ran(String),
+    /// A program file `jq` reads (`jq -f ci/x.jq`, #1096): the step walk reads its text, and a
+    /// module it may load (`import`, `include`), or a file it can't read, makes the job always
+    /// run.
+    JqProgram(String),
 }
 
 impl Placed {
     /// Whether it's a script the command runs ([`Placed::Script`], [`Placed::Ran`]).
     pub(super) fn is_script(&self) -> bool {
         matches!(self, Placed::Script(_) | Placed::Ran(_))
+    }
+
+    /// Whether it's checked where the command runs, so a function's is placed at each call: a
+    /// script ([`Placed::is_script`]) or a `jq` program file.
+    pub(super) fn placed_at_call(&self) -> bool {
+        self.is_script() || matches!(self, Placed::JqProgram(_))
     }
 }
 

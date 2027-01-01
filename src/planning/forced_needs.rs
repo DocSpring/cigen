@@ -80,7 +80,10 @@ pub fn forcing(
 
 /// On CircleCI (#1077), the plan keeps every job a staying job requires, so a job without a skip
 /// flow keeps each job with one that it `needs` and takes nothing from. A need it restores the
-/// outputs of may skip already, and an approval decides nothing about its needs' work.
+/// outputs of may skip already, and an approval decides nothing about its needs' work. A job with
+/// its own `restore_cache` or `attach_workspace` step, or one in a project command it calls, gets
+/// no warning (#1097): cigen can't tell
+/// what the step reads, and `after` would leave the job on what an earlier pipeline saved.
 fn circleci_forcing(config: &CigenConfig, project_root: &Path) -> Result<Vec<Forcing>> {
     if !config
         .providers
@@ -89,8 +92,15 @@ fn circleci_forcing(config: &CigenConfig, project_root: &Path) -> Result<Vec<For
     {
         return Ok(Vec::new());
     }
-    let mut expanded = config.clone();
-    crate::orchestrator::expand_instances(&mut expanded)?;
+    let mut instances = config.clone();
+    crate::orchestrator::expand_instances(&mut instances)?;
+    // The steps as written, before modules add their own caches.
+    let own_restore = |id: &str| {
+        (instances.jobs.get(id)).is_none_or(|job| {
+            crate::orchestrator::after_checks::restores_own(&instances, job, "circleci")
+        })
+    };
+    let mut expanded = instances.clone();
     crate::modules::expand_jobs(&mut expanded, "circleci", project_root)?;
     let flows = crate::skip_flow::SkipFlows::new(&expanded);
     let skips = |id: &str| flows.of(id, "circleci").is_ok();
@@ -99,7 +109,7 @@ fn circleci_forcing(config: &CigenConfig, project_root: &Path) -> Result<Vec<For
         let Err(reason) = flows.of(id, "circleci") else {
             continue;
         };
-        if crate::skip_flow::is_approval(job) {
+        if crate::skip_flow::is_approval(job) || own_restore(id) {
             continue;
         }
         let restored = crate::orchestrator::after_checks::restored_needs(&expanded, "circleci", id);
@@ -205,10 +215,14 @@ fn message(forcing: &Forcing) -> String {
     let pronoun = |list: &[String]| if list.len() == 1 { "it" } else { "them" };
     if !movable.is_empty() {
         text.push_str(&format!(
-            " `{job}` takes nothing from {list}: list {it} in its `after` instead of `needs`, and \
-             `{job}` still waits for {it} while the planner may skip {it}.",
+            " `{job}` takes nothing cigen knows of from {list}. If it takes nothing, list {it} in its \
+             `after` instead of `needs`, and `{job}` still waits for {it} while the planner may skip \
+             {it}. If it takes files {list} {make}, declare them in the `artifacts` of {list}, and \
+             cigen hands them on when {it} {skip}.",
             list = and_list(movable),
             it = pronoun(movable),
+            make = if movable.len() == 1 { "makes" } else { "make" },
+            skip = if movable.len() == 1 { "skips" } else { "skip" },
         ));
     }
     if !gated.is_empty() {

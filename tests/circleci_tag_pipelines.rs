@@ -240,7 +240,7 @@ fn every_job_of_a_tagged_workflow_and_the_setup_job_have_the_tag_filter() {
         assert_eq!(filters, None, "{name}");
     }
     assert_eq!(
-        entries(&read("config.yml"), "main"),
+        entries(&read("config.yml"), "setup"),
         [("setup".to_string(), Some(filter))]
     );
 }

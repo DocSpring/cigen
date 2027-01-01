@@ -69,6 +69,10 @@ pub struct CigenConfig {
     /// Top-level keys passed untouched to the GitHub provider
     pub github: Option<Mapping>,
 
+    /// `github: { runner_labels }`, taken out of `github` by the loader: the platform each runner
+    /// label runs on, by label (`macos-latest` => `macos-arm64`, `schema::mapped_platform`)
+    pub runner_labels: BTreeMap<String, String>,
+
     /// Top-level keys passed untouched to the CircleCI provider
     pub circleci: Option<Mapping>,
 

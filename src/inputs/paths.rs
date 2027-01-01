@@ -7,6 +7,7 @@ mod shell;
 mod strict;
 pub(in crate::inputs) use strict::complete;
 pub(in crate::inputs) use strict::folders;
+pub(in crate::inputs) use strict::loads_module;
 pub(in crate::inputs) use strict::only_read;
 
 use once_cell::sync::Lazy;
