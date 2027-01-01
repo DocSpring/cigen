@@ -270,7 +270,8 @@ fn job_to_proto(
         pipeline_contexts: (job.pipeline_contexts.iter())
             .map(|context| context.name.clone())
             .collect(),
-        hashed_context_jobs: crate::config::pipeline_contexts::hashed_jobs(config, id),
+        // Read across jobs, and fallible: filled in by `workflow.rs`.
+        hashed_context_jobs: Vec::new(),
         changed_from_main: job.changed_from_main,
         left_out_unless: left_out_unless.clone(),
         after_finished: job.after_finished,

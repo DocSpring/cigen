@@ -12,6 +12,7 @@ use super::code::ErrorCode;
 use super::error::ConfigError;
 use crate::schema::{CigenConfig, JobTriggers, PipelineContext};
 use serde_yaml::{Mapping, Value};
+use std::collections::BTreeMap;
 
 /// The variable the plan writes the chosen contexts into.
 pub const VARIABLE: &str = "CIGEN_PIPELINE_CONTEXTS";
@@ -228,32 +229,30 @@ fn sets_variable(config: &CigenConfig) -> Vec<ConfigError> {
     errors
 }
 
-/// The jobs in `id`'s hash whose contexts depend on the pipeline: itself and every job it needs,
-/// directly or further on (the needs the hasher follows), by the ids `config.jobs` uses. Empty
-/// when no job's do, without working out the needs.
-pub fn hashed_jobs(config: &CigenConfig, id: &str) -> Vec<String> {
-    if config
-        .jobs
-        .values()
-        .all(|job| job.pipeline_contexts.is_empty())
-    {
-        return Vec::new();
+/// Per job id, the jobs in its hash whose contexts depend on the pipeline: itself and every job
+/// it needs, directly or further on (the needs the hasher follows), by the ids `config.jobs`
+/// uses. Only jobs with such a job in their hash are listed, and the map is empty when no job's
+/// contexts depend on the pipeline, without working out the needs.
+pub fn hashed_jobs(config: &CigenConfig) -> anyhow::Result<BTreeMap<String, Vec<String>>> {
+    let chosen =
+        |id: &String| (config.jobs.get(id)).is_some_and(|job| !job.pipeline_contexts.is_empty());
+    if !config.jobs.keys().any(chosen) {
+        return Ok(BTreeMap::new());
     }
-    let needs = crate::orchestrator::hashed_needs(config).unwrap_or_default();
-    let mut seen = std::collections::BTreeSet::new();
-    let mut stack = vec![id.to_string()];
-    while let Some(job) = stack.pop() {
-        if !seen.insert(job.clone()) {
-            continue;
+    let needs = crate::orchestrator::hashed_needs(config)?;
+    let mut hashed = BTreeMap::new();
+    for id in config.jobs.keys() {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut stack = vec![id.clone()];
+        while let Some(job) = stack.pop() {
+            if seen.insert(job.clone()) {
+                stack.extend(needs.get(&job).into_iter().flatten().cloned());
+            }
         }
-        stack.extend(needs.get(&job).into_iter().flatten().cloned());
+        let jobs: Vec<String> = seen.into_iter().filter(chosen).collect();
+        if !jobs.is_empty() {
+            hashed.insert(id.clone(), jobs);
+        }
     }
-    seen.into_iter()
-        .filter(|job| {
-            config
-                .jobs
-                .get(job)
-                .is_some_and(|job| !job.pipeline_contexts.is_empty())
-        })
-        .collect()
+    Ok(hashed)
 }

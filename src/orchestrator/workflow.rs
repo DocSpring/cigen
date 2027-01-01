@@ -95,6 +95,11 @@ impl WorkflowOrchestrator {
                         crate::inputs::resolves_action_refs(&config, &job.id, project_root);
                 }
             }
+            // The jobs in each job's hash whose contexts the setup job chooses per pipeline.
+            let hashed = crate::config::pipeline_contexts::hashed_jobs(&provider_config)?;
+            for job in &mut proto_schema.jobs {
+                job.hashed_context_jobs = hashed.get(&job.id).cloned().unwrap_or_default();
+            }
             // The needs each job may restore the outputs of while the plan skips them.
             for job in &mut proto_schema.jobs {
                 job.restores =
