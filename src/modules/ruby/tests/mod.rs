@@ -35,6 +35,7 @@ pub(super) fn ruby_on(params: &str, dir: &TempDir, image: &str) -> Result<Box<dy
             job: "test",
             hashed: false,
             env: Vec::new(),
+            default_branch: "main",
         },
     )
 }

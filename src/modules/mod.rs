@@ -87,6 +87,9 @@ pub struct Context<'a> {
     pub hashed: bool,
     /// The variables the job's steps run with, as written, from every `env:` block ([`job_env`]).
     pub env: Vec<(&'a str, &'a str)>,
+    /// The config's `default_branch` (`main` unless set): where an unset `save_branch` saves on
+    /// CircleCI (#1090).
+    pub default_branch: &'a str,
 }
 
 impl<'a> Context<'a> {
@@ -98,6 +101,7 @@ impl<'a> Context<'a> {
             job: "test",
             hashed: false,
             env: Vec::new(),
+            default_branch: "main",
         }
     }
 }

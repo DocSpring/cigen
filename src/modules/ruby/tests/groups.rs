@@ -92,6 +92,7 @@ fn key_groups(params: &str, dir: &TempDir, app_config: Option<&str>) -> String {
         job: "test",
         hashed: false,
         env: Vec::new(),
+        default_branch: "main",
     };
     let ruby = load_ruby(&params, &context).unwrap();
     let mut command = std::process::Command::new("sh");

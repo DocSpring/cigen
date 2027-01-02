@@ -512,8 +512,10 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   The GitHub default trigger pushes to it (`default_on_value`); CircleCI's pass lookup, `trust_branch_passes`' gate and
   the outputs restore fall back to it (`CircleciContext::default_branch`); `cigen replay`'s default trigger reads it.
   `cigen validate` warns `default_branch_unset` when `origin/HEAD` names another branch and it's unset
-  (`config/default_branch.rs`). A module's unset `save_branch` on CircleCI is still `main` (#1090), and `changed_from_main`
-  compares with `main` by name. `tests/default_branch.rs`.
+  (`config/default_branch.rs`). A module's unset `save_branch` on CircleCI is `default_branch` (#1090, unreleased, on main:
+  `modules::Context::default_branch`, and `SaveBranch::Default` holds it). The branch is in the generated CircleCI
+  cache steps, which the modules digest covers, so changing `default_branch` reruns the job
+  (`tests/module_save_branch_default.rs`). `changed_from_main` compares with `main` by name. `tests/default_branch.rs`.
 - **`trust_branch_passes`** (#1075, unreleased, on main, CircleCI only): `circleci: { trust_branch_passes: "<why>" }`
   adds a lookup to the setup job, in a `when` on `main`, that restores a pass under any branch's key for the same hash
   (`passes::lookup_step`). Its value must be the reason, as `trust_inputs`'s is. `config/lower/checks.rs` refuses it in
@@ -1221,9 +1223,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `kache`, and on CircleCI by `ruby`, `playwright`, `node` and `rust`). The parameter is in each module's resolved
   parameters (`null` when unset), so the hash covers it. CircleCI is unchanged: a step can't be skipped there without a
   pipeline value, which would stop the job being planned, and its cache has no 10 GB eviction. CircleCI has no value for
-  the default branch, so an unset `save_branch` is `main` there; in a repository whose default branch is another,
-  `ruby`, `playwright` and `kache` never restore another branch's cache until it's set (`node` and `rust` don't use it
-  on CircleCI). Unit tests per module pin the exact conditions; `tests/module_ruby.rs` runs a pull request in mockci
+  the default branch, so an unset `save_branch` is the config's `default_branch` there (#1090; `node` and `rust` don't
+  use it on CircleCI). Unit tests per module pin the exact conditions; `tests/module_ruby.rs` runs a pull request in mockci
   that restores `main`'s gems and saves nothing, and, with the repository's default branch `trunk`
   (`Simulator::default_branch`), a push to `trunk` that saves and one to `main` that doesn't.
 - **Modules** (`src/modules/`): a job lists them under `modules:` (`- rust` or `- rust: { components: [clippy] }`).

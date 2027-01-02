@@ -155,6 +155,7 @@ fn modules_pin_actions_to_commits() {
                 job: "test",
                 hashed: false,
                 env: Vec::new(),
+                default_branch: "main",
             },
         )
         .unwrap_or_else(|error| panic!("{}: {error:#}", spec.name));
