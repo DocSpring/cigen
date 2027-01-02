@@ -9,6 +9,7 @@
 pub mod apt;
 pub mod catalogue;
 mod debs;
+pub mod deno;
 mod env;
 mod expand;
 pub mod go;
@@ -47,6 +48,7 @@ use std::path::Path;
 /// Every module, in the order the catalogue lists them.
 pub const REGISTRY: &[ModuleSpec] = &[
     apt::SPEC,
+    deno::SPEC,
     go::SPEC,
     java::SPEC,
     kache::SPEC,

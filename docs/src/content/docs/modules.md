@@ -740,6 +740,49 @@ own Python.
 Its full reference is
 [`src/modules/python/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/python/README.md).
 
+## The `deno` module
+
+Installs Deno at the version the project pins, with `denoland/setup-deno`, and caches `DENO_DIR` (unreleased, on main).
+It works on GitHub Actions, on Linux, macOS and Windows runners alike:
+
+```text title=".dvmrc"
+2.x
+```
+
+```json title="deno.json"
+{ "tasks": { "check": "deno check main.ts" } }
+```
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      check:
+        image: ubuntu-latest
+        modules: [deno]
+        inputs: ['src/**']
+        steps:
+          - run: deno task check
+```
+
+| Parameter | Default                                                                                                     | Meaning                                                                                                                                                           |
+| --------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version` | what `.dvmrc` in `path` or the nearest folder above it says, else the `deno` line of `.tool-versions` there | a Deno release (`2.1.4`) or a line (`2`, `2.x`, `2.1`, `2.1.x`), maybe with a leading `v`                                                                         |
+| `cache`   | `true`                                                                                                      | cache `DENO_DIR`, the modules and packages Deno downloads, keyed by `deno.lock` (else `deno.json` or `deno.jsonc`) in `path`; with none of them, there's no cache |
+| `path`    | `.`                                                                                                         | the directory holding `deno.json` or `deno.lock`                                                                                                                  |
+
+With no pin, generation fails: the module never picks a Deno for the project. `deno.json`'s `version` field is the
+package's own version, so the module doesn't read it. A line resolves to the newest stable release it takes in, from
+Deno's release list, the one setup-deno installs from, so a new Deno release the line takes in reruns the job. An exact
+pin resolves to itself. A channel (`canary`, `rc`, `lts`, `latest`), a commit and a range with operators (`^2.1`) are
+refused, since each moves without any file changing. If the list can't be fetched, or lists no stable release the line
+takes in, the job runs: an older release is never taken instead. The pin's file, `deno.lock`, `deno.json` and
+`deno.jsonc` are inputs of the job. On CircleCI, generation fails. Its full reference is
+[`src/modules/deno/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/deno/README.md).
+
 ## The `go` module
 
 Installs Go at the version the project pins, downloads its modules (`go mod download`), and caches the module and build

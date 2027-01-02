@@ -9,6 +9,7 @@ A job lists modules under `modules:`. Each module's directory holds its docs (`R
 | Module | Summary | Family | Providers | Parameters |
 | ------ | ------- | ------ | --------- | ---------- |
 | [`apt`](apt/README.md) | Installs Linux system packages with apt-get, with their .deb files cached. | none | github, circleci | `packages`, `deb_cache`, `save_branch` |
+| [`deno`](deno/README.md) | Installs Deno at the version the project pins and caches `DENO_DIR`. | none | github | `version`, `cache`, `path` |
 | [`go`](go/README.md) | Installs Go, downloads the modules and caches the module and build caches. | go | github | `version`, `install`, `cache`, `test_cache`, `path` |
 | [`java`](java/README.md) | Installs a JDK and caches Maven's downloads, leaving the project's own artifacts out. | java | circleci, github | `version`, `distribution`, `cache`, `exclude_groups`, `path`, `save_branch` |
 | [`kache`](kache/README.md) | Caches the job's Rust compiles with kache, saved only on one branch, so a cold or broken cache only costs time. | none | circleci, github | `version`, `save_branch`, `remote`, `write_environment`, `manifest_key` |

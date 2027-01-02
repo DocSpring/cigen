@@ -1,0 +1,3 @@
+{
+  "tasks": { "check": "deno check src/main.ts" }
+}
