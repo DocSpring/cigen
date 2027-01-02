@@ -113,6 +113,18 @@ pub fn lower(config: &mut CigenConfig) -> Vec<ConfigError> {
             }
         }
         let job = config.jobs.get_mut(&name).expect("the job");
+        // An approval's workflow entry holds only `type` and `requires`: the provider writes no
+        // context for it, and the plan has no context list to edit (#1131).
+        if crate::skip_flow::is_approval(job) && !conditional.is_empty() {
+            errors.push(
+                ConfigError::new(
+                    ErrorCode::InvalidValue,
+                    format!("job `{name}` is an approval, which takes no contexts, but it has a context with `when:`"),
+                )
+                .at(&path(0, "").into_iter().take(6).collect::<Vec<_>>())
+                .suggest("Remove the context from the approval, and give it to the jobs behind the approval that use it."),
+            );
+        }
         if job.matrix.is_some() && !conditional.is_empty() {
             errors.push(
                 ConfigError::new(
@@ -229,13 +241,20 @@ fn sets_variable(config: &CigenConfig) -> Vec<ConfigError> {
     errors
 }
 
-/// Per job id, the jobs in its hash whose contexts depend on the pipeline: itself and every job
-/// it needs, directly or further on (the needs the hasher follows), by the ids `config.jobs`
-/// uses. Only jobs with such a job in their hash are listed, and the map is empty when no job's
-/// contexts depend on the pipeline, without working out the needs.
+/// Whether `job`'s hash takes the plan's choice of its contexts: it has an untrusted context with
+/// `when:` (#1131). A trusted one is left out of the hash, so a job whose contexts with `when:`
+/// are all trusted hashes alike in every pipeline and reads no choice; the plan still removes
+/// the ones it doesn't attach.
+pub fn hashes_choice(job: &crate::schema::Job) -> bool {
+    (job.pipeline_contexts.iter()).any(|context| context.trust.is_none())
+}
+
+/// Per job id, the jobs in its hash whose chosen contexts it takes ([`hashes_choice`]): itself
+/// and every job it needs, directly or further on (the needs the hasher follows, through an
+/// approval), by the ids `config.jobs` uses. Only jobs with such a job in their hash are listed,
+/// and the map is empty when no job hashes a choice, without working out the needs.
 pub fn hashed_jobs(config: &CigenConfig) -> anyhow::Result<BTreeMap<String, Vec<String>>> {
-    let chosen =
-        |id: &String| (config.jobs.get(id)).is_some_and(|job| !job.pipeline_contexts.is_empty());
+    let chosen = |id: &String| (config.jobs.get(id)).is_some_and(hashes_choice);
     if !config.jobs.keys().any(chosen) {
         return Ok(BTreeMap::new());
     }
