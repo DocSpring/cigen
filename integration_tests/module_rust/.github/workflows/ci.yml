@@ -25,16 +25,16 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        00488b22c0c593d55487cd23753f97d6975b42e8fd3909a6968d4b432dc87fa7  .github/cigen/skip-start/action.yml
+        af665c44556e0c25b795b47847ba257e48338379945c801a31786e7a194db6e6  .github/cigen/skip-start/action.yml
         E
       shell: bash
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: app
-        digest: 38bf7b389cddf031d5b20b824a4beb560f0f0dd38349d1a153ecdebff2530e65
+        digest: c85e6c52cd7d41f4a0950be04821fbd23e8b51eba86080d991295534ab3f1615
         hash-args: --job app --base-dir . --modules-digest b107373a0b5e7342 --definition-digest a9d200bceb7adf46 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.13.40
+        cigen-version: 0.13.41
     - name: Install Rust toolchain
       run: |
         cd crates/app
@@ -94,16 +94,16 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        00488b22c0c593d55487cd23753f97d6975b42e8fd3909a6968d4b432dc87fa7  .github/cigen/skip-start/action.yml
+        af665c44556e0c25b795b47847ba257e48338379945c801a31786e7a194db6e6  .github/cigen/skip-start/action.yml
         E
       shell: bash
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: clippy
-        digest: 38bf7b389cddf031d5b20b824a4beb560f0f0dd38349d1a153ecdebff2530e65
+        digest: c85e6c52cd7d41f4a0950be04821fbd23e8b51eba86080d991295534ab3f1615
         hash-args: --job clippy --base-dir . --modules-digest 252eb8511dbf5303 --definition-digest 0cb416d23fbfd426 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.13.40
+        cigen-version: 0.13.41
     - name: Install Rust toolchain
       run: |
         cigen_rust_install() {
@@ -162,16 +162,16 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        00488b22c0c593d55487cd23753f97d6975b42e8fd3909a6968d4b432dc87fa7  .github/cigen/skip-start/action.yml
+        af665c44556e0c25b795b47847ba257e48338379945c801a31786e7a194db6e6  .github/cigen/skip-start/action.yml
         E
       shell: bash
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: fmt
-        digest: 38bf7b389cddf031d5b20b824a4beb560f0f0dd38349d1a153ecdebff2530e65
+        digest: c85e6c52cd7d41f4a0950be04821fbd23e8b51eba86080d991295534ab3f1615
         hash-args: --job fmt --base-dir . --modules-digest 147f4ec2817ca49d --definition-digest 9ba115a0aa8df581 --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.13.40
+        cigen-version: 0.13.41
     - name: Install Rust toolchain
       run: |
         cigen_rust_install() {

@@ -742,7 +742,7 @@ Its full reference is
 
 ## The `deno` module
 
-Installs Deno at the version the project pins, with `denoland/setup-deno`, and caches `DENO_DIR` (unreleased, on main).
+Installs Deno at the version the project pins, with `denoland/setup-deno`, and caches `DENO_DIR`.
 It works on GitHub Actions, on Linux, macOS and Windows runners alike:
 
 ```text title=".dvmrc"
