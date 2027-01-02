@@ -54,6 +54,7 @@ fn baseline(
             "{}",
             "cimg/ruby:3.4.1",
         ),
+        "apt" => (&[], "{packages: [libfoo-dev]}", "ubuntu-latest"),
         "services" => (&[], "{postgres: \"17\"}", "cimg/ruby:3.4.1"),
         "go" => (
             &[

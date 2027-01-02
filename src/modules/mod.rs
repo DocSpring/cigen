@@ -6,7 +6,9 @@
 //! parameters and its expansion for every provider go into the job's hash ([`for_job`]), so a
 //! module change that changes what a job runs reruns it.
 
+pub mod apt;
 pub mod catalogue;
+mod debs;
 mod env;
 mod expand;
 pub mod go;
@@ -44,6 +46,7 @@ use std::path::Path;
 
 /// Every module, in the order the catalogue lists them.
 pub const REGISTRY: &[ModuleSpec] = &[
+    apt::SPEC,
     go::SPEC,
     java::SPEC,
     kache::SPEC,
