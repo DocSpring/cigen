@@ -1,0 +1,24 @@
+provider: [github, circleci]
+workflows:
+  ci:
+    github:
+      on:
+        push:
+          branches: [main]
+        pull_request:
+    jobs:
+      build:
+        image: cimg/base:current
+        modules:
+          - apt: { packages: [libwebkit2gtk-4.1-dev, librsvg2-dev, xvfb] }
+        inputs: ["src/**"]
+        steps:
+          - run: make build
+      pinned:
+        image: cimg/base:current
+        modules:
+          - apt:
+              { packages: ["libssl-dev=3.0.13-0ubuntu3.5"], deb_cache: false }
+        inputs: ["src/**"]
+        steps:
+          - run: make test

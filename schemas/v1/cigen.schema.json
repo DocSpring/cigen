@@ -1215,6 +1215,7 @@
         {
           "type": "string",
           "enum": [
+            "apt",
             "go",
             "java",
             "kache",
@@ -1229,6 +1230,25 @@
         {
           "type": "object",
           "properties": {
+            "apt": {
+              "description": "Installs Linux system packages with apt-get, with their .deb files cached.",
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "deb_cache": {
+                  "description": "keep the packages' `.deb` files in the cache (default: `true`)"
+                },
+                "packages": {
+                  "description": "the packages to install: Debian package names, each with an optional `=<version>` (`libwebkit2gtk-4.1-dev`, `xvfb=2:21.1.12-1ubuntu1`) (default: required)"
+                },
+                "save_branch": {
+                  "description": "on GitHub, the only branch that saves the `.deb` cache, which other branches restore; on CircleCI, the branch whose cache other branches fall back to. `\"*\"`: every branch saves (GitHub only) (default: the repository's default branch: on CircleCI, `default_branch`)"
+                }
+              },
+              "additionalProperties": false
+            },
             "go": {
               "description": "Installs Go, downloads the modules and caches the module and build caches.",
               "type": [

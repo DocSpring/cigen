@@ -1312,6 +1312,17 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `path` (fixtures) are read leniently. A referenced file git doesn't track, or a form cigen can't read, makes the job
     run every time with a warning (`FloatingPin::unhashable`). A linked package's source is left to `inputs`; remote
     specs, `git+file:` included, are pinned by the lockfile.
+  - `apt` (#1085, unreleased, on main): installs `packages:` with `apt-get update` and `apt-get install -y`, on Linux
+    only (GitHub `if: runner.os == 'Linux'`, CircleCI a `uname` test), through `env ${SUDO:+"$SUDO"}`. Each entry is a
+    Debian package name with an optional `=<version>`, checked at load (`apt/package.rs`), so no shell text reaches the
+    step; the list is sorted, and one name with two versions is an error. The sorted list, `deb_cache` and
+    `save_branch` are its resolved parameters, so a changed list or pin reruns the job. A package the mirror moves on
+    doesn't: the planner can't see the mirror's versions (#1126, documented as a limit). With `deb_cache` (the
+    default), apt keeps its downloads in `~/.cache/cigen-apt-debs`, keyed by the architecture, the OS release and a
+    digest of the list, through the `.deb` cache code it shares with `playwright` (`modules/debs.rs`): each module has
+    its own folder, apt setting and keys, so a job can list both (`tests/module_apt.rs` runs the two in both orders).
+    CircleCI's key files are under `/tmp/cigen/apt`, out of the checkout. `tests/module_apt.rs` and
+    `tests/module_apt_circleci.rs` run it in mockci.
   - `playwright`: reads the installed Playwright's version, caches `~/.cache/ms-playwright` under it and the OS release
     (macOS's major and minor version on macOS, where the version step links `~/Library/Caches/ms-playwright` to the
     cached directory unless one is there already), and installs the browsers. On Linux it installs their system packages

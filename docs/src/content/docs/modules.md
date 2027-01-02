@@ -301,6 +301,47 @@ tracked file of that member is hashed in its place. On GitHub a loose version
 job (see [floating toolchains](/docs/skipping/#floating-toolchains)). Its full reference is
 [`src/modules/node/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/node/README.md).
 
+## The `apt` module
+
+Installs Linux system packages with `apt-get` (unreleased, on main). The `.deb` files it downloads are cached, so a job
+whose packages are cached doesn't wait on a slow mirror. Off Linux it installs nothing, so a matrix that also runs on
+macOS or Windows needs no `if:` around it:
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      desktop:
+        image: ${{ matrix.os }}
+        github:
+          strategy:
+            matrix:
+              os: [ubuntu-24.04, macos-15, windows-2025]
+        modules:
+          - apt: { packages: [libwebkit2gtk-4.1-dev, librsvg2-dev, xvfb] }
+        inputs: ['src/**']
+        steps:
+          - run: make build
+```
+
+| Parameter     | Default                                                        | Meaning                                                                                                                                                                                        |
+| ------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages`    | required                                                       | the packages to install: Debian package names, each with an optional `=<version>` (`libwebkit2gtk-4.1-dev`, `xvfb=2:21.1.12-1ubuntu1`)                                                         |
+| `deb_cache`   | `true`                                                         | keep the packages' `.deb` files in the cache                                                                                                                                                   |
+| `save_branch` | the repository's default branch: on CircleCI, `default_branch` | on GitHub, the only branch that saves the `.deb` cache, which other branches restore; on CircleCI, the branch whose cache other branches fall back to. `"*"`: every branch saves (GitHub only) |
+
+A package that isn't a Debian package name, with an optional version, is an error, so shell text in the list never
+reaches the install step. The package list, with any pinned versions, goes into the job's hash, so a changed list or
+pin reruns the job. A package the mirror moves to a new version doesn't: cigen can't see the mirror's versions when it
+plans, the same limit a hand-written `apt-get install` step has. Pin `name=version` when a job's result depends on the
+exact version ([#1126](https://github.com/DocSpring/cigen/issues/1126) would resolve versions in the planner). The
+`.deb` cache is keyed by the architecture, the OS release and the package list, and kept apart from the `playwright`
+module's, so a job can list both. Its full reference is
+[`src/modules/apt/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/apt/README.md).
+
 ## The `playwright` module
 
 Installs Playwright's browsers and, on Linux, the system packages they need. It comes after `node` in the job's
