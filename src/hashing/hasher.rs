@@ -282,7 +282,9 @@ impl<'a, 'f> JobHasher<'a, 'f> {
         if job.runner_platform.is_some() || self.pipeline.runs_on(key).is_some() {
             also_hashed.push(super::runs_on::mix(&mut hasher, self.pipeline.runs_on(key)));
         }
-        if !job.pipeline_contexts.is_empty() {
+        // Only an untrusted context with `when:` is hashed (#1131): a job whose contexts with
+        // `when:` are all trusted hashes alike in every pipeline, and its hash step reads no list.
+        if crate::config::pipeline_contexts::hashes_choice(job) {
             also_hashed.push(super::pipeline_contexts::mix(
                 &mut hasher,
                 job_id,

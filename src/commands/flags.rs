@@ -94,7 +94,7 @@ pub fn flags_command(args: FlagsArgs) -> Result<()> {
     let unchanged = cigen::commit_flags::baseline::decide(&config, baselines.as_ref());
     // The jobs whose contexts depend on the pipeline, and those that need them (#1119), run only
     // from a plan: `ungated.yml` leaves them out. They're never off.
-    let by_contexts = cigen::commit_flags::contexts::readers(&config)?;
+    let by_contexts = cigen::commit_flags::contexts::plan_only(&config)?;
     let limited = |mut decision: Decision| {
         decision.gated.extend(by_contexts.iter().cloned());
         decision.gated.extend(limits.limited.iter().cloned());

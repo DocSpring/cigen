@@ -137,7 +137,8 @@ fn a_pass_with_a_context_doesnt_skip_the_job_without_it() {
     assert!(!feature_again.ran("lint"), "{feature_again}");
 }
 
-/// A trusted context is left out of the hash: the branch reuses `main`'s pass.
+/// A trusted context is left out of the hash: the branch reuses `main`'s pass. A job whose
+/// contexts with `when:` are all trusted reads no choice, so the plan writes it no list (#1131).
 #[test]
 fn a_trusted_context_shares_passes_across_pipelines() {
     let repo = fixture(TRUSTED_ON_MAIN);
@@ -146,7 +147,7 @@ fn a_trusted_context_shares_passes_across_pipelines() {
 
     let main = green(&mut sim, &push("main", &sha));
     assert!(
-        log(&main, "lint").contains("signing=key chosen={\"lint\":[]}"),
+        log(&main, "lint").contains("signing=key chosen=unset"),
         "{main}"
     );
     let feature = green(&mut sim, &push("feature", &sha));

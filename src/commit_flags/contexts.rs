@@ -17,9 +17,9 @@ use std::path::Path;
 pub struct Chosen {
     /// Each job with contexts that depend on the pipeline, by the name it's generated as.
     pub jobs: BTreeMap<String, ChosenJob>,
-    /// The jobs whose hash takes some of those jobs' choices (the jobs themselves, and every job
-    /// that needs one at any depth), by generated name: the plan writes `CIGEN_PIPELINE_CONTEXTS`
-    /// into each one's environment.
+    /// The jobs whose hash takes some of those jobs' choices ([`hash_readers`]), by generated
+    /// name: the plan writes `CIGEN_PIPELINE_CONTEXTS` into each one's environment. Never an
+    /// approval, which has no `jobs:` entry to hold it and no hash step to read it (#1131).
     pub readers: BTreeSet<String>,
 }
 
@@ -112,30 +112,51 @@ pub fn choose(config: &CigenConfig, pipeline: &Pipeline) -> Result<Chosen> {
             },
         );
     }
-    chosen.readers = readers(config)?;
+    chosen.readers = hash_readers(config)?;
     Ok(chosen)
 }
 
-/// The jobs with contexts that depend on the pipeline, and every job that needs one of them at
-/// any depth (the needs the hasher follows), by generated name.
-pub fn readers(config: &CigenConfig) -> Result<BTreeSet<String>> {
-    let mut readers: BTreeSet<String> = (config.jobs.iter())
+/// The jobs that run only from a plan (`ungated.yml` leaves them out): each job with contexts
+/// that depend on the pipeline, whose entry the plan edits, trusted or not, and every job that
+/// needs one at any depth, approvals included, by generated name.
+pub fn plan_only(config: &CigenConfig) -> Result<BTreeSet<String>> {
+    let start = (config.jobs.iter())
         .filter(|(_, job)| !job.pipeline_contexts.is_empty())
         .map(|(name, _)| name.clone())
         .collect();
-    if readers.is_empty() {
-        return Ok(readers);
+    with_dependents(config, start)
+}
+
+/// The jobs whose hash takes a choice: each job with an untrusted context with `when:`
+/// (`hashes_choice`), and every job that needs one at any depth, by generated name. The needs
+/// are followed through an approval, since a job behind one hashes what the approval waits for,
+/// but an approval itself is left out: it has no hash step, and no `jobs:` entry for the plan to
+/// write into (#1131).
+pub fn hash_readers(config: &CigenConfig) -> Result<BTreeSet<String>> {
+    let start = (config.jobs.iter())
+        .filter(|(_, job)| crate::config::pipeline_contexts::hashes_choice(job))
+        .map(|(name, _)| name.clone())
+        .collect();
+    let mut readers = with_dependents(config, start)?;
+    readers.retain(|name| !(config.jobs.get(name)).is_some_and(crate::skip_flow::is_approval));
+    Ok(readers)
+}
+
+/// `start` and every job that needs one of them at any depth (the needs the hasher follows).
+fn with_dependents(config: &CigenConfig, mut jobs: BTreeSet<String>) -> Result<BTreeSet<String>> {
+    if jobs.is_empty() {
+        return Ok(jobs);
     }
     let needs = crate::orchestrator::hashed_needs(config)?;
     loop {
         let more: Vec<String> = (needs.iter())
-            .filter(|(job, _)| !readers.contains(*job))
-            .filter(|(_, needs)| needs.iter().any(|need| readers.contains(need)))
+            .filter(|(job, _)| !jobs.contains(*job))
+            .filter(|(_, needs)| needs.iter().any(|need| jobs.contains(need)))
             .map(|(job, _)| job.clone())
             .collect();
         if more.is_empty() {
-            return Ok(readers);
+            return Ok(jobs);
         }
-        readers.extend(more);
+        jobs.extend(more);
     }
 }

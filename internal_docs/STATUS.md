@@ -2079,7 +2079,11 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `gated`. The setup job's "Choose contexts" step (`cigen plan --write-contexts`) writes one file
     (`commit_flags::contexts`), which its hashing and its plan (`--contexts`) read. The plan removes the contexts this
     pipeline doesn't attach from the entry and writes the attached, untrusted ones into the `environment` of every job
-    whose hash takes them (`CIGEN_PIPELINE_CONTEXTS`, `plan_circleci::contexts`). The job's hash step reads it
+    whose hash takes them (`CIGEN_PIPELINE_CONTEXTS`, `plan_circleci::contexts`): those with an untrusted context with
+    `when:` (`pipeline_contexts::hashes_choice`) and every job that needs one, followed through an approval but never
+    an approval itself, which has no `jobs:` entry (`commit_flags::contexts::hash_readers`, #1131, unreleased, on
+    main). A job whose contexts with `when:` are all trusted reads no list and stays gated (`plan_only`); an approval
+    with a context with `when:` is refused. The job's hash step reads it
     (`--pipeline-contexts-env`) and fails without it, and the hasher mixes the list in (`hashing::pipeline_contexts`).
     A definition run by entries that disagree on reading it is refused; cigen shares a definition only for one name
     in two workflows with the same settings, and the plan refuses a `matrix` entry.
