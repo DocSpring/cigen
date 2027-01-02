@@ -1,6 +1,6 @@
 ---
 title: Tauri
-description: Tauri's 14 CI workflows ported to one cigen config of 547 lines in place of 967. The modules replace 76 setup steps written out by hand, and two of Tauri's path filters miss Rust code their jobs build. On pushes to dev, cigen would have run 443 to 550 fewer of 3,400 job runs over 100 commits.
+description: Tauri's 14 CI workflows ported to one cigen config of 531 lines in place of 967. The modules replace 83 setup steps written out by hand, and two of Tauri's path filters miss Rust code their jobs build. On pushes to dev, cigen would have run 468 to 550 fewer of 3,400 job runs over 100 commits.
 project: tauri-apps/tauri
 repository: https://github.com/tauri-apps/tauri
 commit: 3da58562fd5bf671610d2d71d169665b44710498
@@ -14,20 +14,22 @@ example app and its end-to-end tests. Its CI tests the core crates on five targe
 app on Linux, Windows, macOS, Android and iOS. Format, lint, audit and supply-chain checks run beside them.
 
 We ported 14 of Tauri's workflows to one cigen config, without changing Tauri, and replayed 100 commits of its history
-with cigen 0.13.39. What we found:
+with cigen 0.13.41. What we found:
 
 - **One file in place of 14.** The 14 workflows are 1,336 lines, 967 of them neither blank nor a comment. The port is
-  586 lines, 547 of them code, and that includes the scheduled audit, supply-chain and Xcode runs.
+  569 lines, 531 of them code, and that includes the scheduled audit, supply-chain and Xcode runs.
 - **No setup steps written out by hand.** Tauri's workflows check out the repository 21 times. They install a Rust
-  toolchain 13 times, cache Rust builds 10 times, and set up Node, corepack and pnpm 32 times. In the port, the `rust`
-  and `node` modules bring those steps, and each job lists them as `- modules: all`.
+  toolchain 13 times, cache Rust builds 10 times, and set up Node, corepack and pnpm 32 times. Six jobs install
+  WebKitGTK and other Linux packages with `apt-get`, and one installs Deno. In the port, the `rust`, `node`, `apt` and
+  `deno` modules bring those steps, and each job lists them as `- modules: all`. The `apt` module also caches the
+  packages' `.deb` files, which Tauri's jobs download again on every run.
 - **Matrices as lists.** Tauri's `test-core` builds its matrix from `platform` and `features` axes, then shapes each
   command with `&&` and `||` expressions. The port lists the ten entries it runs, each with the values its commands
   need.
 - **Inputs the filters miss.** On pull requests Tauri's path filters choose what runs. Two of them miss Rust code their
   job builds, and across the 100 commits they skipped a job 85 times when a file it reads had changed.
 - **Fewer runs on `dev`.** Pushes to `dev` run most of Tauri's tests with no filter. Over the same commits, cigen would
-  have run 2,666 of those 3,400 job runs, where Tauri ran 3,109.
+  have run 2,641 of those 3,400 job runs, where Tauri ran 3,109.
 
 ## How Tauri decides what runs
 
@@ -60,7 +62,8 @@ them and runs on most commits, where its filter runs it on 23.
 The port is one file. Four templates hold the inputs the jobs share: `core` (the crates `tauri` builds on, by Cargo's
 path dependencies), `cli` (the CLI and its crates), `js` (the workspace's manifests and lockfile) and `e2e` (the API
 package, the example app and the plugin crate). The `rust` module installs each job's toolchain and targets and
-caches `target/`. The `node` module installs Node, enables corepack and runs `pnpm install`.
+caches `target/`. The `node` module installs Node, enables corepack and runs `pnpm install`. The `apt` module installs
+each job's Linux packages, and the `deno` module installs Deno on the Xcode script's jobs.
 
 Two settings match Tauri's own CI. `default_branch: dev` makes pull requests reuse the passes recorded on `dev`, Tauri's
 default branch. The jobs Tauri runs only on pull requests set `triggers: { pull_requests: true, manual: true }`.
@@ -139,15 +142,6 @@ commands:
     steps:
       - name: Provide audit suggestions
         run: cargo vet suggest
-  # The WebKitGTK headers and friends, on Linux only.
-  linux-deps:
-    parameters:
-      packages: { type: string }
-    steps:
-      - name: install Linux dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y << parameters.packages >>
   ndk:
     steps:
       - name: use the preinstalled NDK
@@ -271,10 +265,8 @@ workflows:
           CROSS_REV: 51f46f296253d8122c927c5bb933e3c4f27cc317
         modules:
           - rust: { toolchain: '1.92', targets: ['${{ matrix.target }}'] }
+          - apt: { packages: [webkit2gtk-4.1, libayatana-appindicator3-dev] }
         steps:
-          - linux-deps:
-              { packages: webkit2gtk-4.1 libayatana-appindicator3-dev }
-            if: matrix.target == 'x86_64-unknown-linux-gnu'
           - modules: all
           # `cross` is built from a pinned git revision, cached on its own.
           - name: restore cross
@@ -344,12 +336,12 @@ workflows:
             }
         modules:
           - rust: { components: [clippy], targets: ['${{ matrix.target }}'] }
-        steps:
-          - linux-deps:
+          - apt:
               {
-                packages: libgtk-3-dev webkit2gtk-4.1 libayatana-appindicator3-dev,
+                packages:
+                  [libgtk-3-dev, webkit2gtk-4.1, libayatana-appindicator3-dev],
               }
-            if: matrix.target == 'x86_64-unknown-linux-gnu'
+        steps:
           - modules: all
           - name: Install cross
             if: matrix.cargo == 'cross'
@@ -371,12 +363,17 @@ workflows:
           - { target: x86_64-apple-darwin, os: macos-latest, args: '' }
         modules:
           - rust: { toolchain: '1.92', targets: ['${{ matrix.target }}'] }
-        steps:
-          - linux-deps:
+          - apt:
               {
-                packages: libgtk-3-dev webkit2gtk-4.1 libayatana-appindicator3-dev librsvg2-dev,
+                packages:
+                  [
+                    libgtk-3-dev,
+                    webkit2gtk-4.1,
+                    libayatana-appindicator3-dev,
+                    librsvg2-dev,
+                  ],
               }
-            if: matrix.os == 'ubuntu-latest'
+        steps:
           - modules: all
           - name: test CLI
             run: cargo test --manifest-path ./crates/tauri-cli/Cargo.toml ${{ matrix.args }}
@@ -390,12 +387,12 @@ workflows:
         modules:
           - rust: { toolchain: '1.92' }
           - node: { version: lts/* }
-        steps:
-          - linux-deps:
+          - apt:
               {
-                packages: webkit2gtk-4.1 libayatana-appindicator3-dev librsvg2-dev,
+                packages:
+                  [webkit2gtk-4.1, libayatana-appindicator3-dev, librsvg2-dev],
               }
-            if: matrix.os == 'ubuntu-latest'
+        steps:
           - modules: all
           - name: test
             timeout-minutes: 30
@@ -466,10 +463,20 @@ workflows:
         modules:
           - rust: { toolchain: '1.92' }
           - node: { version: lts/* }
+          - apt:
+              {
+                packages:
+                  [
+                    libwebkit2gtk-4.1-dev,
+                    webkitgtk-webdriver,
+                    libgtk-3-dev,
+                    libayatana-appindicator3-dev,
+                    librsvg2-dev,
+                    xvfb,
+                    fluxbox,
+                  ],
+              }
         steps:
-          - linux-deps:
-              packages: libwebkit2gtk-4.1-dev webkitgtk-webdriver libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev xvfb fluxbox
-            if: matrix.os == 'ubuntu-latest'
           - name: drop the desktop portal
             if: matrix.os == 'ubuntu-latest'
             run: sudo rm -f /usr/share/dbus-1/services/org.freedesktop.portal.Desktop.service
@@ -651,10 +658,9 @@ workflows:
         modules:
           - rust: { toolchain: '1.92' }
           - node: { version: lts/*, install: false }
+          - deno: { version: v2.x }
         steps:
           - modules: all
-          - uses: denoland/setup-deno@v2
-            with: { deno-version: v2.x }
           - name: build the CLI
             trust_inputs: tauri's pnpm scripts can reach packages/cli/tauri.js, tauri's own CLI, which writes nothing to $GITHUB_ENV or $GITHUB_PATH
             run: |
@@ -747,8 +753,8 @@ workflows:
           - /crates/tauri-cli/config.schema.json
         modules:
           - rust: {}
+          - apt: { packages: [libgtk-3-dev] }
         steps:
-          - linux-deps: { packages: libgtk-3-dev }
           - modules: all
           - name: generate schemas
             run: cargo build --manifest-path ./crates/tauri-schema-generator/Cargo.toml
@@ -798,10 +804,9 @@ workflows:
         modules:
           - rust: { toolchain: '1.92' }
           - node: { version: lts/*, install: false }
+          - deno: { version: v2.x }
         steps:
           - modules: all
-          - uses: denoland/setup-deno@v2
-            with: { deno-version: v2.x }
           - name: build the CLI
             run: |
               pnpm i --frozen-lockfile --filter @tauri-apps/cli
@@ -881,7 +886,7 @@ the table gives the mean per entry.
 | `test-api-e2e`         |       3 |                  100 |                  23 |   100 |                95 |
 | `test-api-e2e-android` |       1 |                  100 |                  25 |   100 |                95 |
 | `test-api-e2e-ios`     |       1 |                  100 |                  25 |   100 |               100 |
-| `xcode-script`         |       1 |                    6 |                   6 |   100 |                75 |
+| `xcode-script`         |       1 |                    6 |                   6 |    75 |                75 |
 | `audit-rust`           |       1 |                   39 |                  39 |    41 |                41 |
 | `audit-js`             |       1 |                   39 |                  39 |    45 |                45 |
 | `test-android`         |       3 |                      |                   6 |   100 |                95 |
@@ -894,14 +899,14 @@ the table gives the mean per entry.
 | `prettier`             |       1 |                      |                 100 |   100 |               100 |
 
 The two cigen columns differ in how they treat actions named by tag. Tauri's jobs name `actions/setup-java@v5`,
-`reactivecircus/android-emulator-runner@v2`, `taiki-e/install-action@v2` and `denoland/setup-deno@v2`, and the port
-names them the same way. In CI, cigen hashes the commit a tag points to when the job runs. A replay can't know where a
+`reactivecircus/android-emulator-runner@v2` and `taiki-e/install-action@v2`, and the port names them the same way.
+The `deno` module pins `denoland/setup-deno` to a commit, so the Xcode script's jobs name no tag. In CI, cigen hashes the commit a tag points to when the job runs. A replay can't know where a
 tag pointed at a past commit, so by default it runs every job that names one. The second column treats the tags as
 fixed, which is closer to what CI would do. `cargo-vet` isn't in the table: it ran on 41 commits in the port, and on 25
 in Tauri's.
 
 On pushes to `dev`, the jobs in the first eleven rows and `cargo-vet` are 3,400 job runs. Tauri ran 3,109 of them. cigen would have run
-2,666, or 2,559 with the tags fixed. The Rust tests skip when a commit changes no crate they build. Each of `test-core`'s native entries
+2,641, or 2,559 with the tags fixed. The Rust tests skip when a commit changes no crate they build. Each of `test-core`'s native entries
 skipped 28 of the 100, and `test-bundler` skipped 42. `clippy` checks every crate, so it ran on 95.
 
 On pull requests, cigen runs most jobs more often than Tauri's filters, for two reasons:
@@ -921,10 +926,12 @@ and `taplo` one that changes no TOML file.
   run passed, on the first-parent history of `dev`. Each commit counts as a push of its own. The pull request columns
   apply each workflow's `paths:` filter to the files each commit changed. Pull requests with several pushes aren't
   modelled on either side.
-- **The replay used cigen 0.13.39, which has three fixes this port found:** a `link:` to another package's build
-  folder (#1089), a default branch other than `main` (#1087) and `--manifest-path` (#1088). Before them, the 11 jobs
-  with the `node` module ran on every commit, and over all 44 entries (pushes and pull request jobs alike) cigen skipped
-  16.5% of job runs. With them it skips 23.2%.
+- **The replay used cigen 0.13.41.** It has three fixes this port found: a `link:` to another package's build folder
+  (#1089), a default branch other than `main` (#1087) and `--manifest-path` (#1088). Before them, the 11 jobs with the
+  `node` module ran on every commit, and over all 44 entries (pushes and pull request jobs alike) cigen skipped 16.5% of
+  job runs. With them it skips 23.2%. The `apt` (0.13.40) and `deno` (0.13.41) modules raise that to 23.8%. The `apt` module
+  changed no decision, since no commit changed a job's packages. The `deno` module names `denoland/setup-deno` by
+  commit, so `xcode-script` ran on 75 commits in place of 100.
 - **There are no minutes.** We didn't measure Tauri's job times, so the figures are job runs. The end-to-end and
   Android jobs take longest, and they're the ones the port runs most.
 - **The port ran in a fork on GitHub Actions with cigen 0.13.36.** GitHub accepted the generated workflow and its 46
@@ -942,6 +949,10 @@ and `taplo` one that changes no TOML file.
   `github: { runner_labels }` (#1107). The planner now decides all 13 macOS jobs, so a skip takes no runner. The
   mapping holds while GitHub's `macos-latest` runs on Arm64.
 - **The config differs from Tauri's workflows** in a few places:
+  - `test-core` and `clippy` install their Linux packages on the Android entries too. Tauri installs them only for the
+    x86_64 Linux entry. The `apt` module runs on every Linux runner and takes no matrix condition. The Android entries
+    build with `cross` in a container of its own, so the packages change nothing there, and the module's `.deb` cache
+    makes them quick.
   - `bench.yml` isn't ported. It pushes results to another repository on every push to `dev`.
   - The release, publish, covector and Docker workflows aren't ported, and neither are the license header and change
     file checks.
