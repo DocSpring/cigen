@@ -61,7 +61,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         },
         Parameter {
             name: "save_branch",
-            default: "the repository's default branch on GitHub, `main` on CircleCI",
+            default: "the repository's default branch: on CircleCI, `default_branch`",
             meaning: "on GitHub, the only branch that saves the caches, which other branches restore; on CircleCI, the only branch whose saves other branches restore. `\"*\"`: every branch saves (GitHub only)",
         },
     ],
@@ -179,7 +179,11 @@ fn load_java(params: &Mapping, context: &Context) -> Result<Java> {
         parents: project.parents,
         settings,
         wrapper,
-        save_branch: SaveBranch::parse(params.save_branch.as_deref(), None)?,
+        save_branch: SaveBranch::parse(
+            params.save_branch.as_deref(),
+            None,
+            context.default_branch,
+        )?,
         hashed: context.hashed,
     })
 }

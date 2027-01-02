@@ -7,7 +7,6 @@
 //! expression, so nothing in it is evaluated.
 
 use anyhow::{Context, Result};
-use cigen::commit_flags::pipeline::Pipeline;
 use cigen::commit_flags::{Decision, decide, head_subject, lists};
 use clap::Args;
 use std::collections::BTreeSet;
@@ -31,23 +30,8 @@ pub struct FlagsArgs {
     #[arg(long = "parameter", value_name = "FLAG")]
     pub parameters: Vec<String>,
 
-    /// The branch the pipeline builds, for jobs with `triggers:`. Without it (or `--tag`), the
-    /// pipeline isn't known, and every such job is left out
-    #[arg(long = "branch", value_name = "BRANCH")]
-    pub branch: Option<String>,
-
-    /// The tag the pipeline builds (empty for none)
-    #[arg(long = "tag", value_name = "TAG")]
-    pub tag: Option<String>,
-
-    /// The pipeline is scheduled: the schedule's name, or empty when the project's integration
-    /// doesn't give it
-    #[arg(long = "schedule", value_name = "NAME")]
-    pub schedule: Option<String>,
-
-    /// A workflow this pipeline was started by hand for (`run_<workflow>` set; repeatable)
-    #[arg(long = "manual", value_name = "WORKFLOW")]
-    pub manual: Vec<String>,
+    #[command(flatten)]
+    pub pipeline: super::pipeline_kind::PipelineKindArgs,
 
     /// What `cigen baseline` and the setup job's cache lookups found, for `changed_from_main:`
     /// jobs. Without it, every such job runs
@@ -99,12 +83,7 @@ pub fn flags_command(args: FlagsArgs) -> Result<()> {
         }
     }
     // The jobs this kind of pipeline leaves out (#827) are left out whatever the flags say.
-    let pipeline = (args.branch.is_some() || args.tag.is_some()).then(|| Pipeline {
-        branch: args.branch.clone().unwrap_or_default(),
-        tag: args.tag.clone().unwrap_or_default(),
-        schedule: args.schedule.clone(),
-        manual: args.manual.iter().cloned().collect(),
-    });
+    let pipeline = args.pipeline.pipeline();
     let limits = cigen::commit_flags::pipeline::decide(&config, pipeline.as_ref());
     // And the jobs `changed_from_main:` leaves out (#836).
     let baselines = args
@@ -113,7 +92,11 @@ pub fn flags_command(args: FlagsArgs) -> Result<()> {
         .map(super::baseline::found)
         .transpose()?;
     let unchanged = cigen::commit_flags::baseline::decide(&config, baselines.as_ref());
+    // The jobs whose contexts depend on the pipeline, and those that need them (#1119), run only
+    // from a plan: `ungated.yml` leaves them out. They're never off.
+    let by_contexts = cigen::commit_flags::contexts::plan_only(&config)?;
     let limited = |mut decision: Decision| {
+        decision.gated.extend(by_contexts.iter().cloned());
         decision.gated.extend(limits.limited.iter().cloned());
         decision.off.extend(limits.off.iter().cloned());
         decision.gated.extend(unchanged.marked.iter().cloned());

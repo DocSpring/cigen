@@ -202,6 +202,17 @@ impl Simulator {
                             format!("mockci-continuation-{run_id}"),
                         );
                     }
+                    // A context's variables, then the job's `environment`, which CircleCI lets
+                    // override them.
+                    for name in &entry.contexts {
+                        let Some(vars) = self.circleci_contexts.get(name) else {
+                            bail!(
+                                "job `{}` asks for context `{name}`, which mockci doesn't have: add it with `Simulator::circleci_context`",
+                                entry.name
+                            );
+                        };
+                        env.extend(vars.iter().map(|(k, v)| (k.clone(), v.clone())));
+                    }
                     let template_env = env.clone();
                     for (key, value) in &job.environment {
                         env.insert(key.clone(), params::substitute_env(value, values)?);
@@ -352,6 +363,7 @@ mod tests {
             branches_ignore: Vec::new(),
             tags: None,
             approval: false,
+            contexts: Vec::new(),
         }
     }
 

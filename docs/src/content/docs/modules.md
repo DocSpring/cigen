@@ -64,8 +64,8 @@ ref is `refs/pull/<n>/merge` and a merge queue's `refs/heads/gh-readonly-queue/<
 default branch's ref but can build a pull request's code. Set `save_branch` if your pull requests merge into another
 branch; `save_branch: "*"` (quoted, since `*` alone is YAML syntax) lets every branch save, pull requests and merge
 groups included, except in `kache`, whose store must come from one branch. CircleCI has no value for the default branch,
-so there an unset `save_branch` is `main`: in a repository whose default branch is another, set
-it, or the `ruby`, `playwright` and `kache` modules never restore another branch's cache. The `node` and `rust` modules
+so there an unset `save_branch` is the config's [`default_branch`](/docs/configuration/#the-default-branch), `main`
+unless set. The `node` and `rust` modules
 don't use it on CircleCI, where every branch saves under a key the lockfile names, and refuse `"*"` there.
 
 ### Where module steps go
@@ -301,6 +301,47 @@ tracked file of that member is hashed in its place. On GitHub a loose version
 job (see [floating toolchains](/docs/skipping/#floating-toolchains)). Its full reference is
 [`src/modules/node/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/node/README.md).
 
+## The `apt` module
+
+Installs Linux system packages with `apt-get`. The `.deb` files it downloads are cached, so a job
+whose packages are cached doesn't wait on a slow mirror. Off Linux it installs nothing, so a matrix that also runs on
+macOS or Windows needs no `if:` around it:
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      desktop:
+        image: ${{ matrix.os }}
+        github:
+          strategy:
+            matrix:
+              os: [ubuntu-24.04, macos-15, windows-2025]
+        modules:
+          - apt: { packages: [libwebkit2gtk-4.1-dev, librsvg2-dev, xvfb] }
+        inputs: ['src/**']
+        steps:
+          - run: make build
+```
+
+| Parameter     | Default                                                        | Meaning                                                                                                                                                                                        |
+| ------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages`    | required                                                       | the packages to install: Debian package names, each with an optional `=<version>` (`libwebkit2gtk-4.1-dev`, `xvfb=2:21.1.12-1ubuntu1`)                                                         |
+| `deb_cache`   | `true`                                                         | keep the packages' `.deb` files in the cache                                                                                                                                                   |
+| `save_branch` | the repository's default branch: on CircleCI, `default_branch` | on GitHub, the only branch that saves the `.deb` cache, which other branches restore; on CircleCI, the branch whose cache other branches fall back to. `"*"`: every branch saves (GitHub only) |
+
+A package that isn't a Debian package name, with an optional version, is an error, so shell text in the list never
+reaches the install step. The package list, with any pinned versions, goes into the job's hash, so a changed list or
+pin reruns the job. A package the mirror moves to a new version doesn't: cigen can't see the mirror's versions when it
+plans, the same limit a hand-written `apt-get install` step has. Pin `name=version` when a job's result depends on the
+exact version ([#1126](https://github.com/DocSpring/cigen/issues/1126) would resolve versions in the planner). The
+`.deb` cache is keyed by the architecture, the OS release and the package list, and kept apart from the `playwright`
+module's, so a job can list both. Its full reference is
+[`src/modules/apt/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/apt/README.md).
+
 ## The `playwright` module
 
 Installs Playwright's browsers and, on Linux, the system packages they need. It comes after `node` in the job's
@@ -335,13 +376,13 @@ workflows:
           - run: cd e2e && npx --no -- playwright test
 ```
 
-| Parameter     | Default                                                       | Meaning                                                                                                                                                                                                      |
-| ------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `browsers`    | `[chromium]`                                                  | the browsers to install: `chromium`, `chromium-headless-shell`, `firefox`, `webkit`, `chrome` or `msedge`                                                                                                    |
-| `system_deps` | `true`                                                        | install the system packages the browsers need (`--with-deps`)                                                                                                                                                |
-| `deb_cache`   | `true`                                                        | keep those packages' `.deb` files in the cache (with `system_deps`)                                                                                                                                          |
-| `save_branch` | the repository's default branch on GitHub, `main` on CircleCI | on GitHub, the only branch that saves the browser and `.deb` caches, which other branches restore; on CircleCI, the branch whose caches other branches fall back to. `"*"`: every branch saves (GitHub only) |
-| `path`        | `.`                                                           | the directory whose `package.json` depends on Playwright                                                                                                                                                     |
+| Parameter     | Default                                                        | Meaning                                                                                                                                                                                                      |
+| ------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `browsers`    | `[chromium]`                                                   | the browsers to install: `chromium`, `chromium-headless-shell`, `firefox`, `webkit`, `chrome` or `msedge`                                                                                                    |
+| `system_deps` | `true`                                                         | install the system packages the browsers need (`--with-deps`)                                                                                                                                                |
+| `deb_cache`   | `true`                                                         | keep those packages' `.deb` files in the cache (with `system_deps`)                                                                                                                                          |
+| `save_branch` | the repository's default branch: on CircleCI, `default_branch` | on GitHub, the only branch that saves the browser and `.deb` caches, which other branches restore; on CircleCI, the branch whose caches other branches fall back to. `"*"`: every branch saves (GitHub only) |
+| `path`        | `.`                                                            | the directory whose `package.json` depends on Playwright                                                                                                                                                     |
 
 It reads the installed Playwright's version and caches `~/.cache/ms-playwright` under it and the OS release, saved on
 GitHub only from `save_branch`. On macOS, where Playwright keeps its browsers in
@@ -464,13 +505,13 @@ workflows:
           - run: cargo test
 ```
 
-| Parameter           | Default                                                       | Meaning                                                                                                                                                                                                                                                                                                                                                          |
-| ------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `version`           | the release the module pins (`2.5.0`)                         | a kache release, such as `2.5.0`                                                                                                                                                                                                                                                                                                                                 |
-| `save_branch`       | the repository's default branch on GitHub, `main` on CircleCI | the only branch that saves the kache store; other branches read it                                                                                                                                                                                                                                                                                               |
-| `remote`            | none                                                          | An S3-compatible bucket: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`), and on GitHub `access_key_secret` and `secret_key_secret`, and `write_access_key_secret` and `write_secret_key_secret` for write keys named differently; on GitHub each value may be `${{ vars.NAME }}` or `${{ secrets.NAME }}` |
-| `write_environment` | `kache-write`, with `remote`                                  | GitHub: the environment holding the bucket's write keys; `null` names none                                                                                                                                                                                                                                                                                       |
-| `manifest_key`      | none                                                          | GitHub, with `remote`: kache-action's `manifest-key`, which also turns on its sharded prefetch and upload                                                                                                                                                                                                                                                        |
+| Parameter           | Default                                                        | Meaning                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`           | the release the module pins (`2.5.0`)                          | a kache release, such as `2.5.0`                                                                                                                                                                                                                                                                                                                                 |
+| `save_branch`       | the repository's default branch: on CircleCI, `default_branch` | the only branch that saves the kache store; other branches read it                                                                                                                                                                                                                                                                                               |
+| `remote`            | none                                                           | An S3-compatible bucket: `bucket`, and optionally `region` (`us-east-1`), `endpoint` (`https://` only), `prefix` (`artifacts`), and on GitHub `access_key_secret` and `secret_key_secret`, and `write_access_key_secret` and `write_secret_key_secret` for write keys named differently; on GitHub each value may be `${{ vars.NAME }}` or `${{ secrets.NAME }}` |
+| `write_environment` | `kache-write`, with `remote`                                   | GitHub: the environment holding the bucket's write keys; `null` names none                                                                                                                                                                                                                                                                                       |
+| `manifest_key`      | none                                                           | GitHub, with `remote`: kache-action's `manifest-key`, which also turns on its sharded prefetch and upload                                                                                                                                                                                                                                                        |
 
 On GitHub Actions it uses `kunobi-ninja/kache-action`, pinned to a commit, with the store in the Actions cache. It saves
 only on a `push`, `workflow_dispatch` or `schedule` run of `save_branch`, or the `closed` run of a
@@ -577,7 +618,7 @@ workflows:
 | `with`        | `[]`                                                                                                  | optional Bundler groups to install too (`BUNDLE_WITH`), such as `[pam_authentication]`                                                                                                           |
 | `only`        | `[]`                                                                                                  | install only these Bundler groups (`BUNDLE_ONLY`), such as `[default, test]`; not with `with` or `without`                                                                                       |
 | `path`        | `.`                                                                                                   | the directory holding the `Gemfile`                                                                                                                                                              |
-| `save_branch` | the repository's default branch on GitHub, `main` on CircleCI                                         | on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `"*"`: every branch saves (GitHub only) |
+| `save_branch` | the repository's default branch: on CircleCI, `default_branch`                                        | on GitHub, the only branch that saves the gem cache, which other branches restore; on CircleCI, the only branch whose saved gems other branches restore. `"*"`: every branch saves (GitHub only) |
 
 Ruby's version comes from `.ruby-version` or a `ruby` line in `.tool-versions` beside the `Gemfile`, else in the nearest
 folder above it. A project may hold both files when they name the same Ruby, as rbenv reads one
@@ -699,6 +740,49 @@ own Python.
 Its full reference is
 [`src/modules/python/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/python/README.md).
 
+## The `deno` module
+
+Installs Deno at the version the project pins, with `denoland/setup-deno`, and caches `DENO_DIR` (unreleased, on main).
+It works on GitHub Actions, on Linux, macOS and Windows runners alike:
+
+```text title=".dvmrc"
+2.x
+```
+
+```json title="deno.json"
+{ "tasks": { "check": "deno check main.ts" } }
+```
+
+```yaml
+# cigen.yml
+provider: github
+
+workflows:
+  ci:
+    jobs:
+      check:
+        image: ubuntu-latest
+        modules: [deno]
+        inputs: ['src/**']
+        steps:
+          - run: deno task check
+```
+
+| Parameter | Default                                                                                                     | Meaning                                                                                                                                                           |
+| --------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version` | what `.dvmrc` in `path` or the nearest folder above it says, else the `deno` line of `.tool-versions` there | a Deno release (`2.1.4`) or a line (`2`, `2.x`, `2.1`, `2.1.x`), maybe with a leading `v`                                                                         |
+| `cache`   | `true`                                                                                                      | cache `DENO_DIR`, the modules and packages Deno downloads, keyed by `deno.lock` (else `deno.json` or `deno.jsonc`) in `path`; with none of them, there's no cache |
+| `path`    | `.`                                                                                                         | the directory holding `deno.json` or `deno.lock`                                                                                                                  |
+
+With no pin, generation fails: the module never picks a Deno for the project. `deno.json`'s `version` field is the
+package's own version, so the module doesn't read it. A line resolves to the newest stable release it takes in, from
+Deno's release list, the one setup-deno installs from, so a new Deno release the line takes in reruns the job. An exact
+pin resolves to itself. A channel (`canary`, `rc`, `lts`, `latest`), a commit and a range with operators (`^2.1`) are
+refused, since each moves without any file changing. If the list can't be fetched, or lists no stable release the line
+takes in, the job runs: an older release is never taken instead. The pin's file, `deno.lock`, `deno.json` and
+`deno.jsonc` are inputs of the job. On CircleCI, generation fails. Its full reference is
+[`src/modules/deno/README.md`](https://github.com/DocSpring/cigen/blob/main/src/modules/deno/README.md).
+
 ## The `go` module
 
 Installs Go at the version the project pins, downloads its modules (`go mod download`), and caches the module and build
@@ -808,7 +892,7 @@ workflows:
 | `cache`          | `true`                                                                                                             | cache Maven's local repository, the wrapper's Maven and, on GitHub, the JDK                                                      |
 | `exclude_groups` | `[]`                                                                                                               | more groupIds to leave out of the cached repository                                                                              |
 | `path`           | `.`                                                                                                                | the directory holding the root `pom.xml`                                                                                         |
-| `save_branch`    | the repository's default branch on GitHub, `main` on CircleCI                                                      | the only branch that saves the caches (on CircleCI, whose saves other branches restore). `"*"`: every branch saves (GitHub only) |
+| `save_branch`    | the repository's default branch: on CircleCI, `default_branch`                                                     | the only branch that saves the caches (on CircleCI, whose saves other branches restore). `"*"`: every branch saves (GitHub only) |
 
 On GitHub it uses `actions/setup-java`, pinned to a commit. A loose Temurin version (`21`) is hashed as the newest GA
 release it takes in, from the Adoptium API, and the job installs that release, so a new release reruns the job (see

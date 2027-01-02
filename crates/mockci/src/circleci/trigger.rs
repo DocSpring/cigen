@@ -48,6 +48,19 @@ impl Simulator {
         self
     }
 
+    /// A CircleCI context named `name`, with `vars`: a job whose workflow entry names it gets
+    /// them, under its own `environment`. An entry naming a context mockci doesn't have is an
+    /// error. Access rules (security groups, restricted projects) aren't modelled.
+    pub fn circleci_context(&mut self, name: &str, vars: &[(&str, &str)]) -> &mut Self {
+        self.circleci_contexts.insert(
+            name.to_string(),
+            (vars.iter())
+                .map(|(key, value)| (key.to_string(), value.to_string()))
+                .collect(),
+        );
+        self
+    }
+
     /// The name of the schedule that starts scheduled pipelines, which CircleCI pastes raw
     /// wherever a config says `<< pipeline.schedule.name >>` (`SCHEDULE_NAME` by default).
     pub fn circleci_schedule_name(&mut self, name: &str) -> &mut Self {

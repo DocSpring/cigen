@@ -1,7 +1,7 @@
 //! `save_branch`: the one branch whose runs save a module's cache on GitHub Actions. Every other
 //! ref restores what that branch saved and saves nothing. Unset, it's the repository's default
-//! branch on GitHub, read from the event (`github.event.repository.default_branch`), and `main`
-//! on CircleCI, which has no value for the default branch.
+//! branch on GitHub, read from the event (`github.event.repository.default_branch`), and the
+//! config's `default_branch` (`main` unless set) on CircleCI, which has no value for it (#1090).
 //!
 //! A repository's GitHub cache holds 10 GB, and a pull request's entries count towards it even
 //! though only that pull request can restore them. Saved from every ref, pull requests that each
@@ -17,9 +17,6 @@ use anyhow::{Result, bail};
 /// The value that lets every branch save.
 pub const EVERY: &str = "*";
 
-/// The branch an unset `save_branch` names on CircleCI.
-pub const CIRCLECI_DEFAULT: &str = "main";
-
 /// The ref of the repository's default branch, as `trusted_push` in the GitHub provider reads it.
 /// A `schedule` event's payload has no `repository`, so this is `refs/heads/` there.
 const DEFAULT_REF: &str = "format('refs/heads/{0}', github.event.repository.default_branch)";
@@ -27,8 +24,9 @@ const DEFAULT_REF: &str = "format('refs/heads/{0}', github.event.repository.defa
 /// The branches whose runs save a cache.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveBranch {
-    /// Unset: the repository's default branch on GitHub, `main` on CircleCI.
-    Default,
+    /// Unset: the repository's default branch, read from the event on GitHub, and on CircleCI
+    /// the config's `default_branch`, which this holds.
+    Default(String),
     /// Only this branch saves.
     Branch(String),
     /// Every branch saves (`"*"`).
@@ -36,11 +34,15 @@ pub enum SaveBranch {
 }
 
 impl SaveBranch {
-    /// `value` as `save_branch` (`None` when unset). `refuse_every` says why a module refuses
-    /// `"*"`, if it does.
-    pub fn parse(value: Option<&str>, refuse_every: Option<&str>) -> Result<Self> {
+    /// `value` as `save_branch` (`None` when unset, for the config's `default_branch`).
+    /// `refuse_every` says why a module refuses `"*"`, if it does.
+    pub fn parse(
+        value: Option<&str>,
+        refuse_every: Option<&str>,
+        default_branch: &str,
+    ) -> Result<Self> {
         let Some(value) = value else {
-            return Ok(Self::Default);
+            return Ok(Self::Default(default_branch.to_string()));
         };
         if value == EVERY {
             return match refuse_every {
@@ -52,10 +54,12 @@ impl SaveBranch {
         Ok(Self::Branch(value.to_string()))
     }
 
-    /// The value as written, for the job's hash: `null` when unset.
+    /// The value as written, for the job's hash: `null` when unset. The default branch an unset
+    /// value takes on CircleCI is in the generated cache steps, which the modules digest covers
+    /// too, so changing `default_branch` still reruns the job.
     pub fn resolved(&self) -> serde_json::Value {
         match self {
-            Self::Default => serde_json::Value::Null,
+            Self::Default(_) => serde_json::Value::Null,
             Self::Branch(branch) => serde_json::json!(branch),
             Self::Every => serde_json::json!(EVERY),
         }
@@ -64,7 +68,7 @@ impl SaveBranch {
     /// The branch CircleCI compares with, or `None` for `"*"`.
     pub fn circleci_branch(&self) -> Option<&str> {
         match self {
-            Self::Default => Some(CIRCLECI_DEFAULT),
+            Self::Default(branch) => Some(branch),
             Self::Branch(branch) => Some(branch),
             Self::Every => None,
         }
@@ -73,7 +77,7 @@ impl SaveBranch {
     /// The GitHub expression that's true on `save_branch`'s ref, or `None` for `"*"`.
     pub fn github_ref(&self) -> Option<String> {
         match self {
-            Self::Default => Some(format!("github.ref == {DEFAULT_REF}")),
+            Self::Default(_) => Some(format!("github.ref == {DEFAULT_REF}")),
             Self::Branch(branch) => Some(format!("github.ref == 'refs/heads/{branch}'")),
             Self::Every => None,
         }
@@ -84,7 +88,7 @@ impl SaveBranch {
     /// has no `repository` to compare with.
     pub fn github_condition(&self) -> String {
         match (self, self.github_ref()) {
-            (Self::Default, Some(on_ref)) => format!(
+            (Self::Default(_), Some(on_ref)) => format!(
                 "(github.event_name == 'schedule' || {on_ref}) && {}",
                 recording_event()
             ),
@@ -114,8 +118,8 @@ mod tests {
 
     #[test]
     fn unset_saves_only_on_the_default_branch() {
-        let default = SaveBranch::parse(None, None).unwrap();
-        assert_eq!(default, SaveBranch::Default);
+        let default = SaveBranch::parse(None, None, "main").unwrap();
+        assert_eq!(default, SaveBranch::Default("main".into()));
         assert_eq!(
             default.github_condition(),
             format!(
@@ -132,7 +136,7 @@ mod tests {
 
     #[test]
     fn a_branch_saves_only_on_its_own_ref_under_a_trusted_trigger() {
-        let branch = SaveBranch::parse(Some("release/1"), None).unwrap();
+        let branch = SaveBranch::parse(Some("release/1"), None, "main").unwrap();
         assert_eq!(
             branch.github_condition(),
             format!("github.ref == 'refs/heads/release/1' && {EVENTS}")
@@ -141,7 +145,7 @@ mod tests {
         assert_eq!(branch.resolved(), serde_json::json!("release/1"));
         // Set to `main`, it's compared literally, even where the default branch is another.
         assert_eq!(
-            SaveBranch::parse(Some("main"), None)
+            SaveBranch::parse(Some("main"), None, "main")
                 .unwrap()
                 .github_condition(),
             format!("github.ref == 'refs/heads/main' && {EVENTS}")
@@ -150,7 +154,7 @@ mod tests {
 
     #[test]
     fn every_branch_still_needs_a_trusted_trigger() {
-        let every = SaveBranch::parse(Some("*"), None).unwrap();
+        let every = SaveBranch::parse(Some("*"), None, "main").unwrap();
         assert_eq!(every, SaveBranch::Every);
         assert_eq!(every.github_condition(), EVENTS);
         assert_eq!(every.github_ref(), None);
@@ -160,7 +164,7 @@ mod tests {
 
     #[test]
     fn every_branch_is_refused_where_the_module_says_so() {
-        let error = SaveBranch::parse(Some("*"), Some("kache saves from one branch"))
+        let error = SaveBranch::parse(Some("*"), Some("kache saves from one branch"), "main")
             .unwrap_err()
             .to_string();
         assert!(error.contains("kache saves from one branch"), "{error}");
@@ -169,7 +173,25 @@ mod tests {
     #[test]
     fn refs_and_shell_syntax_are_refused() {
         for bad in ["refs/heads/main", "/main", "main/", "", "main; true", "a b"] {
-            assert!(SaveBranch::parse(Some(bad), None).is_err(), "{bad}");
+            assert!(SaveBranch::parse(Some(bad), None, "main").is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn unset_follows_the_default_branch_on_circleci() {
+        let main = SaveBranch::parse(None, None, "main").unwrap();
+        assert_eq!(main.circleci_branch(), Some("main"));
+        let master = SaveBranch::parse(None, None, "master").unwrap();
+        assert_eq!(master.circleci_branch(), Some("master"));
+        assert_eq!(master.resolved(), serde_json::Value::Null);
+        // On GitHub it's still read from the event.
+        assert_eq!(master.github_condition(), main.github_condition());
+        // Set to the default branch, it differs: a `schedule` run doesn't save.
+        assert_ne!(
+            SaveBranch::parse(Some("main"), None, "main")
+                .unwrap()
+                .resolved(),
+            main.resolved()
+        );
     }
 }

@@ -54,6 +54,12 @@ fn baseline(
             "{}",
             "cimg/ruby:3.4.1",
         ),
+        "apt" => (&[], "{packages: [libfoo-dev]}", "ubuntu-latest"),
+        "deno" => (
+            &[(".dvmrc", "2.1.4\n"), ("deno.lock", "{}\n")],
+            "{}",
+            "ubuntu-latest",
+        ),
         "services" => (&[], "{postgres: \"17\"}", "cimg/ruby:3.4.1"),
         "go" => (
             &[
@@ -142,6 +148,7 @@ fn no_module_puts_a_parameter_into_a_step_unchecked() {
             job: "test",
             hashed: true,
             env: Vec::new(),
+            default_branch: "main",
         };
         let base: Mapping = serde_yaml::from_str(params).unwrap();
         let module = (spec.load)(&base, &context)

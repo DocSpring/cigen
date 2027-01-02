@@ -8,7 +8,8 @@
 //! restores its own cache first, then `save_branch`'s. A branch never restores another feature
 //! branch's browsers or packages.
 use super::Playwright;
-use super::expand::{BROWSERS_DIR, DEBS_DIR, OS_RELEASE, PRUNE_SCRIPT, SUDO, VERSION_ID};
+use super::expand::{BROWSERS_DIR, DEBS, OS_RELEASE, VERSION_ID};
+use crate::modules::debs::branch_keys;
 use crate::modules::steps::{restore_cache, run, save_cache};
 use crate::modules::{Expansion, in_path};
 use crate::schema::Step;
@@ -76,37 +77,12 @@ impl Playwright {
             "playwright-debs-v2-{{{{ arch }}}}-{{{{ checksum \"{}\" }}}}-",
             files.os
         );
-        // With no `.deb` left (an image that has the packages already), the directory goes, so
-        // the save finds nothing to save. Off Linux there are no packages, and an empty list.
-        let prune = format!(
-            "mkdir -p {dir}\n{NOT_LINUX}  : > \"{list}\"\n  exit 0\nfi\n\
-             {SUDO}{PRUNE_SCRIPT}if [ \"$count\" = 0 ]; then rm -rf \"$debs\"; fi\n\
-             {{ ls \"$debs\" 2>/dev/null || true; }} | sort > \"{list}\"\n",
-            dir = files.dir,
-            list = files.debs
-        );
-        vec![
-            restore_cache(
-                "Restore Playwright's system packages",
-                branch_keys(&prefix, save_branch),
-            ),
-            run(
-                "Install Playwright's system packages",
-                format!(
-                    "{NOT_LINUX}  echo \"Not on Linux, so there are no system packages to install\"\n  exit 0\nfi\n{SUDO}{}",
-                    self.install_deps_script(browsers)
-                ),
-            ),
-            always(run("Prune Playwright's system packages", prune)),
-            save_cache(
-                "Save Playwright's system packages",
-                format!(
-                    "{prefix}{{{{ .Branch }}}}~{{{{ checksum \"{}\" }}}}",
-                    files.debs
-                ),
-                vec![DEBS_DIR.to_string()],
-            ),
-        ]
+        DEBS.circleci_steps(
+            &prefix,
+            save_branch,
+            &self.install_deps_script(browsers),
+            (&files.dir, &files.debs, &files.debs),
+        )
     }
 
     /// The browsers, sorted and without repeats: jobs with other browsers need other packages.
@@ -117,9 +93,6 @@ impl Playwright {
         set
     }
 }
-
-/// Opens a shell `if` that's true off Linux (a `macos:` job), where apt has nothing to install.
-const NOT_LINUX: &str = "if [ \"$(uname -s)\" != Linux ]; then\n";
 
 /// The files the keys read, relative to the working directory: in the job's own checkout, under
 /// `path`'s `node_modules/.cache`, named for the module's step id so two playwright modules in
@@ -141,20 +114,4 @@ impl Files {
             dir,
         }
     }
-}
-
-/// `step` with CircleCI's `when: always`, so it runs after a failed step too.
-fn always(mut step: Step) -> Step {
-    if let Step::Run(run) = &mut step {
-        run.extra.insert("when".to_string(), "always".into());
-    }
-    step
-}
-
-/// The keys a restore tries: this branch's newest cache, then `save_branch`'s.
-fn branch_keys(prefix: &str, save_branch: &str) -> Vec<String> {
-    vec![
-        format!("{prefix}{{{{ .Branch }}}}~"),
-        format!("{prefix}{save_branch}~"),
-    ]
 }

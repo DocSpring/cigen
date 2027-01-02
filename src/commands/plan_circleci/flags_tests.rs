@@ -1,7 +1,7 @@
 //! Jobs waiting for a commit flag that isn't set (`--flags-dir`'s `off`) in CircleCI's continue
 //! plan: they leave, the gate stops checking them, and a plan that can't leave them out
 //! continues with every job, never fewer.
-use super::{continue_config, plan_with_off};
+use super::{Passes, continue_config, plan_with_off};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAIN: &str = "version: 2.1\njobs:\n  build: { docker: [{ image: cimg/base:current }], steps: [{ run: make }] }\n  \
@@ -83,12 +83,15 @@ fn continue_with(flags: Flags, ungated: bool) -> (anyhow::Result<()>, Option<Str
     let output = dir.path().join("planned.yml");
     let result = continue_config(
         &main,
-        &dir.path().join("passed"),
-        None,
+        Passes {
+            dir: &dir.path().join("passed"),
+            hashes: None,
+        },
         given,
         &[],
         &[],
         &Default::default(),
+        None,
         &output,
     );
     (result, std::fs::read_to_string(&output).ok())
@@ -276,12 +279,15 @@ fn a_stale_refusal_leaves_a_marker() {
         let _ = std::fs::remove_file(flags.join("stale"));
         continue_config(
             &main,
-            &dir.path().join("passed"),
-            None,
+            Passes {
+                dir: &dir.path().join("passed"),
+                hashes: None,
+            },
             Some(&flags),
             &[],
             &[],
             &Default::default(),
+            None,
             &output,
         )
     };

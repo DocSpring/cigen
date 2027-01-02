@@ -121,7 +121,8 @@ struct Node {
 fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     let root = context.root;
     let params: Params = parse_params(params)?;
-    let save_branch = SaveBranch::parse(params.save_branch.as_deref(), None)?;
+    let save_branch =
+        SaveBranch::parse(params.save_branch.as_deref(), None, context.default_branch)?;
     let path = module_path(&params.path, root)?;
     let package_json = in_path(&path, "package.json");
     if !crate::tree::is_file(root, std::path::Path::new(&package_json))? {

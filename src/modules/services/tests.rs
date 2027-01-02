@@ -12,6 +12,7 @@ fn services(params: &str, image: &str) -> Result<Box<dyn Module>> {
             job: "test",
             hashed: false,
             env: Vec::new(),
+            default_branch: "main",
         },
     )
 }

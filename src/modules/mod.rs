@@ -6,7 +6,10 @@
 //! parameters and its expansion for every provider go into the job's hash ([`for_job`]), so a
 //! module change that changes what a job runs reruns it.
 
+pub mod apt;
 pub mod catalogue;
+mod debs;
+pub mod deno;
 mod env;
 mod expand;
 pub mod go;
@@ -44,6 +47,8 @@ use std::path::Path;
 
 /// Every module, in the order the catalogue lists them.
 pub const REGISTRY: &[ModuleSpec] = &[
+    apt::SPEC,
+    deno::SPEC,
     go::SPEC,
     java::SPEC,
     kache::SPEC,
@@ -87,6 +92,9 @@ pub struct Context<'a> {
     pub hashed: bool,
     /// The variables the job's steps run with, as written, from every `env:` block ([`job_env`]).
     pub env: Vec<(&'a str, &'a str)>,
+    /// The config's `default_branch` (`main` unless set): where an unset `save_branch` saves on
+    /// CircleCI (#1090).
+    pub default_branch: &'a str,
 }
 
 impl<'a> Context<'a> {
@@ -98,6 +106,7 @@ impl<'a> Context<'a> {
             job: "test",
             hashed: false,
             env: Vec::new(),
+            default_branch: "main",
         }
     }
 }

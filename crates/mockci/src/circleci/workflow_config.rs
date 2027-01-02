@@ -1,5 +1,5 @@
 //! A workflow in a CircleCI config: its `when` and its jobs with `requires`, `name`, branch and
-//! tag filters, and `type: approval`.
+//! tag filters, `type: approval` and `context`.
 
 use super::config::{Requirement, Workflow, WorkflowJob, as_mapping};
 use super::tag_filter::TagFilter;
@@ -24,6 +24,7 @@ pub fn workflow(body: &Yaml) -> Result<Workflow> {
                 branches_ignore: Vec::new(),
                 tags: None,
                 approval: false,
+                contexts: Vec::new(),
             }),
             Yaml::Mapping(single) if single.len() == 1 => {
                 let (job, settings) = single.iter().next().unwrap();
@@ -43,7 +44,7 @@ fn workflow_job(job: String, settings: &Yaml) -> Result<WorkflowJob> {
     let settings = as_mapping(settings, "a workflow job's settings")?;
     check_keys(
         settings,
-        &["requires", "name", "filters", "type"],
+        &["requires", "name", "filters", "type", "context"],
         "workflow job",
     )?;
     let approval = match optional_scalar(settings, "type")?.as_deref() {
@@ -84,6 +85,7 @@ fn workflow_job(job: String, settings: &Yaml) -> Result<WorkflowJob> {
         branches_ignore: ignore,
         tags,
         approval,
+        contexts: string_list(settings.get("context"))?,
     })
 }
 

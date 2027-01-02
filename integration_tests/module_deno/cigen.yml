@@ -1,0 +1,26 @@
+provider: github
+workflows:
+  ci:
+    github:
+      on:
+        push:
+          branches: [main]
+        pull_request:
+    jobs:
+      check:
+        image: ubuntu-latest
+        modules: [deno]
+        inputs: ["src/**"]
+        steps:
+          - run: deno task check
+      scripts:
+        image: ${{ matrix.os }}
+        github:
+          strategy:
+            matrix:
+              os: [ubuntu-latest, macos-latest, windows-latest]
+        modules:
+          - deno: { version: v2.x, path: tools, cache: false }
+        inputs: ["tools/**"]
+        steps:
+          - run: deno run tools/build.ts

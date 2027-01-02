@@ -63,6 +63,7 @@ Options:
       --pipeline-value <NAME=VALUE>     A pipeline value, as CircleCI filled it in (`pipeline.parameters.suite=quick`). The first `=` ends the name; the value is the rest, whatever it holds
       --uses-pipeline-value <JOB=NAME>  A job that uses a pipeline value, by config id (`build=pipeline.parameters.suite`). The value goes into that job's hash, and so into the hash of every job that needs it
       --runs-on <JOB=VALUE>             GitHub: what a job's `runs-on` resolved to in this run, by config id, for a job that states `runner_platform` (`test="ubuntu-latest"`). It goes into that job's hash, and so into the hash of every job that needs it
+      --pipeline-contexts-env           CircleCI: read the contexts the setup job's plan chose for this pipeline from `CIGEN_PIPELINE_CONTEXTS`, which it writes into the job's environment. Without it set, the command fails, so a job the plan didn't fill in never records a pass
   -v, --verbose...                      Enable verbose output (use -vv for debug output)
   -h, --help                            Print help
 
@@ -143,16 +144,18 @@ Options:
           A job that uses a pipeline value, by config id (`build=pipeline.parameters.suite`). The value goes into that job's hash, and so into the hash of every job that needs it
       --runs-on <JOB=VALUE>
           GitHub: what a job's `runs-on` resolved to in this run, by config id, for a job that states `runner_platform` (`test="ubuntu-latest"`). It goes into that job's hash, and so into the hash of every job that needs it
+      --pipeline-contexts-env
+          CircleCI: read the contexts the setup job's plan chose for this pipeline from `CIGEN_PIPELINE_CONTEXTS`, which it writes into the job's environment. Without it set, the command fails, so a job the plan didn't fill in never records a pass
       --expect <EXPECT>
           The hash the planner computed for this job. If this job's hash differs, it prints a warning annotation (naming the reason when it knows one, such as a moved image tag) and carries on with the hash it computed. Empty means no plan
       --unit-output <NAME>
           For an entry of GitHub's own matrix (`--matrix`): write the job's hash without the entry to this step output. The planner looks a matrix job up, and the gate records it, under that hash, as one unit
       --expect-unit <EXPECT_UNIT>
           As `--expect`, for the hash `--unit-output` writes: the planner hashes a matrix job without an entry
-      --node-releases <NODE_RELEASES>
-          The Node releases the planner resolved this job's loose Node versions to, as JSON (`{"22": "v22.12.0"}`). The job hashes and installs those rather than a release published since. Empty means no plan
   -v, --verbose...
           Enable verbose output (use -vv for debug output)
+      --node-releases <NODE_RELEASES>
+          The Node releases the planner resolved this job's loose Node versions to, as JSON (`{"22": "v22.12.0"}`). The job hashes and installs those rather than a release published since. Empty means no plan
       --rust-channels <RUST_CHANNELS>
           The checksums the planner resolved this job's Rust channels to, as JSON (`{"stable": "<sha256>"}`). The job hashes those rather than fetching the channels, so only the plan needs to reach the dist server. Empty means no plan. Without it, `--job` reads `CIGEN_RUST_CHANNELS`
       --export-env <EXPORT_ENV>
@@ -203,6 +206,8 @@ Options:
           A job that uses a pipeline value, by config id (`build=pipeline.parameters.suite`). The value goes into that job's hash, and so into the hash of every job that needs it
       --runs-on <JOB=VALUE>
           GitHub: what a job's `runs-on` resolved to in this run, by config id, for a job that states `runner_platform` (`test="ubuntu-latest"`). It goes into that job's hash, and so into the hash of every job that needs it
+      --pipeline-contexts-env
+          CircleCI: read the contexts the setup job's plan chose for this pipeline from `CIGEN_PIPELINE_CONTEXTS`, which it writes into the job's environment. Without it set, the command fails, so a job the plan didn't fill in never records a pass
       --config <CONFIG>
           The config: a cigen.yml file or a .cigen/ directory (found in --base-dir by default)
       --base-dir <BASE_DIR>
@@ -223,10 +228,10 @@ Options:
           The command that prints a `<job>=<placement>` line for each job it places
       --placements <FILE>
           The jobs `--circleci-place` placed: each is hashed as, and continues with, its form
-      --form <JOB=PLACEMENT[@DIGEST]:REQUIRES>
-          A job's form under a placement: `<job>=<placement>[@<definition digest>]:<requires>`
   -v, --verbose...
           Enable verbose output (use -vv for debug output)
+      --form <JOB=PLACEMENT[@DIGEST]:REQUIRES>
+          A job's form under a placement: `<job>=<placement>[@<definition digest>]:<requires>`
       --when-placed <JOB=PLACEMENTS>
           A job that runs only when some job was placed under one of these placements (`<job>=<placement>,...`): left out otherwise
       --graph <FILE>
@@ -279,6 +284,18 @@ Options:
           `true` runs every job (the `cigen_force` input); anything else doesn't [default: ]
       --event <EVENT>
           `github.event_name`: a `schedule` run runs every job [default: ]
+      --write-contexts <FILE>
+          CircleCI: write to this file which of the jobs' contexts with `when:` the pipeline that `--branch`, `--tag`, `--schedule` and `--manual` describe attaches, for `--contexts`
+      --branch <BRANCH>
+          The branch the pipeline builds, for jobs with `triggers:`. Without it (or `--tag`), the pipeline isn't known, and every such job is left out
+      --tag <TAG>
+          The tag the pipeline builds (empty for none)
+      --schedule <NAME>
+          The pipeline is scheduled: the schedule's name, or empty when the project's integration doesn't give it
+      --manual <WORKFLOW>
+          A workflow this pipeline was started by hand for (`run_<workflow>` set; repeatable)
+      --contexts <FILE>
+          CircleCI: the contexts `--write-contexts` chose. `--hash-dir` hashes the jobs with them; `--circleci-continue` removes the rest from each job's workflow entry and writes them into the job's environment (`CIGEN_PIPELINE_CONTEXTS`)
       --workflow <NAME>
           Run locally (none of the flags above): plan only this workflow
       --format <FORMAT>

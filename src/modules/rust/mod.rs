@@ -131,7 +131,8 @@ struct Rust {
 fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
     let root = context.root;
     let params: Params = parse_params(params)?;
-    let save_branch = SaveBranch::parse(params.save_branch.as_deref(), None)?;
+    let save_branch =
+        SaveBranch::parse(params.save_branch.as_deref(), None, context.default_branch)?;
     let path = module_path(&params.path, root)?;
     if !crate::tree::is_file(root, Path::new(&in_path(&path, "Cargo.toml")))? {
         bail!("there's no `Cargo.toml` in `{path}`; set `path:` to the workspace root");

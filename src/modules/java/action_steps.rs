@@ -27,7 +27,7 @@ impl Java {
             with.insert("check-latest".to_string(), Value::from("true"));
         }
         match &self.save_branch {
-            SaveBranch::Default => {}
+            SaveBranch::Default(_) => {}
             SaveBranch::Branch(branch) => {
                 with.insert("save-branch".to_string(), Value::from(branch.clone()));
             }

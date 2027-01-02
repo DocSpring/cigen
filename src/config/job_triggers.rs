@@ -61,7 +61,7 @@ pub fn check(config: &CigenConfig) -> Vec<ConfigError> {
 }
 
 /// The errors in `triggers`, job `name`'s, as a narrowing of its workflow's.
-fn narrows(
+pub(super) fn narrows(
     name: &str,
     triggers: &JobTriggers,
     workflow: &Triggers,

@@ -6,6 +6,7 @@
 
 #![allow(dead_code)]
 
+pub mod apt;
 pub mod artifacts;
 pub mod background;
 #[cfg(unix)]
@@ -15,6 +16,7 @@ pub mod circleci;
 pub mod circleci_outputs;
 pub mod compose_routes;
 pub mod container_mounts;
+pub mod deno;
 pub mod doc_examples;
 pub mod fixture_repo;
 pub mod go;

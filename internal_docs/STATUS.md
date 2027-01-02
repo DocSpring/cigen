@@ -512,8 +512,10 @@ in_job`, or any job the planner leaves out) runs the steps itself, after its own
   The GitHub default trigger pushes to it (`default_on_value`); CircleCI's pass lookup, `trust_branch_passes`' gate and
   the outputs restore fall back to it (`CircleciContext::default_branch`); `cigen replay`'s default trigger reads it.
   `cigen validate` warns `default_branch_unset` when `origin/HEAD` names another branch and it's unset
-  (`config/default_branch.rs`). A module's unset `save_branch` on CircleCI is still `main` (#1090), and `changed_from_main`
-  compares with `main` by name. `tests/default_branch.rs`.
+  (`config/default_branch.rs`). A module's unset `save_branch` on CircleCI is `default_branch` (#1090, unreleased, on main:
+  `modules::Context::default_branch`, and `SaveBranch::Default` holds it). The branch is in the generated CircleCI
+  cache steps, which the modules digest covers, so changing `default_branch` reruns the job
+  (`tests/module_save_branch_default.rs`). `changed_from_main` compares with `main` by name. `tests/default_branch.rs`.
 - **`trust_branch_passes`** (#1075, unreleased, on main, CircleCI only): `circleci: { trust_branch_passes: "<why>" }`
   adds a lookup to the setup job, in a `when` on `main`, that restores a pass under any branch's key for the same hash
   (`passes::lookup_step`). Its value must be the reason, as `trust_inputs`'s is. `config/lower/checks.rs` refuses it in
@@ -1221,9 +1223,8 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   `kache`, and on CircleCI by `ruby`, `playwright`, `node` and `rust`). The parameter is in each module's resolved
   parameters (`null` when unset), so the hash covers it. CircleCI is unchanged: a step can't be skipped there without a
   pipeline value, which would stop the job being planned, and its cache has no 10 GB eviction. CircleCI has no value for
-  the default branch, so an unset `save_branch` is `main` there; in a repository whose default branch is another,
-  `ruby`, `playwright` and `kache` never restore another branch's cache until it's set (`node` and `rust` don't use it
-  on CircleCI). Unit tests per module pin the exact conditions; `tests/module_ruby.rs` runs a pull request in mockci
+  the default branch, so an unset `save_branch` is the config's `default_branch` there (#1090; `node` and `rust` don't
+  use it on CircleCI). Unit tests per module pin the exact conditions; `tests/module_ruby.rs` runs a pull request in mockci
   that restores `main`'s gems and saves nothing, and, with the repository's default branch `trunk`
   (`Simulator::default_branch`), a push to `trunk` that saves and one to `main` that doesn't.
 - **Modules** (`src/modules/`): a job lists them under `modules:` (`- rust` or `- rust: { components: [clippy] }`).
@@ -1311,6 +1312,17 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     `path` (fixtures) are read leniently. A referenced file git doesn't track, or a form cigen can't read, makes the job
     run every time with a warning (`FloatingPin::unhashable`). A linked package's source is left to `inputs`; remote
     specs, `git+file:` included, are pinned by the lockfile.
+  - `apt` (#1085, unreleased, on main): installs `packages:` with `apt-get update` and `apt-get install -y`, on Linux
+    only (GitHub `if: runner.os == 'Linux'`, CircleCI a `uname` test), through `env ${SUDO:+"$SUDO"}`. Each entry is a
+    Debian package name with an optional `=<version>`, checked at load (`apt/package.rs`), so no shell text reaches the
+    step; the list is sorted, and one name with two versions is an error. The sorted list, `deb_cache` and
+    `save_branch` are its resolved parameters, so a changed list or pin reruns the job. A package the mirror moves on
+    doesn't: the planner can't see the mirror's versions (#1126, documented as a limit). With `deb_cache` (the
+    default), apt keeps its downloads in `~/.cache/cigen-apt-debs`, keyed by the architecture, the OS release and a
+    digest of the list, through the `.deb` cache code it shares with `playwright` (`modules/debs.rs`): each module has
+    its own folder, apt setting and keys, so a job can list both (`tests/module_apt.rs` runs the two in both orders).
+    CircleCI's key files are under `/tmp/cigen/apt`, out of the checkout. `tests/module_apt.rs` and
+    `tests/module_apt_circleci.rs` run it in mockci.
   - `playwright`: reads the installed Playwright's version, caches `~/.cache/ms-playwright` under it and the OS release
     (macOS's major and minor version on macOS, where the version step links `~/Library/Caches/ms-playwright` to the
     cached directory unless one is there already), and installs the browsers. On Linux it installs their system packages
@@ -1472,6 +1484,20 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     package manager, the Python that runs and the lockfile, and saves after `uv cache prune --ci` only under
     `save_branch`'s condition; setup-python's and setup-uv's own caches stay off
     (`integration_tests/module_python`, `tests/module_python.rs`, `tests/module_python_versions.rs`).
+  - `deno` (#1086, unreleased, on main; GitHub only): Deno from `denoland/setup-deno` pinned to a commit. The version is
+    `version:`, else the nearest pin in `path` or a folder above it (`.dvmrc` first in each folder, then the `deno`
+    line of `.tool-versions`), else loading fails (`deno/version.rs`); `deno.json`'s `version` is the package's and
+    isn't read. An exact release or a line (`2`, `2.x`, `2.1`, `2.1.x`, maybe with `v`) is accepted; channels, commits,
+    operator ranges, `2.X` and `2.*` are refused, as are a `.dvmrc` with more than one word and a `deno` line with
+    fallbacks or a comment (setup-deno would read those differently). A line is a floating pin (`floating/deno.rs`,
+    toolchain `deno`): the hash resolves it to the newest stable release in `https://dl.deno.land/versions.json`
+    (setup-deno's list; prereleases skipped), and setup-deno installs that release from the hash step's
+    `deno_release_<digest of path>` output, else the pin as written. No stable match, or a failed fetch, hashes a value
+    used once, so the job runs; an older release is never taken. The pin files, `deno.lock`, `deno.json` and
+    `deno.jsonc` are inputs. `DENO_DIR` is under `$RUNNER_TEMP`, keyed by the OS, the architecture, the Deno that runs
+    and `deno.lock` (else the config files in `path`); with none of them there's no cache, rather than a key every
+    branch shares. It's saved after the job's steps on a miss by a recording trigger, as go's caches are. No OS
+    condition: Deno and setup-deno support Linux, macOS and Windows. `tests/module_deno.rs` runs it in mockci.
   - `go` (unreleased, on main; GitHub only; #448): Go from `actions/setup-go` pinned to a commit, with its own cache
     off; `go mod download` (`install`); and `GOMODCACHE` and `GOCACHE` cached together. Go's version comes from
     `version:`, else `.go-version` in `path` or the nearest folder above it, else the `toolchain` line, else the `go`
@@ -2047,6 +2073,20 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     an error, and `steps`, `requires`, `name`, `matrix`, `filters`, `pre-steps`, `post-steps`, `override-with` and a
     `type` other than `approval` are errors with the fix. A pipeline value in any of them goes into the job's hash, and a `parallelism`
     that isn't a whole number from 1 is an error (`passes::parallelism`).
+    A `context` entry may be `{ name, when, trust }` (#1119, `config::pipeline_contexts`): the loader leaves every
+    name in the entry and moves the ones with `when:` to `Job::pipeline_contexts`, checked as a job's `triggers:`
+    narrow. Such a job is gated: `ungated.yml` leaves it and its dependents out, and `cigen flags` lists them in
+    `gated`. The setup job's "Choose contexts" step (`cigen plan --write-contexts`) writes one file
+    (`commit_flags::contexts`), which its hashing and its plan (`--contexts`) read. The plan removes the contexts this
+    pipeline doesn't attach from the entry and writes the attached, untrusted ones into the `environment` of every job
+    whose hash takes them (`CIGEN_PIPELINE_CONTEXTS`, `plan_circleci::contexts`): those with an untrusted context with
+    `when:` (`pipeline_contexts::hashes_choice`) and every job that needs one, followed through an approval but never
+    an approval itself, which has no `jobs:` entry (`commit_flags::contexts::hash_readers`, #1131, unreleased, on
+    main). A job whose contexts with `when:` are all trusted reads no list and stays gated (`plan_only`); an approval
+    with a context with `when:` is refused. The job's hash step reads it
+    (`--pipeline-contexts-env`) and fails without it, and the hasher mixes the list in (`hashing::pipeline_contexts`).
+    A definition run by entries that disagree on reading it is refused; cigen shares a definition only for one name
+    in two workflows with the same settings, and the plan refuses a `matrix` entry.
     A `<<` that is neither `\<<` nor a `<< pipeline.* >>`, `<< parameters.* >>`, `<< matrix.* >>` or `<<include()>>` tag
     is an error naming where it is (`tags.rs`): CircleCI would fail with "Unclosed '<<' tag".
     CircleCI's section tags in a command's steps (`<<# parameters.x >>…<</ parameters.x >>`, and the inverted
@@ -2218,6 +2258,12 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
   and the nightly schedule don't, with the gate green in each; a left-out job records no pass; a failing limited job
   fails only the pipelines that take it; `cigen flags` with no pipeline leaves every limited job out; a failed plan where
   one should run fails the setup job and the gate; the narrowing, `needs`, `built_by` and GitHub refusals.
+- `tests/circleci_pipeline_contexts.rs`: contexts with `when:` (#1119) in mockci: the entry takes a context only in the
+  pipelines its `when:` names, on pushes, tags, a named schedule and a manual run; a pass recorded with the context
+  doesn't skip the job on a branch without it, and the jobs that need it run too; a trusted context shares passes; the
+  job keeps one entry; a failed `cigen flags` leaves out the job and its dependents and fails the setup job, naming them
+  and the pipeline's contexts; a config that sets `CIGEN_PIPELINE_CONTEXTS` is refused.
+  `tests/pipeline_contexts_config.rs`: `when:` narrows like a job's `triggers:`, and `trust` must be a reason.
 - `tests/circleci_changed_from_main.rs`: `changed_from_main:` in mockci: a branch that changes the gateway builds and
   deploys it on each commit; one that doesn't, `main` itself and a
   branch behind a `main` that changed it leave both out; no baseline runs them; a baseline at the same hash is never a

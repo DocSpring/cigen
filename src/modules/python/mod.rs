@@ -279,7 +279,11 @@ fn load_python(params: &Mapping, context: &Context) -> Result<Python> {
         only_groups: params.only_groups,
         requirements,
         cache,
-        save_branch: SaveBranch::parse(params.save_branch.as_deref(), None)?,
+        save_branch: SaveBranch::parse(
+            params.save_branch.as_deref(),
+            None,
+            context.default_branch,
+        )?,
         also,
         unhashable,
         hashed: context.hashed,

@@ -227,6 +227,13 @@ pub struct Job {
     #[schemars(with = "Option<BTreeMap<String, super::passed_on::PassedOnValue>>")]
     pub circleci: Option<Mapping>,
 
+    /// The entries of `circleci: { context }` with `when:` (set by the loader,
+    /// `config::pipeline_contexts`), which leaves their names in the block: each is attached only
+    /// in the pipelines its `when:` names (#1119). In the job's hash and definition digest.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(skip)]
+    pub pipeline_contexts: Vec<PipelineContext>,
+
     /// CircleCI only: the job's other forms, by placement name. The setup job runs the job in
     /// one of them when the top level's `placements: { command }` places it there, and as
     /// written otherwise. Each form has a hash of its own
@@ -480,4 +487,17 @@ mod tests;
 /// ordinary setting in a config file.
 fn readable(schema: &mut schemars::Schema) {
     schema.remove("writeOnly");
+}
+
+/// A CircleCI context the job takes only in some pipelines (#1119).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PipelineContext {
+    /// The context's name, as CircleCI knows it.
+    pub name: String,
+    /// The pipelines it's attached in, in the terms of a job's `triggers:`.
+    pub when: super::JobTriggers,
+    /// Why the job's result doesn't depend on it: a trusted context is left out of the job's
+    /// hash, so passes are shared between pipelines with and without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trust: Option<String>,
 }
