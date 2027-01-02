@@ -21,7 +21,7 @@ jobs:
 - Set `browsers:` to the browsers the tests use (`[chromium]` by default); each one costs install time and cache space.
 - Don't add a `playwright install` step, `--with-deps`, or a cache of `~/.cache/ms-playwright`: the module does all
   three.
-- Leave `save_branch` unset for the repository's default branch (`main` on CircleCI), or set it to the branch your
+- Leave `save_branch` unset for the repository's default branch (on CircleCI, the config's `default_branch`), or set it to the branch your
   pushes merge into: other branches fall back to its caches, and on GitHub only it saves the browser and `.deb` caches,
   so pull requests never evict them from the repository's 10 GB cache. `save_branch: "*"` lets every branch save on
   GitHub, as before.

@@ -49,7 +49,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         },
         Parameter {
             name: "save_branch",
-            default: "the repository's default branch on GitHub, `main` on CircleCI",
+            default: "the repository's default branch: on CircleCI, `default_branch`",
             meaning: "on GitHub, the only branch that saves the browser and `.deb` caches, which other branches restore; on CircleCI, the branch whose caches other branches fall back to. `\"*\"`: every branch saves (GitHub only)",
         },
         Parameter {
@@ -142,7 +142,8 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
             "`deb_cache: true` needs `system_deps: true`; there are no system packages to cache without it"
         );
     }
-    let save_branch = SaveBranch::parse(params.save_branch.as_deref(), None)?;
+    let save_branch =
+        SaveBranch::parse(params.save_branch.as_deref(), None, context.default_branch)?;
     let workspace = workspace_root(root, &path)?;
     let manager = manager::detect(root, &workspace, None)?.manager;
     let exec = match manager {

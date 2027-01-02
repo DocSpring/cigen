@@ -41,7 +41,7 @@ pub const SPEC: ModuleSpec = ModuleSpec {
         },
         Parameter {
             name: "save_branch",
-            default: "the repository's default branch on GitHub, `main` on CircleCI",
+            default: "the repository's default branch: on CircleCI, `default_branch`",
             meaning: "the only branch that saves the kache store; other branches read it",
         },
         Parameter {
@@ -122,6 +122,7 @@ fn load(params: &Mapping, context: &Context) -> Result<Box<dyn Module>> {
         Some(
             "kache's store must come from one branch, so another can't put an artifact in front of its builds",
         ),
+        context.default_branch,
     )?;
     if let Some(remote) = &params.remote {
         check_remote(remote)?;

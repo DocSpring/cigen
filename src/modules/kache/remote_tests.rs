@@ -109,7 +109,7 @@ fn without_a_remote_nothing_changes() {
     );
     assert!(!install(&kache("{}").unwrap().expand("circleci").unwrap()).contains("KACHE_CONFIG"));
     // No remote in the hash, so a job without one hashes as before; an unset `save_branch` is
-    // `null`, since it means the default branch on GitHub and `main` on CircleCI.
+    // `null`, since it means the default branch (`main` in this config).
     assert_eq!(
         kache("{}").unwrap().resolved(),
         serde_json::json!({ "version": VERSION, "save_branch": null })

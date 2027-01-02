@@ -197,8 +197,8 @@ workflows:
   the event wherever they record or trust passes, so explicit `triggers:` need nothing more.
 - **CircleCI:** a pipeline looks a job's pass up under its own branch, then this one. `trust_branch_passes` trusts
   other branches' passes on it, and a job that takes [outputs](/docs/skipping/#handing-outputs-on-with-artifacts)
-  falls back to its producers' outputs saved on it. A module's unset `save_branch` is still `main` on CircleCI: set
-  it too.
+  falls back to its producers' outputs saved on it. A module's unset `save_branch` is this branch too
+  (unreleased, on main).
 - **`cigen replay`** reads a workflow with no `triggers:` as running on pushes to it.
 
 The value must be a branch name git accepts (`git check-ref-format --branch`), or `generate` fails. `cigen validate`

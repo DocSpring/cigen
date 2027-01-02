@@ -12,6 +12,7 @@ fn hashed_node(params: &str, dir: &TempDir) -> Box<dyn Module> {
             job: "test",
             hashed: true,
             env: Vec::new(),
+            default_branch: "main",
         },
     )
     .unwrap()

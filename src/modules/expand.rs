@@ -232,6 +232,7 @@ fn load_all(
             job: job_id,
             hashed,
             env: super::job_env(config, job),
+            default_branch: config.default_branch(),
         };
         let configured =
             load(module, &job_context).with_context(|| context(job_id, &module.name))?;

@@ -19,6 +19,7 @@ fn load_in(dir: &tempfile::TempDir, params: &str, hashed: bool) -> Result<Go> {
         job: "test",
         hashed,
         env: Vec::new(),
+        default_branch: "main",
     };
     load_go(&params, &context)
 }
