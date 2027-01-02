@@ -2,6 +2,28 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.40
+
+### Config
+
+- The `apt` module installs Linux system packages: `modules: [{ apt: { packages: [libssl-dev, xvfb] } }]`. It caches
+  the `.deb` files apt downloads, as the `playwright` module does, and installs nothing off Linux, so a matrix with
+  macOS or Windows entries needs no `if:`. The package list, with any pinned `name=version`, goes into the job's hash.
+  A package the mirror moves to a new version doesn't rerun the job, so pin the version when the result depends on it
+  (#1085).
+
+### CircleCI
+
+- A job's context can depend on the kind of pipeline: an entry of `circleci: { context }` may be
+  `{ name, when: { pushes, tags, pull_requests, schedules, manual } }`, attached only in the pipelines its `when:`
+  names (#1119). The job keeps one workflow entry. The contexts it was given go into its hash, so a pass with a context
+  never skips the job in a pipeline without it. `trust: '<why>'` leaves a context out of the hash.
+- When the setup job continues without a plan, its failure message names the jobs it left out and what each was
+  waiting on: a commit flag, the pipeline's kind, a comparison with main or the pipeline's contexts (#1120).
+- On CircleCI, a module's unset `save_branch` now follows `default_branch`. Before, it was `main` whatever
+  `default_branch` said, so in a `master` repository the `ruby`, `playwright`, `java` and `kache` modules never restored
+  the default branch's cache. Changing `default_branch` changes the cache steps, so it reruns the job (#1090).
+
 ## 0.13.39
 
 ### GitHub Actions
