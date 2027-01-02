@@ -2,6 +2,25 @@
 
 Each release's section is its GitHub release notes.
 
+## 0.13.41
+
+### Config
+
+- The `deno` module installs Deno at the version the project pins in `.dvmrc` or `.tool-versions`, or in `version:`,
+  and caches `DENO_DIR`: `modules: [deno]`. A line such as `2.x` resolves to the newest stable Deno release when the
+  job is hashed, so a new release reruns the job, and the job installs the release its hash names. A channel such as
+  `canary` or `lts` is refused. GitHub Actions only (#1086).
+
+### CircleCI
+
+- A job with a context that has `when:` no longer breaks the plan when an approval runs after it. The plan had listed
+  the approval among the jobs that read the chosen contexts, then failed because an approval has no `jobs:` entry, so
+  the setup job ran the fallback config on every push. The jobs behind the approval still hash the chosen contexts.
+  An approval with a context that has `when:` is now an error (#1131).
+- A job whose contexts with `when:` are all trusted no longer reads the pipeline's choice of contexts, since a trusted
+  context was never in its hash. Its hash changes once, so after upgrading it runs one more time, and so does every
+  job that needs it. After that it skips as before (#1131).
+
 ## 0.13.40
 
 ### Config

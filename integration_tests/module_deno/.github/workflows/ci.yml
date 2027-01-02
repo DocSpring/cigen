@@ -26,16 +26,16 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        00488b22c0c593d55487cd23753f97d6975b42e8fd3909a6968d4b432dc87fa7  .github/cigen/skip-start/action.yml
+        af665c44556e0c25b795b47847ba257e48338379945c801a31786e7a194db6e6  .github/cigen/skip-start/action.yml
         E
       shell: bash
     - id: cigen
       uses: ./.github/cigen/skip-start
       with:
         job: check
-        digest: 38bf7b389cddf031d5b20b824a4beb560f0f0dd38349d1a153ecdebff2530e65
+        digest: c85e6c52cd7d41f4a0950be04821fbd23e8b51eba86080d991295534ab3f1615
         hash-args: --job check --base-dir . --modules-digest 9e5fc71854ea61e9 --definition-digest 5bff04e82d345c1e --toolchains "${RUNNER_TEMP:-/tmp}/cigen-toolchains.json"
-        cigen-version: 0.13.40
+        cigen-version: 0.13.41
     - name: Set up Deno
       uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
       with:
@@ -92,13 +92,13 @@ jobs:
     - name: Check cigen's files
       run: |
         (sha256sum -c||shasum -a 256 -c)<<E||{ echo "::error::cigen's files fail their check (above): run cigen generate";exit 1;}
-        44da57bb7115776ac141d049c61617824b638bf6943bf297ab302e3d40a0cdfd  .github/cigen/install.sh
+        3361203399a245fdeab6ccf5ba0dd68b5aace78a4ef8654d7c5f6bbabe2e0d3f  .github/cigen/install.sh
         55525561f385c2aad1409add34b5c7c0b5789f6f849011ca4affaa23adb153ac  .github/cigen/record.sh
         E
       shell: bash
-    - name: Install cigen 0.13.40
+    - name: Install cigen 0.13.41
       run: |
-        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.13.40
+        sh "$GITHUB_WORKSPACE/.github/cigen/install.sh" 0.13.41
       shell: bash
     - name: Compute source hash
       id: compute_hash

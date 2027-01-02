@@ -222,7 +222,7 @@ The reason is your claim: if the context does change the result, a pass from one
 
 The setup job writes the contexts it chose into the job's `environment`, as `CIGEN_PIPELINE_CONTEXTS`, and the job's
 hash step reads them from there. Only a job with an untrusted context with `when:`, and the jobs after it, get the
-variable. An approval after the job gets none, though the jobs behind the approval do (unreleased, on main). An approval
+variable. An approval after the job gets none, though the jobs behind the approval do. An approval
 can't have a context with `when:`: that's an error. CircleCI gives a job's `environment` precedence over a context's variables, so a
 context can't change the value, and a config that sets the variable itself is an error. If the setup job can't tell
 which pipeline it's in (`cigen flags` or the plan fails), it continues without the job and every job that needs it,
