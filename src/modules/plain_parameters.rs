@@ -55,6 +55,11 @@ fn baseline(
             "cimg/ruby:3.4.1",
         ),
         "apt" => (&[], "{packages: [libfoo-dev]}", "ubuntu-latest"),
+        "deno" => (
+            &[(".dvmrc", "2.1.4\n"), ("deno.lock", "{}\n")],
+            "{}",
+            "ubuntu-latest",
+        ),
         "services" => (&[], "{postgres: \"17\"}", "cimg/ruby:3.4.1"),
         "go" => (
             &[

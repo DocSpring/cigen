@@ -1216,6 +1216,7 @@
           "type": "string",
           "enum": [
             "apt",
+            "deno",
             "go",
             "java",
             "kache",
@@ -1245,6 +1246,25 @@
                 },
                 "save_branch": {
                   "description": "on GitHub, the only branch that saves the `.deb` cache, which other branches restore; on CircleCI, the branch whose cache other branches fall back to. `\"*\"`: every branch saves (GitHub only) (default: the repository's default branch: on CircleCI, `default_branch`)"
+                }
+              },
+              "additionalProperties": false
+            },
+            "deno": {
+              "description": "Installs Deno at the version the project pins and caches `DENO_DIR`.",
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "cache": {
+                  "description": "cache `DENO_DIR`, the modules and packages Deno downloads, keyed by `deno.lock` (else `deno.json` or `deno.jsonc`) in `path`; with none of them, there's no cache (default: `true`)"
+                },
+                "path": {
+                  "description": "the directory holding `deno.json` or `deno.lock` (default: `.`)"
+                },
+                "version": {
+                  "description": "a Deno release (`2.1.4`) or a line (`2`, `2.x`, `2.1`, `2.1.x`), maybe with a leading `v` (default: what `.dvmrc` in `path` or the nearest folder above it says, else the `deno` line of `.tool-versions` there)"
                 }
               },
               "additionalProperties": false

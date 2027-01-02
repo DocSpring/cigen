@@ -1484,6 +1484,20 @@ build`, `docker builder build` or `podman` anywhere in a script's command, from 
     package manager, the Python that runs and the lockfile, and saves after `uv cache prune --ci` only under
     `save_branch`'s condition; setup-python's and setup-uv's own caches stay off
     (`integration_tests/module_python`, `tests/module_python.rs`, `tests/module_python_versions.rs`).
+  - `deno` (#1086, unreleased, on main; GitHub only): Deno from `denoland/setup-deno` pinned to a commit. The version is
+    `version:`, else the nearest pin in `path` or a folder above it (`.dvmrc` first in each folder, then the `deno`
+    line of `.tool-versions`), else loading fails (`deno/version.rs`); `deno.json`'s `version` is the package's and
+    isn't read. An exact release or a line (`2`, `2.x`, `2.1`, `2.1.x`, maybe with `v`) is accepted; channels, commits,
+    operator ranges, `2.X` and `2.*` are refused, as are a `.dvmrc` with more than one word and a `deno` line with
+    fallbacks or a comment (setup-deno would read those differently). A line is a floating pin (`floating/deno.rs`,
+    toolchain `deno`): the hash resolves it to the newest stable release in `https://dl.deno.land/versions.json`
+    (setup-deno's list; prereleases skipped), and setup-deno installs that release from the hash step's
+    `deno_release_<digest of path>` output, else the pin as written. No stable match, or a failed fetch, hashes a value
+    used once, so the job runs; an older release is never taken. The pin files, `deno.lock`, `deno.json` and
+    `deno.jsonc` are inputs. `DENO_DIR` is under `$RUNNER_TEMP`, keyed by the OS, the architecture, the Deno that runs
+    and `deno.lock` (else the config files in `path`); with none of them there's no cache, rather than a key every
+    branch shares. It's saved after the job's steps on a miss by a recording trigger, as go's caches are. No OS
+    condition: Deno and setup-deno support Linux, macOS and Windows. `tests/module_deno.rs` runs it in mockci.
   - `go` (unreleased, on main; GitHub only; #448): Go from `actions/setup-go` pinned to a commit, with its own cache
     off; `go mod download` (`install`); and `GOMODCACHE` and `GOCACHE` cached together. Go's version comes from
     `version:`, else `.go-version` in `path` or the nearest folder above it, else the `toolchain` line, else the `go`

@@ -2,8 +2,8 @@
 //! `1.80`; Node's `22`, `lts/*`, an `engines.node` range; an image tag; an action's tag or branch). Hashing the name would keep a job's
 //! hash when a new release ships, so a job that only fails with the new release would keep
 //! skipping. Instead the hash covers what the name resolves to: for Rust, the channel's current
-//! manifest from the Rust dist server; for Node, Python, uv, Go and Temurin, the newest release it takes
-//! in from the tool's release list.
+//! manifest from the Rust dist server; for Node, Python, uv, Go, Deno and Temurin, the newest release it
+//! takes in from the tool's release list.
 //!
 //! - A failed fetch never skips: the hash gets a value used once, so no pass matches it.
 //! - Each channel, and Node's index, is fetched once per process, so hashing many jobs costs
@@ -16,6 +16,7 @@ mod action_images;
 mod cargo_tool;
 mod channel;
 mod context;
+mod deno;
 mod fetch;
 mod go;
 mod image;
@@ -42,6 +43,7 @@ pub use cargo_tool::{CARGO_TOOL, check as check_cargo_tool};
 pub use channel::from_file as rust_channel_from_file;
 pub use channel::from_text as rust_channel_from_text;
 pub use context::{ImageContext, image_context, with_image_context};
+pub use deno::{DENO, check as check_deno_version};
 pub(super) use fetch::fetch;
 pub use go::{GO, check as check_go_version, parse as go_spec};
 pub use image::{ImageRef, docker_hub_last_pushed, login_variable};
@@ -225,6 +227,19 @@ impl FloatingPin {
         }
     }
 
+    /// The Deno version of the `deno` module in `path`, already checked with
+    /// `check_deno_version`.
+    pub fn deno(spec: String, path: &str) -> Self {
+        Self {
+            toolchain: DENO.to_string(),
+            channel: spec,
+            output: Some(release_output("deno_release", path)),
+            host: None,
+            given: None,
+            login: None,
+        }
+    }
+
     /// The Temurin version of the `java` module in `path`, a loose one the hash resolves.
     pub fn temurin(spec: String, path: &str) -> Self {
         Self {
@@ -388,6 +403,9 @@ pub fn resolve(pin: &FloatingPin) -> Resolution {
     }
     if toolchain == GO {
         return go::resolve(channel, &source);
+    }
+    if toolchain == DENO {
+        return deno::resolve(channel, &source);
     }
     if toolchain == TEMURIN {
         return java::resolve(channel, &source);
