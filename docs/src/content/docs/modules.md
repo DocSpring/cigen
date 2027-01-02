@@ -65,7 +65,7 @@ default branch's ref but can build a pull request's code. Set `save_branch` if y
 branch; `save_branch: "*"` (quoted, since `*` alone is YAML syntax) lets every branch save, pull requests and merge
 groups included, except in `kache`, whose store must come from one branch. CircleCI has no value for the default branch,
 so there an unset `save_branch` is the config's [`default_branch`](/docs/configuration/#the-default-branch), `main`
-unless set (unreleased, on main). Before, it was `main` whatever `default_branch` said. The `node` and `rust` modules
+unless set. The `node` and `rust` modules
 don't use it on CircleCI, where every branch saves under a key the lockfile names, and refuse `"*"` there.
 
 ### Where module steps go
@@ -303,7 +303,7 @@ job (see [floating toolchains](/docs/skipping/#floating-toolchains)). Its full r
 
 ## The `apt` module
 
-Installs Linux system packages with `apt-get` (unreleased, on main). The `.deb` files it downloads are cached, so a job
+Installs Linux system packages with `apt-get`. The `.deb` files it downloads are cached, so a job
 whose packages are cached doesn't wait on a slow mirror. Off Linux it installs nothing, so a matrix that also runs on
 macOS or Windows needs no `if:` around it:
 

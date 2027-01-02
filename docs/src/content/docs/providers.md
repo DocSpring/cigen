@@ -185,7 +185,7 @@ inside a CircleCI job, which exits without reading the config. It gives a warnin
 
 ### Contexts for some pipelines
 
-An entry of `circleci: { context }` can name the pipelines it's attached in (unreleased, on main). Write
+An entry of `circleci: { context }` can name the pipelines it's attached in. Write
 `{ name, when }`, where `when:` takes the keys of a job's [`triggers:`](/docs/configuration/#triggers) and may only
 narrow its workflow's. Here `deploy` gets `signing` on pushes to `main` and on `v*` tags, and `shared` in every
 pipeline:
